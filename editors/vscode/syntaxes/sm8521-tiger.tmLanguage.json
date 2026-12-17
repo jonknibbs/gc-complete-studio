@@ -1,0 +1,130 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "SM8521 Assembly (Tiger ASM8521 syntax)",
+  "scopeName": "source.sm8521.tiger",
+  "fileTypes": ["asm", "inc"],
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#equate" },
+    { "include": "#label" },
+    { "include": "#statement" }
+  ],
+  "repository": {
+    "comment": {
+      "match": ";.*$",
+      "name": "comment.line.semicolon.sm8521"
+    },
+    "equate": {
+      "begin": "^([A-Za-z_.][\\w.]*)(:)?\\s+((?i:equ|set))(?=\\s|;|$)",
+      "beginCaptures": {
+        "1": { "name": "entity.name.constant.sm8521" },
+        "2": { "name": "punctuation.separator.label.sm8521" },
+        "3": { "name": "keyword.other.directive.sm8521" }
+      },
+      "end": "(?=;)|$",
+      "patterns": [{ "include": "#operands" }]
+    },
+    "label": {
+      "begin": "^(?!(?i:org|db|defb|dw|defw|ds|defs|dm|defm|align|end|include|incbin|program|data|if|else|endif|error|title|type|list|nlist|page|global|public|extern|extrn|cseg|dseg|macro|endm)\\b(?!:))([A-Za-z_.][\\w.]*)(:)?",
+      "beginCaptures": {
+        "1": { "name": "entity.name.function.label.sm8521" },
+        "2": { "name": "punctuation.separator.label.sm8521" }
+      },
+      "end": "$",
+      "patterns": [
+        { "include": "#comment" },
+        { "include": "#statement" }
+      ]
+    },
+    "statement": {
+      "patterns": [
+        { "include": "#text-directive" },
+        { "include": "#directive" },
+        { "include": "#branch" },
+        { "include": "#instruction" },
+        { "include": "#macro-call" }
+      ]
+    },
+    "text-directive": {
+      "comment": "Directives whose argument is bare text: a path, a message or a name.",
+      "match": "(?<![\\w.])(?:((?i:include|incbin|error))|((?i:title|type|global|public|extern|extrn)))(?:\\s+([^;]*?))?\\s*(?=;|$)",
+      "captures": {
+        "1": { "name": "keyword.control.directive.sm8521" },
+        "2": { "name": "keyword.other.directive.sm8521" },
+        "3": { "name": "string.unquoted.sm8521" }
+      }
+    },
+    "directive": {
+      "begin": "(?<![\\w.])(?:((?i:if|else|endif|end|macro|endm))|((?i:org|db|defb|dw|defw|ds|defs|dm|defm|align|program|data|cseg|dseg|list|nlist|page)))(?=\\s|;|$)",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.directive.sm8521" },
+        "2": { "name": "keyword.other.directive.sm8521" }
+      },
+      "end": "(?=;)|$",
+      "patterns": [{ "include": "#operands" }]
+    },
+    "branch": {
+      "begin": "(?<![\\w.])((?i:br|jmp))(?=\\s|;|$)",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.flow.sm8521" }
+      },
+      "end": "(?=;)|$",
+      "patterns": [
+        {
+          "match": "\\G\\s+((?i:f|lt|le|ule|ov|mi|z|c|ge|gt|ugt|nov|pl|nz|nc|eq|ne|ult|uge))\\s*(?=,)",
+          "captures": { "1": { "name": "support.constant.condition.sm8521" } }
+        },
+        { "include": "#operands" }
+      ]
+    },
+    "instruction": {
+      "begin": "(?<![\\w.])(?:((?i:call|cals|ret|iret|dbnz|bbc|bbs|farcall))|((?i:adc|adcw|add|addw|and|andw|band|bclr|bcmp|bmov|bor|bset|btst|bxor|clr|clrc|cmp|cmpw|com|comc|da|dec|decw|di|div|ei|exts|farmap|halt|inc|incw|mov|movm|movw|mult|neg|nop|or|orw|pop|popw|push|pushw|rl|rlc|rr|rrc|sbc|sbcw|setc|sll|sra|srl|stop|sub|subw|swap|xor|xorw)))(?=\\s|;|$)",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.flow.sm8521" },
+        "2": { "name": "keyword.other.mnemonic.sm8521" }
+      },
+      "end": "(?=;)|$",
+      "patterns": [{ "include": "#operands" }]
+    },
+    "macro-call": {
+      "begin": "(?<![\\w.])([A-Za-z_][\\w.]*)(?=\\s|;|$)",
+      "beginCaptures": {
+        "1": { "name": "variable.function.macro.sm8521" }
+      },
+      "end": "(?=;)|$",
+      "patterns": [{ "include": "#operands" }]
+    },
+    "operands": {
+      "patterns": [
+        { "include": "#string" },
+        { "include": "#number" },
+        { "include": "#dotted-operator" },
+        { "include": "source.sm8521#register" },
+        { "include": "source.sm8521#io-register" },
+        { "include": "source.sm8521#function" },
+        { "include": "source.sm8521#operator" },
+        { "include": "source.sm8521#symbol" }
+      ]
+    },
+    "string": {
+      "patterns": [
+        { "match": "'[^']*'", "name": "string.quoted.single.sm8521" },
+        { "match": "\"[^\"]*\"", "name": "string.quoted.double.sm8521" }
+      ]
+    },
+    "number": {
+      "patterns": [
+        { "match": "\\b[0-9][0-9A-Fa-f]*[Hh]\\b", "name": "constant.numeric.hex.sm8521" },
+        { "match": "\\b0[Xx][0-9A-Fa-f]+\\b", "name": "constant.numeric.hex.sm8521" },
+        { "match": "\\b[01]+[Bb]\\b", "name": "constant.numeric.binary.sm8521" },
+        { "match": "\\$[0-9A-Fa-f]+\\b", "name": "constant.numeric.hex.sm8521" },
+        { "match": "\\b[0-9]+\\b", "name": "constant.numeric.decimal.sm8521" },
+        { "match": "\\$(?![0-9A-Fa-f])", "name": "variable.language.location-counter.sm8521" }
+      ]
+    },
+    "dotted-operator": {
+      "match": "\\.(?i:gt|lt|ge|le|eq|ne|and|or|xor|not|shl|shr|mod)\\.",
+      "name": "keyword.operator.word.sm8521"
+    }
+  }
+}

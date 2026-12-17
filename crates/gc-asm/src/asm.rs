@@ -77,8 +77,10 @@ const MAX_INCLUDE_DEPTH: usize = 16;
 /// Macro expansions nested inside each other (and includes), which also stops recursion.
 const MAX_NEST_DEPTH: usize = 32;
 
-/// Instruction mnemonics, which macros may not shadow (`farcall` and `farmap` included).
-const MNEMONICS: &[&str] = &[
+/// Instruction mnemonics, which macros may not shadow (`farcall` and `farmap` included),
+/// besides [`encode::UNARY`], [`encode::ALU`] and the ALU's word forms (`addw`). The VS Code
+/// grammar's lists are checked against them (`tests/grammar.rs`).
+pub const MNEMONICS: &[&str] = &[
     "band", "bbc", "bbs", "bclr", "bcmp", "bmov", "bor", "br", "bset", "btst", "bxor", "call",
     "cals", "clrc", "comc", "dbnz", "decw", "di", "div", "ei", "exts", "halt", "incw", "iret",
     "jmp", "mov", "movm", "movw", "mult", "nop", "popw", "pushw", "ret", "setc", "stop",

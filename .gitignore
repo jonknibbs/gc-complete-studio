@@ -23,3 +23,6 @@ build/
 /docs/architecture-review.md
 /docs/TOOLING-RESEARCH.md
 /docs/cate.md
+# The VS Code extension's test packages and packed extensions
+/editors/vscode/node_modules
+*.vsix
