@@ -484,6 +484,53 @@ Dithering is part of the picture and is drawn as it is; nothing is blended.
 A prop must lie at least partly on the scene; one wholly off it is an error. A prop is
 always under every actor and area, since it is part of the background.
 
+## HUD (phase 27)
+
+Decided on 2026-12-19 (phase 27, milestone 0; `docs/engine.md`, HUD, has the engine's side
+and the measurements). The shape of the files; milestone 3 writes the schema
+(`schemas/common.schema.json`, `hud` and `hudElement`) and the compiler's errors.
+
+```json
+"hud": {
+  "place": "top",
+  "height": 16,
+  "paper": 0,
+  "scenes": ["topdown", "platformer", "shmup"],
+  "elements": [
+    { "id": "score", "kind": "number", "x": 4, "y": 4, "var": "score", "digits": 5, "pad": "zero" },
+    { "id": "hearts", "kind": "icons", "x": 140, "y": 3, "var": "lives", "max": 5,
+      "icon": "heart", "empty": "heart_empty" },
+    { "id": "boss", "kind": "bar", "x": 60, "y": 5, "var": "boss_hp", "max": "boss_hp_max",
+      "length": 64, "thickness": 6, "from": "left", "full": 3, "empty": 1, "border": true,
+      "segments": 0, "when": { "flag": "boss_awake" } }
+  ]
+}
+```
+
+- **project.json's `hud`** is the game's HUD: `place` (`top` or `bottom`, a band the camera
+  never covers, or `over` the scene), the band's `height` (8-32, a multiple of 8) and `paper`
+  (a shade), `scenes` (the scene types that show it), and up to 16 `elements`.
+- **A scene's `hud`**: `"game"` (when left out: the game's, if its type is listed), `"none"`,
+  or a HUD of its own in the same shape.
+- **An element**: an `id` (for the events), a `kind`, `x` and `y` (pixels in the band, or on
+  the screen over the scene), `when` (a condition, as `if` takes: shown only while it holds)
+  and `shown` (false: hidden until **Show element**). By kind:
+  - `text`: `text`, with `{$var}` values as `text.print` takes them; the compiler makes the
+    fixed words one element and each value a number element after them.
+  - `number`: `var`, `digits` (1-5) and `pad` (`zero`, `space`, or `none`: as wide as the
+    value, the rest wiped).
+  - `bar`: `var`, `max` (a number or a variable), `length` and `thickness` in pixels, `from`
+    (`left`, `right` or `bottom`), the `full` and `empty` shades, `border` and `segments`.
+  - `icons`: `var`, `max`, the `icon` and `empty` pictures (a sprite's first frame or a
+    library prop), `half` (a half icon a unit), or `beside` (one picture, then the number:
+    "x 12").
+  - `picture`: a `sprite` and `frame`, or a library prop.
+- **Events**: `hud.show` and `hud.hide` (the whole HUD, or an `element`), compiled to HUDSHOW
+  and HUDHIDE; a scene's init begins with HUDSET (its HUD's table in ROM).
+- **Limits**: 16 elements; the band and elements inside the screen and not over each other;
+  a bar's `length` and an icons element's width (the maximum's icons) inside the HUD sheet;
+  the build counts the sheet's pixels and the elements' RAM in `Build::usage`.
+
 ## Background layers (phase 29)
 
 Decided on 2026-12-19 (phase 29, milestone 0, `docs/plan.md`) and built in the editor the same
