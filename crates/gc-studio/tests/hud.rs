@@ -1,15 +1,16 @@
-//! The HUD's text and numbers (phase 27, milestone 1; docs/engine.md, HUD): in a band at the
-//! top or bottom of the screen that the world isn't drawn in, or over the scene. Played in the
-//! emulator and compared with `gc_studio::engine::hud_onto` and the background at each page's
-//! camera, pixel for pixel: numbers drawn again as they change, on both pages; the band kept
-//! while the camera scrolls, under the text box and under a menu; over the scene, kept as an
-//! actor walks through it; a scene's own HUD, or none; and the compiler's errors. Runs under
-//! the console's BIOS when its dumps are found, otherwise the open BIOS.
+//! The HUD (phase 27, milestones 1 and 2; docs/engine.md, HUD): text, numbers, bars, icons
+//! and pictures, in a band at the top or bottom of the screen that the world isn't drawn in,
+//! or over the scene. Played in the emulator and compared with `gc_studio::engine::hud_onto`
+//! and the background at each page's camera, pixel for pixel: numbers, bars and icons drawn
+//! again as they change, on both pages; the band kept while the camera scrolls, under the
+//! text box and under a menu; over the scene, kept as an actor walks through it; a scene's
+//! own HUD, or none; and the compiler's errors. Runs under the console's BIOS when its dumps
+//! are found, otherwise the open BIOS.
 
 mod common;
 
 use gc_core::button;
-use gc_studio::hud::{self, Hud, Record};
+use gc_studio::hud::{self, Hud, PicRef, Record};
 use gc_studio::image::{Pens, encode_png};
 use gc_studio::json::Value;
 use gc_studio::project::N;
@@ -24,6 +25,35 @@ const VARS: u16 = 0xE500;
 /// out of place shows.
 fn background(w: usize, h: usize) -> Pens {
     Pens { w, h, px: (0..w * h).map(|i| (((i % w) / 8 + (i / w) / 6) % 4) as u8).collect() }
+}
+
+/// Pictures drawn from rows of `.` (pen 0, see-through in a sprite) and digits.
+fn pens(rows: &[&str]) -> Pens {
+    let (w, h) = (rows[0].len(), rows.len());
+    Pens { w, h, px: rows.iter().flat_map(|r| r.bytes().map(|b| if b == b'.' { 0 } else { b - b'0' })).collect() }
+}
+
+/// The test project's sprites (besides the player's box): a heart, an empty heart, and a coin
+/// with two frames (the second its edge).
+fn heart() -> Pens {
+    pens(&[".33.33.", "3223223", "3222223", ".32223.", "..323..", "...3..."])
+}
+fn heart_empty() -> Pens {
+    pens(&[".22.22.", "2..2..2", "2.....2", ".2...2.", "..2.2..", "...2..."])
+}
+fn coin() -> Pens {
+    pens(&["..3333....33....", ".322223...32....", "32211223..32....", "32122123..32....", "32122123..32....", "32211223..32....", ".322223...32....", "..3333....33...."])
+}
+
+/// The picture `r` names, as the compiler cuts it.
+fn pic(r: &PicRef) -> Result<Pens, String> {
+    let c = coin();
+    match (r.sprite.as_str(), r.frame) {
+        ("sp_heart", 0) => Ok(heart()),
+        ("sp_heart_empty", 0) => Ok(heart_empty()),
+        ("sp_coin", f) if f < 2 => Ok(c.crop(8 * f, 0, 8, 8)),
+        _ => Err(format!("no picture {r:?}")),
+    }
 }
 
 /// A scene: its id, type, background size, its own fields and its init events.
@@ -66,6 +96,20 @@ fn project(vars: &[&str], game_hud: Option<&str>, scenes: &[Scene]) -> MemFiles 
         put(&format!("backgrounds/{bg}.png"), encode_png(&background(*w, *h), false));
     }
     put("sprites/box.png", encode_png(&Pens { w: 8, h: 8, px: vec![1; 64] }, true));
+    for (id, px, frames) in [("sp_heart", heart(), 1), ("sp_heart_empty", heart_empty(), 1), ("sp_coin", coin(), 2)] {
+        let (w, h) = (px.w / frames, px.h);
+        put(&format!("sprites/{id}.png"), encode_png(&px, true));
+        let fr: Vec<String> = (0..frames).map(|k| format!(r#"{{ "rect": {{ "x": {}, "y": 0, "w": {w}, "h": {h} }}, "origin": {{ "x": 0, "y": 0 }}, "duration": 10 }}"#, k * w)).collect();
+        put(
+            &format!("sprites/{id}.json"),
+            format!(
+                r#"{{ "format": "gcs-sprite", "version": 1, "id": "{id}", "name": "{id}", "source": "sprites/{id}.png",
+                     "hitbox": {{ "x": 0, "y": 0, "w": {w}, "h": {h} }}, "animations": {{ "idle": {{ "facings": {{ "all": [ {} ] }} }} }} }}"#,
+                fr.join(", ")
+            )
+            .into_bytes(),
+        );
+    }
     put(
         "sprites/box.json",
         br#"{ "format": "gcs-sprite", "version": 1, "id": "sp_box", "name": "Box", "source": "sprites/box.png",
@@ -134,7 +178,7 @@ impl Console {
     fn records(&self, json: &str) -> (Hud, Vec<Record>) {
         let v = gc_studio::json::parse(json).unwrap();
         let h = hud::parse(&N::root(&v), true).unwrap();
-        let recs = hud::records(&h, &|id| self.index(id)).unwrap();
+        let recs = hud::records(&h, &|id| self.index(id), &pic).unwrap();
         (h, recs)
     }
 
@@ -159,14 +203,23 @@ impl Console {
     /// `shows`, or the same with variable `lag` one less: a value that goes up each few ticks
     /// may have changed since the page was drawn.
     fn shows_then(&self, h: Option<&(Hud, Vec<Record>)>, bg: &Pens, lag: Option<&str>) -> Result<(), String> {
-        let now = self.shows_at(h, bg, None);
+        let now = self.shows_at(h, bg, &|i| self.value(i));
         match lag {
-            Some(v) if now.is_err() => self.shows_at(h, bg, Some(self.index(v).unwrap())),
+            Some(v) if now.is_err() => {
+                let lag = self.index(v).unwrap();
+                self.shows_at(h, bg, &|i| self.value(i) - (i == lag) as i16)
+            }
             _ => now,
         }
     }
 
-    fn shows_at(&self, h: Option<&(Hud, Vec<Record>)>, bg: &Pens, lag: Option<u8>) -> Result<(), String> {
+    /// Variable `i`'s value now.
+    fn value(&self, i: u8) -> i16 {
+        self.word(VARS + 2 * i as u16) as i16
+    }
+
+    /// `shows` with the variables' values as `value` gives them.
+    fn shows_at(&self, h: Option<&(Hud, Vec<Record>)>, bg: &Pens, value: &dyn Fn(u8) -> i16) -> Result<(), String> {
         let page = self.shown();
         let pen = |x: usize, y: usize| self.pen(x, y);
         let (y0, vh) = (self.byte("view_y0") as usize, self.byte("view_h") as usize);
@@ -182,7 +235,7 @@ impl Console {
             }
         }
         if let Some((h, recs)) = h {
-            gc_studio::engine::hud_onto(&mut want, h, recs, &|i| self.word(VARS + 2 * i as u16) as i16 - (lag == Some(i)) as i16);
+            gc_studio::engine::hud_onto(&mut want, h, recs, value);
             if h.place != hud::Place::Over {
                 let b0 = hud::band_y0(h) as usize;
                 check[b0 * W..(b0 + h.height as usize) * W].fill(true);
@@ -216,6 +269,18 @@ impl Console {
                 }
             }
         }
+    }
+
+    /// Run until variable `id` is `v` (at most 300 frames), then `settle` frames more.
+    fn until(&mut self, id: &str, v: i16, settle: u32) {
+        for _ in 0..300 {
+            if self.var(id) == v {
+                self.frames(settle);
+                return;
+            }
+            self.frames(1);
+        }
+        panic!("{id} never became {v}");
     }
 
     fn shot(&self, name: &str) {
@@ -407,7 +472,7 @@ fn each_scene_shows_the_games_hud_its_own_or_none() {
     let v = gc_studio::json::parse(own).unwrap();
     let oh = hud::parse(&N::root(&v), false).unwrap();
     // sc_c's variable is the first after the globals.
-    let recs = hud::records(&oh, &|_| Ok(VARS_USED.len() as u8)).unwrap();
+    let recs = hud::records(&oh, &|_| Ok(VARS_USED.len() as u8), &pic).unwrap();
     assert_eq!(c.var("v_done"), 0);
     c.shows_both(Some(&(oh, recs)), &bg, "own-hud");
 }
@@ -426,6 +491,138 @@ fn the_compiler_checks_the_hud() {
     let many: Vec<String> = (0..9).map(|i| format!(r#"{{ "id": "e{i}", "kind": "text", "text": "{{$v_score}}{{$v_time}}", "x": 0, "y": 0 }}"#)).collect();
     let e = one(&format!(r#"{{ "place": "over", "elements": [ {} ] }}"#, many.join(", ")));
     assert!(e.contains("the engine keeps 16"), "{e}");
-    let e = one(r#"{ "elements": [ { "id": "a", "kind": "bar", "x": 0, "y": 0 } ] }"#);
-    assert!(e.contains("bars, icons and pictures come later"), "{e}");
+    let e = one(r#"{ "elements": [ { "id": "a", "kind": "sprite", "x": 0, "y": 0 } ] }"#);
+    assert!(e.contains("text, number, bar, icons or picture"), "{e}");
+    let e = one(r#"{ "elements": [ { "id": "a", "kind": "bar", "var": "v_score", "max": "v_nope", "x": 0, "y": 0 } ] }"#);
+    assert!(e.contains("there is no global variable \"v_nope\""), "{e}");
+    let e = one(r#"{ "elements": [ { "id": "a", "kind": "bar", "var": "v_score", "max": 9, "length": 20, "segments": 12, "x": 0, "y": 0 } ] }"#);
+    assert!(e.contains("has room for 9 segments, not 12"), "{e}");
+    let e = one(r#"{ "elements": [ { "id": "a", "kind": "bar", "var": "v_score", "max": 9, "thickness": 20, "x": 0, "y": 0 } ] }"#);
+    assert!(e.contains("20 pixels tall from y 0, it runs out of the band"), "{e}");
+    let e = one(r#"{ "elements": [ { "id": "a", "kind": "icons", "var": "v_lives", "max": 30, "icon": "sp_heart", "x": 0, "y": 0 } ] }"#);
+    assert!(e.contains("240 pixels wide from x 0"), "{e}");
+    let e = one(r#"{ "elements": [ { "id": "a", "kind": "icons", "var": "v_lives", "max": 3, "icon": "sp_heart", "empty": "sp_coin", "x": 0, "y": 0 } ] }"#);
+    assert!(e.contains("the empty picture is 8x8, the icon 7x6"), "{e}");
+    let e = one(r#"{ "elements": [ { "id": "a", "kind": "picture", "picture": { "sprite": "sp_coin", "frame": 2 }, "x": 0, "y": 0 } ] }"#);
+    assert!(e.contains("there is no frame 2"), "{e}");
+    let e = one(r#"{ "elements": [ { "id": "a", "kind": "picture", "picture": "sp_nope", "x": 0, "y": 0 } ] }"#);
+    assert!(e.contains("there is no sprite \"sp_nope\""), "{e}");
+    let bars: Vec<String> = (0..12).map(|i| format!(r#"{{ "id": "b{i}", "kind": "bar", "var": "v_score", "max": 9, "x": 0, "y": 0 }}"#)).collect();
+    let e = one(&format!(r#"{{ "place": "over", "elements": [ {} ] }}"#, bars.join(", ")));
+    assert!(e.contains("take 156 bytes; the engine keeps 144"), "{e}");
+}
+
+/// A band of bars: from the left with a border, from the right in segments, from the bottom
+/// out of a variable, with no border, and out of a maximum over 255 (halved until it's a byte).
+const BARS: &str = r#"{ "place": "top", "height": 24, "paper": 0, "elements": [
+  { "id": "hp", "kind": "bar", "var": "v_hp", "max": 100, "length": 60, "thickness": 6, "x": 2, "y": 2 },
+  { "id": "mp", "kind": "bar", "var": "v_mp", "max": 8, "length": 50, "thickness": 7, "from": "right", "segments": 8, "full": 2, "empty": 0, "x": 70, "y": 2 },
+  { "id": "fuel", "kind": "bar", "var": "v_fuel", "max": "v_tank", "length": 22, "thickness": 5, "from": "bottom", "x": 130, "y": 1 },
+  { "id": "xp", "kind": "bar", "var": "v_xp", "max": 1000, "length": 90, "thickness": 3, "border": false, "full": 3, "empty": 1, "x": 2, "y": 14 },
+  { "id": "lbl", "kind": "text", "text": "HP", "x": 150, "y": 8 }
+] }"#;
+
+const BAR_VARS: &[&str] = &["v_hp", "v_mp", "v_fuel", "v_tank", "v_xp", "v_stage"];
+
+#[test]
+fn bars_fill_and_empty_as_their_values_change() {
+    // Each stage sets the values, then v_stage, then waits.
+    let stages: &[[i32; 5]] = &[
+        [70, 3, 10, 20, 500],     // part full
+        [69, 4, 11, 20, 501],     // a pixel's change, a segment's, a pixel's, under one pixel's
+        [100, 8, 20, 20, 1000],   // full
+        [0, 0, 0, 20, 0],         // empty
+        [250, 99, 30, 20, 3000],  // over the maximum: full
+        [-5, -1, 10, 0, -1000],   // below 0, and a maximum of 0: empty
+        [33, 1, 7, 9, 999],       // and back
+    ];
+    let mut init = vec![];
+    for (k, s) in stages.iter().enumerate() {
+        for (v, x) in ["v_hp", "v_mp", "v_fuel", "v_tank", "v_xp"].iter().zip(s) {
+            init.push(format!(r#"{{ "id": "s{k}{v}", "type": "var.set", "var": "{v}", "value": {x} }}"#));
+        }
+        init.push(format!(r#"{{ "id": "s{k}", "type": "var.set", "var": "v_stage", "value": {} }}, {{ "id": "w{k}", "type": "control.wait", "ticks": 40 }}"#, k + 1));
+    }
+    let f = project(BAR_VARS, Some(BARS), &[("sc_a", "topdown", (400, 320), "", &init.join(", "))]);
+    let mut c = Console::play(&f);
+    let h = c.records(BARS);
+    let bg = background(400, 320);
+    for k in 0..stages.len() {
+        c.until("v_stage", k as i16 + 1, 4);
+        c.shows_both(Some(&h), &bg, &format!("bars-{k}"));
+        if k == 0 {
+            c.shot("bars");
+        }
+    }
+}
+
+/// A band of icons: hearts up to 5 with empty ones, half hearts up to 3, coins with nothing for
+/// the rest, a coin's edge (a frame) as a picture, and a coin beside a number.
+const ICONS: &str = r#"{ "place": "bottom", "height": 16, "paper": 1, "elements": [
+  { "id": "lives", "kind": "icons", "var": "v_lives", "max": 5, "icon": "sp_heart", "empty": "sp_heart_empty", "x": 2, "y": 1 },
+  { "id": "health", "kind": "icons", "var": "v_health", "max": 3, "icon": "sp_heart", "empty": "sp_heart_empty", "half": true, "gap": 2, "x": 2, "y": 9 },
+  { "id": "coins", "kind": "icons", "var": "v_coins", "max": 4, "icon": "sp_coin", "gap": 0, "x": 50, "y": 4 },
+  { "id": "edge", "kind": "picture", "picture": { "sprite": "sp_coin", "frame": 1 }, "x": 90, "y": 4 },
+  { "id": "count", "kind": "icons", "var": "v_coins", "icon": "sp_coin", "beside": true, "digits": 3, "pad": "zero", "x": 110, "y": 4 }
+] }"#;
+
+const ICON_VARS: &[&str] = &["v_lives", "v_health", "v_coins", "v_stage"];
+
+#[test]
+fn icons_count_up_and_down_with_half_icons() {
+    let stages: &[[i32; 3]] = &[[3, 5, 2], [2, 4, 3], [5, 6, 4], [0, 0, 0], [9, 1, 12], [-2, 3, 1]];
+    let mut init = vec![];
+    for (k, s) in stages.iter().enumerate() {
+        for (v, x) in ["v_lives", "v_health", "v_coins"].iter().zip(s) {
+            init.push(format!(r#"{{ "id": "s{k}{v}", "type": "var.set", "var": "{v}", "value": {x} }}"#));
+        }
+        init.push(format!(r#"{{ "id": "s{k}", "type": "var.set", "var": "v_stage", "value": {} }}, {{ "id": "w{k}", "type": "control.wait", "ticks": 40 }}"#, k + 1));
+    }
+    let f = project(ICON_VARS, Some(ICONS), &[("sc_a", "topdown", (200, 160), "", &init.join(", "))]);
+    let mut c = Console::play(&f);
+    let h = c.records(ICONS);
+    let bg = background(200, 160);
+    for k in 0..stages.len() {
+        c.until("v_stage", k as i16 + 1, 4);
+        c.shows_both(Some(&h), &bg, &format!("icons-{k}"));
+        if k == 0 {
+            c.shot("icons");
+        }
+    }
+}
+
+/// Over the scene: a bar and hearts where the player walks, see-through where their pen is 0.
+const ART_OVER: &str = r#"{ "place": "over", "elements": [
+  { "id": "hp", "kind": "bar", "var": "v_hp", "max": 40, "length": 44, "thickness": 5, "empty": 0, "x": 70, "y": 60 },
+  { "id": "lives", "kind": "icons", "var": "v_lives", "max": 4, "icon": "sp_heart", "empty": "sp_heart_empty", "x": 70, "y": 68 }
+] }"#;
+
+#[test]
+fn bars_and_icons_over_the_scene_are_kept_as_the_player_walks_through_them() {
+    // Each 7 ticks the bar grows 3 and a heart fills, so a page may show the step before.
+    let init = r#"
+      { "id": "l1", "type": "control.loop", "body": [
+        { "id": "l2", "type": "control.wait", "ticks": 7 },
+        { "id": "l3", "type": "var.add", "var": "v_hp", "value": 3 },
+        { "id": "l4", "type": "var.add", "var": "v_lives", "value": 1 }
+      ] }"#;
+    let f = project(&["v_hp", "v_lives"], Some(ART_OVER), &[("sc_a", "topdown", (200, 160), "", init)]);
+    let mut c = Console::play(&f);
+    let h = c.records(ART_OVER);
+    let bg = background(200, 160);
+    c.shot("art-over");
+    let (hp, lives) = (c.index("v_hp").unwrap(), c.index("v_lives").unwrap());
+    for (way, n) in [(button::UP, 30), (button::LEFT, 6), (button::DOWN, 30)] {
+        c.sys.input_mut().buttons = way;
+        for i in 0..n {
+            c.frames(1);
+            let before = |v: u8| c.value(v) - if v == hp { 3 } else { (v == lives) as i16 };
+            c.shows_at(Some(&h), &bg, &|v| c.value(v)).or_else(|_| c.shows_at(Some(&h), &bg, &before)).unwrap_or_else(|e| {
+                c.shot("art-over-walk");
+                panic!("walking {way:02X}, frame {i}: {e}")
+            });
+        }
+    }
+    c.sys.input_mut().buttons = 0;
+    assert!(c.var("v_hp") > 20);
 }

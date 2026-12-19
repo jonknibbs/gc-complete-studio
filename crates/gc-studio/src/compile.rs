@@ -27,10 +27,11 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
         .filter_map(|(s, key)| backgrounds.iter().find(|(k, _)| k == key).map(|(_, px)| (s.id.clone(), px.clone())))
         .collect();
     let mut spr = sprites(p, &sheets, &scene_size, &names, r)?;
+    let huds = huds(p, &sy, &sheets, &mut spr.t, r);
     let mut ib = image_banks(files, p, &mut spr.t, backgrounds, icon, r)?;
     let sc = scripts(p, &sy, &sv, &names, spr.launch_sprites.clone(), &scene_size, r)?;
     let world = World { scene_bg, scene_size, scene_grid, scene_actors: spr.scene_actors };
-    let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, r);
+    let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, &huds, r);
     let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, r)?;
     let mut b = finish(p, s, &sy, &sv, &spr.t, &ib, data, r)?;
     b.baked = baked;
@@ -597,6 +598,62 @@ impl BankAlloc {
     }
 }
 
+/// The HUDs (docs/engine.md, HUD): the game's, shared by the scenes that show it, and each
+/// scene's own, as the engine's records (`tables`: a label, the HUD and its records), and the
+/// table each scene shows, if any.
+struct Huds {
+    tables: Vec<(String, hud::Hud, Vec<hud::Record>)>,
+    scene: Vec<Option<usize>>,
+}
+
+/// The HUDs' records, their bars', icons' and pictures' strips added to the images.
+fn huds(p: &Project, sy: &Symbols, sheets: &HashMap<String, SpriteSheet>, t: &mut Tables, r: &mut Report) -> Huds {
+    let syms = &sy.syms;
+    let mut out = Huds { tables: vec![], scene: vec![] };
+    let mut game: Option<Option<usize>> = None;
+    for sc in &p.scenes {
+        let Some(h) = hud::of_scene(p.hud.as_ref(), &sc.hud, sc.kind) else {
+            out.scene.push(None);
+            continue;
+        };
+        let own = matches!(sc.hud, hud::SceneHud::Own(_));
+        if !own && let Some(done) = game {
+            out.scene.push(done);
+            continue;
+        }
+        let label = if own { format!("g_hud_{}", sc.id) } else { "g_hud".to_owned() };
+        let var = |id: &str| match syms.get(id) {
+            Some(Sym::Global(i)) => Ok(*i),
+            Some(Sym::SceneVar { scene, slot }) if own && *scene == sc.id => Ok(*slot),
+            _ => Err(format!("there is no {}variable \"{id}\"", if own { "" } else { "global " })),
+        };
+        let pic = |pr: &hud::PicRef| {
+            let prop = props::Prop { id: String::new(), sprite: pr.sprite.clone(), animation: pr.animation.clone(), facing: None, frame: Some(pr.frame), x: 0, y: 0, flip: false, walls: false, shades: [1, 2, 3] };
+            prop_frame(sheets, p, &prop).map(|(px, _)| px)
+        };
+        let made = match hud::records(h, &var, &pic) {
+            Ok(mut recs) => {
+                for rec in &mut recs {
+                    if let hud::Cells::Art(a) = &mut rec.cells {
+                        a.image = Some(t.image(a.sheet()));
+                    }
+                }
+                out.tables.push((label, h.clone(), recs));
+                Some(out.tables.len() - 1)
+            }
+            Err(m) => {
+                r.error(if own { &sc.file } else { "project.json" }, format!("hud: {m}"));
+                None
+            }
+        };
+        if !own {
+            game = Some(made);
+        }
+        out.scene.push(made);
+    }
+    out
+}
+
 /// The image banks: backgrounds in blocks, sprite frames placed, samples.
 struct ImageBanks {
     alloc: BankAlloc,
@@ -1116,7 +1173,7 @@ struct Chunk {
 /// The source up to `g_end`: the engine and the tables in its banks ($20-$21), with a far
 /// pointer for each chunk, and the chunks for the data banks.
 #[allow(clippy::too_many_arguments)]
-fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<String, usize>, w: &World, sc: &Scripts, t: &Tables, ib: &ImageBanks, r: &mut Report) -> (String, Vec<Chunk>) {
+fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<String, usize>, w: &World, sc: &Scripts, t: &Tables, ib: &ImageBanks, huds: &Huds, r: &mut Report) -> (String, Vec<Chunk>) {
     let sprite = |id: &str| p.sprites.iter().find(|s| s.id == id);
     let syms = &sy.syms;
     let scene_grid = &w.scene_grid;
@@ -1209,42 +1266,16 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
     let local = scene_local(p, bodies, owners, customs, scene_init, w);
     // HUDs (docs/engine.md, HUD): a table in a data bank for the game's, shared by the scenes
     // that show it, and one for each scene's own; a scene's data names its far pointer.
-    let mut scene_hud: Vec<String> = vec![];
-    let mut game_hud: Option<Option<String>> = None;
-    for sc in &p.scenes {
-        let Some(h) = hud::of_scene(p.hud.as_ref(), &sc.hud, sc.kind) else {
-            scene_hud.push("0".into());
-            continue;
-        };
-        let own = matches!(sc.hud, hud::SceneHud::Own(_));
-        if !own && let Some(done) = &game_hud {
-            scene_hud.push(done.clone().unwrap_or_else(|| "0".into()));
-            continue;
-        }
-        let label = if own { format!("g_hud_{}", sc.id) } else { "g_hud".to_owned() };
-        let var = |id: &str| match syms.get(id) {
-            Some(Sym::Global(i)) => Ok(*i),
-            Some(Sym::SceneVar { scene, slot }) if own && *scene == sc.id => Ok(*slot),
-            _ => Err(format!("there is no {}variable \"{id}\"", if own { "" } else { "global " })),
-        };
-        let made = match hud::records(h, &var) {
-            Ok(recs) => {
-                let (mut lines, size) = hud::table(h, &recs);
-                lines.insert(0, format!("{label}__d:"));
-                line(&format!("{label}: farptr {label}__d"));
-                chunks.push(Chunk { lines, size, what: "a HUD".into() });
-                Some(label)
-            }
-            Err(m) => {
-                r.error(if own { &sc.file } else { "project.json" }, format!("hud: {m}"));
-                None
-            }
-        };
-        if !own {
-            game_hud = Some(made.clone());
-        }
-        scene_hud.push(made.unwrap_or_else(|| "0".into()));
+    for (label, h, recs) in &huds.tables {
+        let (mut lines, size) = hud::table(h, recs, &|i| {
+            let pl = placed[i].as_ref().expect("placed");
+            (pl.bank, pl.x as u8, pl.y as u8)
+        });
+        lines.insert(0, format!("{label}__d:"));
+        line(&format!("{label}: farptr {label}__d"));
+        chunks.push(Chunk { lines, size, what: "a HUD".into() });
     }
+    let scene_hud: Vec<String> = huds.scene.iter().map(|s| s.map_or_else(|| "0".to_owned(), |i| huds.tables[i].0.clone())).collect();
     for (si, sc) in p.scenes.iter().enumerate() {
         line(&format!("g_sc_{}: farptr g_scd_{}", sc.id, sc.id));
         chunks.push(scene_chunk(sc, si, w, bg_blocks, &grids, scene_init, &scene_hud[si], &local[si], r));

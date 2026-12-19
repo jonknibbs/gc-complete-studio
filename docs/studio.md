@@ -490,18 +490,32 @@ Decided on 2026-12-19 (phase 27, milestone 0; `docs/engine.md`, HUD, has the eng
 and the measurements). The shape of the files; milestone 3 writes the schema
 (`schemas/common.schema.json`, `hud` and `hudElement`) and the rest of the compiler's errors.
 
-**Built so far** (milestone 1, `crates/gc-studio/src/hud.rs`): `hud` in project.json and in a
-scene, with `place` (`top` when left out), `height` (16), `paper` (0), `scenes` (every type
-when left out) and `text` and `number` elements, each with `id`, `x`, `y`, `ink` (`dark` or
-`light`) and `shown` (true). A number's `digits` are 1-6 (5 when left out) and its `pad`
-`zero` when left out; a value in a text takes 6 cells, padded after. The compiler puts a
-table in a data bank for the game's HUD (`g_hud`, shared) and one for each scene's own
-(`g_hud_<scene>`), and names it in each scene's data. A variable in the game's HUD must be
-global; a scene's own may use the scene's variables. Its errors: a variable that isn't there,
-an element past the screen's right edge or out of the band (8 pixels tall from its y), a band
-not a multiple of 8, a character the font hasn't, more than 16 elements (each value in a text
-counts) or 112 characters of text, and the kinds not built yet. Bars, icons and pictures
-(milestone 2), `when`, the events and the editor (milestone 3) come later.
+**Built so far** (milestones 1 and 2, `crates/gc-studio/src/hud.rs`): `hud` in project.json
+and in a scene, with `place` (`top` when left out), `height` (16), `paper` (0), `scenes`
+(every type when left out) and elements, each with `id`, `x`, `y` and `shown` (true):
+- `text` and `number`, with `ink` (`dark` or `light`). A number's `digits` are 1-6 (5 when
+  left out) and its `pad` `zero` when left out; a value in a text takes 6 cells, padded after.
+- `bar`: `var`, `max` (a number from 1 to 32767, or a variable), `length` (48) and
+  `thickness` (6), `from` (`left`), `full` (3) and `empty` (1), `border` (true: shade 3 round
+  it) and `segments` (0: a pixel's steps).
+- `icons`: `var`, `max` (1-100), `icon` and `empty` (no `empty`: nothing for the rest), `half`
+  (false) and `gap` (1 pixel); or with `beside: true`, one `icon` then `var` as a number of
+  `digits` (2) padded `pad` (`none`), 2 pixels after it and centred on it.
+- `picture`: `picture`.
+
+A picture (`icon`, `empty`, `picture`) is a sprite's id, its idle animation's (or first
+animation's) first frame, or `{ "sprite", "animation", "frame" }`. Its pen 0 is see-through:
+the band's paper, or the scene, and so is a bar's shade 0. The compiler puts a table in a data
+bank for the game's HUD (`g_hud`, shared) and one for each scene's own (`g_hud_<scene>`), with
+each bar's, icons' or picture's strips in an image bank, and names it in each scene's data. A
+variable in the game's HUD must be global; a scene's own may use the scene's variables. Its
+errors: a variable that isn't there, an element past the screen's right edge or out of the band
+(a text or number is 8 pixels tall from its y), a band not a multiple of 8, a character the font
+hasn't, more segments than the bar has room for, an empty icon of another size than the icon, a
+sprite, animation or frame that isn't there, more than 16 elements (each value in a text, and
+a number beside an icon, counts) or 144 bytes of text and pictures (a character takes 1, a
+picture 7, a bar or icons 13). Library pictures (milestone 4), `when`, the events and the
+editor's view (milestones 3 and 4) come later.
 
 ```json
 "hud": {

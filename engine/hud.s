@@ -1,5 +1,6 @@
-; The HUD (phase 27; docs/engine.md, HUD): text and numbers kept on the screen by the engine,
-; each drawn again when its value changes, with no script. In the text bank, after the
+; The HUD (phase 27; docs/engine.md, HUD): text, numbers, bars, icons and pictures kept on
+; the screen by the engine, each drawn again when its value changes, with no script.
+; Bars, icons and pictures are blits from strips the compiler draws into an image bank. In the text bank, after the
 ; printed text, whose font and drawing it shares; the engine reaches it through tx_hud_set
 ; (scene_start), tx_hud_pre (each page, before anything is drawn) and tx_print_draw (each
 ; page, after the actors).
@@ -84,7 +85,9 @@ hud_set:
 hud_pre:
         push r5
         push r6
+        pushw rr14
         call .go
+        popw rr14
         pop r6
         pop r5
         ret
@@ -95,12 +98,17 @@ hud_pre:
         jmp z, .out
 .el:    mov r0, E_KIND(rr12)
         cmp r0, #EK_NUMBER
-        br nz, .wipe
-        clr r0                  ; its value now
+        br c, .wipe             ; text
+        br z, .num
+        cmp r0, #EK_PIC
+        br z, .wipe
+        call fill_of            ; a bar or icons: its split now
+        br .cmp
+.num:   clr r0                  ; a number: its value now
         mov r1, E_VAR(rr12)
         call var_at
         movw rr0, @rr2
-        mov r2, E_LAST(rr12)
+.cmp:   mov r2, E_LAST(rr12)
         mov r3, E_LAST+1(rr12)
         cmpw rr0, rr2
         br z, .wipe
@@ -121,8 +129,8 @@ hud_pre:
         sll r0
         and r0, r4
         br z, .next
+        call el_size            ; r2, r3
         mov r1, E_Y(rr12)
-        mov r3, #8
         call box_over
         cmp r4, #0
         br nz, .next            ; under the open box: later
@@ -131,13 +139,12 @@ hud_pre:
         and r4, r0
         or r4, r6
         mov E_FLAGS(rr12), r4
-        call el_width           ; r2
+        call el_size
         mov r0, E_X(rr12)
         mov r1, E_Y(rr12)
-        mov r3, #8
         call bg_blit
+        call el_size
         mov r1, E_Y(rr12)
-        mov r3, #8
         call mark_rows          ; printed text there is drawn again
 .next:  addw rr12, #EL_SIZE
         dec r5
@@ -223,15 +230,15 @@ hud_draw:
         mov r0, hud_on          ; or, over the scene, its rows
         cmp r0, #HUD_OVER
         br nz, .next
+        call el_size
         mov r1, E_Y(rr12)
-        mov r3, #8
         call row_span
         movw rr0, hud_mark
         andw rr0, rr8
         cmpw rr0, #0
         br z, .next
-.draw:  mov r1, E_Y(rr12)
-        mov r3, #8
+.draw:  call el_size
+        mov r1, E_Y(rr12)
         call box_over
         cmp r4, #0
         br nz, .next
@@ -240,9 +247,10 @@ hud_draw:
         com r0
         and r4, r0
         mov E_FLAGS(rr12), r4
+        push r3                 ; its height
         call el_draw
+        pop r3
         mov r1, E_Y(rr12)
-        mov r3, #8
         call mark_rows
 .next:  addw rr12, #EL_SIZE
         dec r5
@@ -267,8 +275,11 @@ page_bit:
 ; Draw the element at rr12 on the page: its cells, from x E_X, 6 pixels apart, at row E_Y.
 ; Shown, its text or its number (padded to E_LEN cells); hidden in a band, blank cells. In a
 ; band, opaque, the ink on the band's paper; over the scene, transparent, spaces not drawn.
-; Uses r0-r4, r7-r11, rr14.
+; A bar, icons or a picture: art_draw. Uses r0-r4, r7-r11, rr14.
 el_draw:
+        mov r4, E_KIND(rr12)
+        cmp r4, #EK_BAR
+        jmp nc, art_draw
         movw rr8, #pt_buf       ; its cells, written out in pt_buf
         mov r2, E_LEN(rr12)
         mov r4, E_FLAGS(rr12)
@@ -370,25 +381,206 @@ el_draw:
         br nz, .c
         ret
 
-; r2 = the element at rr12's width on the screen: 6 pixels a cell.
-el_width:
+; r2, r3 = the element at rr12's width and height on the screen: 6 by 8 pixels a cell, or
+; its strips' size. Uses r4, rr14.
+el_size:
+        mov r4, E_KIND(rr12)
+        cmp r4, #EK_BAR
+        br nc, .art
         mov r2, E_LEN(rr12)
         mov r4, r2
         sll r2
         add r2, r4
         sll r2
+        mov r3, #8
+        ret
+.art:   call extras
+        mov r2, X_W(rr14)
+        mov r3, X_H(rr14)
         ret
 
-; Fill the band on the page with its paper, by the CPU (hud_y0 and hud_h are multiples of
-; 4: whole VRAM bytes), through the screen effect. Uses r0-r4, r7-r11.
-band_fill:
-        mov r0, hud_paper       ; every pen the paper's shade: a byte of 4 pixels of it
+; rr14 = the X_* bytes of the element at rr12. Uses r4.
+extras: movw rr14, #hud_text
+        mov r4, E_TEXT(rr12)
+        add r15, r4
+        adc r14, #0
+        ret
+
+; rr0 = the split of the bar or icons at rr12 now (its fill, in pixels from where it fills
+; from): its value out of its maximum (0 when either is 0 or less; at most the maximum), in
+; X_N units (both shifted right until the maximum is a byte, so the product fits a word and
+; DIV's divisor a byte), each X_STEP pixels (ES_HALF: two units an icon, the second X_HW
+; pixels into it), after X_OFF pixels. Uses r2-r4, rr10, rr14.
+fill_of:
+        call extras
+        clr r0
+        mov r1, E_VAR(rr12)
+        call var_at
+        movw rr0, @rr2
+        movw rr10, rr0          ; rr10 = the value
+        mov r4, E_STYLE(rr12)
+        bbc r4, #3, .const      ; ES_MAXVAR
+        clr r0
+        mov r1, X_MAX+1(rr14)
+        call var_at
+        movw rr0, @rr2
+        movw rr2, rr0
+        br .max
+.const: mov r2, X_MAX(rr14)
+        mov r3, X_MAX+1(rr14)
+.max:   movw rr0, #0            ; rr2 = the maximum
+        bbs r2, #7, .off
+        cmpw rr2, #0
+        br z, .off
+        bbs r10, #7, .off
+        cmpw rr10, rr2
+        br c, .scale
+        movw rr10, rr2          ; no more than the maximum
+.scale: cmp r2, #0
+        br z, .mul
+        srl r2
+        rrc r3
+        srl r10
+        rrc r11
+        br .scale
+.mul:   mov r4, X_N(rr14)       ; units = value * X_N / maximum
+        mov r1, r11
+        mult rr0, r4
+        div rr0, rr2            ; by r3: the quotient in rr0
+        mov r4, E_STYLE(rr12)
+        mov r2, r1
+        bbc r4, #2, .whole      ; ES_HALF
+        srl r1
+.whole: mov r4, X_STEP(rr14)
+        mult rr0, r4
+        mov r4, E_STYLE(rr12)   ; a half unit: X_HW pixels more
+        bbc r4, #2, .off
+        bbc r2, #0, .off
+        mov r4, X_HW(rr14)
+        add r1, r4
+        adc r0, #0
+.off:   mov r4, X_OFF(rr14)
+        add r1, r4
+        adc r0, #0
+        ret
+
+; Draw the bar, icons or picture at rr12 on the page: from where it fills from, its full
+; strip up to its split (E_LAST), its empty strip after. In a band, opaque, pen 0 the band's
+; paper (hidden: all of it the paper); over the scene, transparent (hidden: nothing).
+; Uses r0-r4, r7-r11, rr14.
+art_draw:
+        call extras
+        mov r4, E_LAST+1(rr12)  ; the split
+        mov r10, r4
+        mov r4, hud_on
+        cmp r4, #HUD_OVER
+        br z, .over
+        mov r4, E_FLAGS(rr12)
+        bbs r4, #0, .band       ; EF_SHOWN
+        clr r10                 ; hidden: the empty strip, every pen the paper
+        call paper_byte
+        br .pal
+.band:  mov r4, #PALETTE
+        or r4, hud_paper
+.pal:   mov r7, #DMC_OPAQUE
+        br .go
+.over:  mov r4, E_FLAGS(rr12)
+        bbs r4, #0, .shown
+        ret
+.shown: mov r4, #PALETTE
+        mov r7, #DMC_TRANSPARENT
+.go:    call pal_fx
+        mov r11, r4             ; r11 = DMPL
+        mov r4, E_STYLE(rr12)
+        and r4, #ES_FROM
+        mov r8, r4              ; r8 = the direction
+        mov r4, X_W(rr14)       ; r9 = its length along it
+        cmp r8, #FROM_BOTTOM
+        br nz, .len
+        mov r4, X_H(rr14)
+.len:   mov r9, r4
+        cmp r8, #FROM_LEFT       ; r10 = where the first part ends: the split from the
+        br z, .cut              ;   left, else the length less it
+        mov r4, r9
+        sub r4, r10
+        mov r10, r4
+.cut:   clr r0                  ; the first part: full from the left, else empty
+        mov r1, r10
+        clr r2
+        cmp r8, #FROM_LEFT
+        br z, .p1
+        inc r2
+.p1:    push r2
+        call .part
+        pop r2
+        xor r2, #1              ; the rest: the other strip
+        mov r0, r10
+        mov r1, r9
+        sub r1, r10
+; Blit the part r1 long from r0 along the element (columns, or rows from the top for a bar
+; from the bottom), from its full strip (r2 = 0) or its empty one. Uses r0-r4.
+.part:  cmp r1, #0
+        br z, .none
+        cmp r2, #0
+        br nz, .e
+        mov r2, X_FX(rr14)
+        mov r3, X_FY(rr14)
+        br .s
+.e:     mov r2, X_EX(rr14)
+        mov r3, X_EY(rr14)
+.s:     cmp r8, #FROM_BOTTOM
+        br z, .v
+        add r2, r0              ; columns
+        mov DMY1, r2
+        mov DMX1, r3
+        mov r4, E_X(rr12)
+        add r4, r0
+        mov DMY2, r4
+        mov r4, E_Y(rr12)
+        mov DMX2, r4
+        dec r1
+        mov DMDY, r1
+        mov r4, X_H(rr14)
+        dec r4
+        mov DMDX, r4
+        br .blit
+.v:     add r3, r0              ; rows
+        mov DMY1, r2
+        mov DMX1, r3
+        mov r4, E_X(rr12)
+        mov DMY2, r4
+        mov r4, E_Y(rr12)
+        add r4, r0
+        mov DMX2, r4
+        dec r1
+        mov DMDX, r1
+        mov r4, X_W(rr14)
+        dec r4
+        mov DMDY, r4
+.blit:  mov r4, X_BANK(rr14)
+        mov DMBR, r4
+        mov r4, bl_page
+        mov DMVP, r4
+        mov DMPL, r11
+        jmp dma_go
+.none:  ret
+
+; r4 = the band's paper in all four pens (a pen map that draws everything the paper, or a
+; VRAM byte of 4 pixels of it). Uses r0, r7.
+paper_byte:
+        mov r0, hud_paper
         mov r4, r0
         mov r7, #3
 .sh:    sll r4
         sll r4
         or r4, r0
         dbnz r7, .sh
+        ret
+
+; Fill the band on the page with its paper, by the CPU (hud_y0 and hud_h are multiples of
+; 4: whole VRAM bytes), through the screen effect. Uses r0-r4, r7-r11.
+band_fill:
+        call paper_byte         ; every pen the paper's shade: a byte of 4 pixels of it
         call pal_fx
         mov r0, r4
         movw rr8, #VRAM0
@@ -436,9 +628,13 @@ box_over:
 .out:   ret
 
 ; Mark the rows of printed text that screen rows r1 .. r1 + r3 - 1 reach to be drawn again
-; on this page (pt_rows). Uses r0-r4, r8, r9.
+; on this page (pt_rows), if anything is printed. Uses r0-r4, r8, r9.
 mark_rows:
-        call row_span
+        mov r4, pt_used
+        cmp r4, #0
+        br nz, .go
+        ret
+.go:    call row_span
         movw rr2, rr8
         call rows_ptr
         movw rr0, @rr8

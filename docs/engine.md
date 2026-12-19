@@ -129,7 +129,7 @@ around them (phase 22, 2026-12-17):
   it. A plays, and boot empties the store; B returns from the entry to the BIOS's menu, with
   MMU3 as the BIOS left it. Either waits for the button to be let go. Unsigned (nothing to
   keep), or empty, it asks nothing. As Ants vs Marbles' `store_check`.
-- The engine's RAM is `E004-F3C9` (the objects since phase 16, the HUD since phase 27). `F3CA-F3FB` (50 bytes) is unused, and
+- The engine's RAM is `E004-F3E9` (the objects since phase 16, the HUD since phase 27). `F3EA-F3FB` (18 bytes) is unused, and
   `F400-F7FF` (1 KiB) is left to the game: phase 15's user RAM.
 
 `crates/gc-studio/tests/store.rs` plays every example and checks the store stays whole,
@@ -151,7 +151,7 @@ battery RAM kept and loads the save; `layout.rs` checks every block is inside `E
 | `F0DF-F0FD` | the open menu: `menu_open`, MENU's operands, and each slot's option and text length (Menus, below) |
 | `F0FE-F1FF` | `cur_room` and the objects' places, 4 bytes each (Objects, below) |
 | `F200-F2AA` | the objects' working bytes, the inventory's menu and its names, and TAP's (Objects, below) |
-| `F2AB-F3C9` | the HUD: its state and the view, 16 elements of 10 bytes and 112 bytes of their text (HUD, below) |
+| `F2AB-F3E9` | the HUD: its state and the view, 16 elements of 10 bytes and 144 bytes of their text and pictures' bytes (HUD, below) |
 
 Actor layout, offsets in `ram.s`:
 
@@ -1344,7 +1344,7 @@ differs from the design above:
   inventory's menu and TAP's, which the design missed. `hud_on` and the state (11 bytes), the
   16 records (`hud_els`, 160), their text (`hud_text`, 112: the fixed text is copied in with
   the records, since the table's data bank isn't mapped when the HUD is drawn), the view and
-  `view_cy` end at `F3C9`; `F3CA-F3FB` (50 bytes) is free.
+  `view_cy` end at `F3C9`; `F3CA-F3FB` (50 bytes) is free (since milestone 2, `F3EA-F3FB`, 18 bytes).
 - **An element's record** (`E_*` in `engine/ram.s`): its kind (text, number), its flags
   (shown, then a bit a page still to draw it, and over the scene a bit a page still to
   restore its background), x and y on the screen, its variable, its cells, its style (a
@@ -1394,6 +1394,59 @@ printed over the band;
 a HUD over the scene while the player walks through it and a number counts up; the game's HUD
 in the scene types it names, a point-and-click scene with none and a scene's own; and the
 compiler's errors.
+
+### Milestone 2 (2026-12-19): bars, icons and pictures, as built
+
+`bar`, `icons` and `picture` elements (`docs/studio.md`, HUD), in `engine/hud.s` beside the
+text and numbers. Where it differs from the design above:
+
+- **The strips** (b) are drawn by the compiler (`gc_studio::hud::Art`), a picture an element
+  placed in the image banks like a sprite's frame: the full strip above the empty one, each
+  the element's size. A bar's border (shade 3) is in both; its segments are drawn into the
+  full strip, `step` pixels apart, the gaps and what's left over (half at each end) in its
+  empty shade. Icons' strips are the icon and the empty icon (or nothing) repeated, each
+  followed by its gap. A picture is its frame alone.
+- **What the engine keeps**: the 10-byte record (`EK_BAR`, `EK_ICONS`, `EK_PIC`) and 13 bytes
+  among the text (`X_*`, 7 for a picture; `HUD_TEXT` is now 144, the HUD's RAM ends at
+  `F3E9`): the strips' bank and places, the element's size, and how a value becomes a fill:
+  `X_N` units at the maximum, `X_STEP` pixels a unit after `X_OFF` (the border, and half the
+  segments' leftover), and with `ES_HALF` two units an icon, the second `X_HW` pixels in (a
+  half heart is the full strip's left half against the empty strip's right half, with no
+  picture of its own). The maximum is a number, or with `ES_MAXVAR` a variable.
+- **Each page, before anything is drawn** (`hud_pre`): a bar's or icons' **fill** is worked
+  out (`fill_of`): 0 when the value or the maximum is 0 or less, the value at most the
+  maximum, both halved until the maximum is a byte so that the product fits a word and the
+  CPU's DIV (16 by 8 bits, 47 cycles) does the division, then units to pixels. The fill, not
+  the value, is what `E_LAST` keeps, so a change that moves no pixel draws nothing, and a
+  maximum that is a variable is followed too. A picture's `E_LAST` is its width, for good.
+- **Drawing** (`art_draw`): the whole element as two blits, the full strip from where it
+  fills from up to the fill and the empty strip after (from the right or the bottom the same,
+  cut the other way), rather than the design's span between the old fill and the new: that
+  needs a fill a page and costs little less, since a blit's pixels are cheap and its setting
+  up is not. In a band, opaque, pen 0 drawn as the band's paper (and a hidden element the
+  paper all over); over the scene, transparent, after its background is restored as for a
+  number.
+- `mark_rows` marks printed text's rows only when something is printed (`pt_used`), and
+  `hud_draw` works out an element's size once.
+- **What it costs**, with the emulator's DMA timing on (`tests/hud_cost.rs`,
+  `a_bar_that_changes_every_tick`): a bar in the scroller's band whose value changes each
+  tick, so it is drawn again each picture, costs about 4,200 cycles a picture and two blits
+  (19,205 against 15,031 for the same script with no bar). As with a character, the engine's
+  work around the blits (looking at the elements, the fill, the blits' registers) is most of
+  it, not the few hundred pixels; a bar that holds still costs nothing. The text bank is 466
+  bytes larger (5,280 of 8,192); the engine's banks are as they were.
+
+`crates/gc-studio/tests/hud.rs` adds three cases, each compared pixel for pixel with
+`hud_onto` (which draws the strips the same way) on both pages, under both BIOSes: a band of
+bars (from the left with a border, from the right in segments, from the bottom out of a
+variable, with no border out of 1,000) through part full, a pixel's change, full, empty, over
+the maximum and below 0; a band of icons (hearts with empty ones, half hearts, coins with
+nothing for the rest, a frame as a picture, a coin beside a number) counting up and down; and
+a bar and hearts over the scene, see-through where their pen is 0, as the player walks
+through them while they change. The compiler's errors: a maximum that isn't a variable, too
+many segments for the length, an element past the band or the screen, an empty icon of
+another size, a frame or sprite that isn't there, and more than 144 bytes of text and
+pictures.
 
 ## Milestone 1 (2026-11-30)
 

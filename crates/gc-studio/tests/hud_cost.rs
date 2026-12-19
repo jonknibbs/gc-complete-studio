@@ -13,7 +13,8 @@
 //! is the over-the-scene HUD's cost. Each frame the engine draws, the CPU's cycles from
 //! `frame` to `wait_vblank` (logic excluded) are its drawing, and each DMA call's DMDX and
 //! DMDY give its blits and pixels. Since milestone 1 the scroller plays with the same line
-//! in a HUD band at the top too. The results are in `docs/engine.md`, HUD.
+//! in a HUD band at the top too, and since milestone 2 with a bar in that band that changes
+//! every tick. The results are in `docs/engine.md`, HUD.
 
 mod common;
 
@@ -77,12 +78,19 @@ fn with_init(example: &str, scene: &str, events: &str) -> MemFiles {
 /// The example with the same score and lives in a HUD (docs/engine.md, HUD): a band 16
 /// pixels tall at the top that the camera never covers.
 fn with_band(example: &str) -> MemFiles {
+    with_band_and(example, "")
+}
+
+/// The same, and `more` elements in the band.
+fn with_band_and(example: &str, more: &str) -> MemFiles {
     let mut f = files(example);
     let text = String::from_utf8(f.0["project.json"].clone()).unwrap();
     let at = text.rfind('}').unwrap();
-    let hud = r#", "hud": { "place": "top", "height": 16, "paper": 0, "elements": [
-      { "id": "h1", "kind": "text", "text": "SCORE 00000", "x": 0, "y": 4 },
-      { "id": "h2", "kind": "text", "text": "LIVES 3", "x": 156, "y": 4 } ] }"#;
+    let hud = format!(
+        r#", "hud": {{ "place": "top", "height": 16, "paper": 0, "elements": [
+      {{ "id": "h1", "kind": "text", "text": "SCORE 00000", "x": 0, "y": 4 }},
+      {{ "id": "h2", "kind": "text", "text": "LIVES 3", "x": 156, "y": 4 }} {more} ] }}"#
+    );
     f.0.insert("project.json".into(), format!("{}{hud}{}", text[..at].trim_end(), &text[at..]).into_bytes());
     f
 }
@@ -237,6 +245,37 @@ fn a_hud_over_a_scrolling_scene() {
     assert!(band.vblanks < 1.5, "{band:?}");
     assert!(band.pixels < none.pixels - 3_000.0, "the view is shorter: {band:?}");
     assert!(band.draw_mean < none.draw_mean + 2_000.0, "{band:?}");
+}
+
+#[test]
+fn a_bar_that_changes_every_tick() {
+    // The scroller's band and a script that adds one to a variable each tick, back to 0 after
+    // 59; then the same with a bar of it in the band, 60 pixels inside its border: a pixel's
+    // change each tick.
+    let bar = r#", { "id": "h3", "kind": "bar", "var": "v_falls", "max": 60, "length": 62, "thickness": 6, "x": 76, "y": 5 }"#;
+    let tick = r#"{ "id": "t1", "type": "control.loop", "body": [
+        { "id": "t2", "type": "control.wait", "ticks": 1 },
+        { "id": "t3", "type": "var.add", "var": "v_falls", "value": 1 },
+        { "id": "t4", "type": "control.if", "condition": { "op": ">=", "args": [{ "var": "v_falls" }, 60] },
+          "then": [{ "id": "t5", "type": "var.set", "var": "v_falls", "value": 0 }] } ] }"#;
+    let ticking = |more: &str| {
+        let mut f = with_band_and("scroller", more);
+        let text = String::from_utf8(f.0["scenes/trail.json"].clone()).unwrap();
+        let at = text.rfind("\"init\": [").unwrap() + "\"init\": [".len();
+        f.0.insert("scenes/trail.json".into(), format!("{}{tick},{}", &text[..at], &text[at..]).into_bytes());
+        scroller_of(&f)
+    };
+    let band = ticking("");
+    let moving = ticking(bar);
+    report("scroller + a band, a variable each tick", &band);
+    report("  and a bar of it", &moving);
+    let per = moving.draw_mean - band.draw_mean;
+    eprintln!("a bar drawn again: {per:.0} cycles a picture, {:.1} blits", moving.blits - band.blits);
+    // Two blits each picture (the full strip to the fill, the empty one after), and about
+    // 4,000 cycles in all: as with a character, the engine's work around a blit (looking at
+    // the elements, the blits' registers) costs far more than its few hundred pixels.
+    assert!(moving.blits - band.blits > 1.5 && moving.blits - band.blits < 2.5, "{band:?} {moving:?}");
+    assert!(per < 5_000.0, "{band:?} {moving:?}");
 }
 
 #[test]

@@ -150,9 +150,11 @@ pub fn textbox() -> Vec<u8> {
 /// The HUD as the engine draws it (engine/hud.s) onto `screen`, 200x160 pens: a band's paper,
 /// then each shown element's cells, 6 pixels apart, the font's ink pen 3 for dark ink and 0
 /// for light; in a band each cell's other pixels are the paper, over the scene they are left
-/// as they were. `value` gives a variable's value by its index in `vars`.
+/// as they were. A bar, icons or a picture: its full strip to its split, its empty strip after,
+/// pen 0 the paper in a band and left as it was over the scene. `value` gives a variable's
+/// value by its index in `vars`.
 pub fn hud_onto(screen: &mut crate::image::Pens, h: &crate::hud::Hud, recs: &[crate::hud::Record], value: &dyn Fn(u8) -> i16) {
-    use crate::hud::{CELL_W, Cells, Pad, Place, band_y0};
+    use crate::hud::{CELL_W, Cells, Pad, Place, RMax, band_y0};
     let band = h.place != Place::Over;
     if band {
         let y0 = band_y0(h) as usize;
@@ -162,6 +164,25 @@ pub fn hud_onto(screen: &mut crate::image::Pens, h: &crate::hud::Hud, recs: &[cr
     }
     for r in recs.iter().filter(|r| r.shown) {
         let cells: Vec<u8> = match &r.cells {
+            Cells::Art(a) => {
+                let max = match a.max {
+                    RMax::Value(v) => v,
+                    RMax::Var(i) => value(i),
+                };
+                let split = a.split(value(a.var), max);
+                for y in 0..a.h() {
+                    for x in 0..a.w() {
+                        let pen = a.pen(x, y, split);
+                        let at = (r.y as usize + y) * screen.w + r.x as usize + x;
+                        if pen != 0 {
+                            screen.px[at] = pen;
+                        } else if band {
+                            screen.px[at] = h.paper;
+                        }
+                    }
+                }
+                continue;
+            }
             Cells::Text(t) => t.clone(),
             Cells::Number { var, digits, pad } => {
                 let n = *digits as usize;
