@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/hud/hud_star",
+  "name": "HUD star",
+  "kind": "sprite",
+  "category": "hud",
+  "tags": [
+    "platformer",
+    "shmup"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "hud_star.png": "sprites/hud_star.png",
+    "hud_star.json": "sprites/hud_star.json"
+  }
+}

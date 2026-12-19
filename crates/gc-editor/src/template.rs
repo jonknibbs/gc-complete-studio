@@ -247,7 +247,7 @@ fn global(p: &Project, name: &str) -> Option<(String, i64)> {
 
 /// The global number variable named `name` (made, starting at `initial`, if there is none;
 /// under another name if something else has that one).
-fn global_or_new(p: &Project, name: &str, initial: i64, what: &str) -> (Project, String) {
+pub fn global_or_new(p: &Project, name: &str, initial: i64, what: &str) -> (Project, String) {
     if let Some((v, _)) = global(p, name) {
         return (p.clone(), v);
     }

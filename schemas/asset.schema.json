@@ -25,7 +25,7 @@
     },
     "category": {
       "description": "For a sprite: the Library view's heading.",
-      "enum": ["character", "enemy", "object", "collectable", "effect"]
+      "enum": ["character", "enemy", "object", "collectable", "effect", "hud"]
     },
     "tags": {
       "description": "For filtering: the kinds of game (top-down, platformer, shmup, touch) and places (forest, dungeon, town, space) it suits.",

@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/hud/hud_life",
+  "name": "HUD life",
+  "kind": "sprite",
+  "category": "hud",
+  "tags": [
+    "platformer",
+    "top-down",
+    "shmup"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "hud_life.png": "sprites/hud_life.png",
+    "hud_life.json": "sprites/hud_life.json"
+  }
+}

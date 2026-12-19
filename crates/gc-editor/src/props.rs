@@ -213,7 +213,7 @@ pub fn remove(p: &Project, scene: &str, id: &str) -> Project {
 }
 
 /// A prop's frame cut from its sprite's picture, and its origin.
-fn frame_pens(p: &Project, sprite: &Value, frame: &Value) -> Option<(Pens, (i32, i32))> {
+pub fn frame_pens(p: &Project, sprite: &Value, frame: &Value) -> Option<(Pens, (i32, i32))> {
     let path = sprite["source"].as_str()?;
     let pens = crate::images::convert_pens(p, sprite).ok()?;
     let fs = crate::assets::is_aseprite(path).then(|| gc_studio::source_pens(path, p.files.get(path)?, &crate::images::import_of(sprite)).ok()?.1).flatten();

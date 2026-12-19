@@ -498,6 +498,37 @@ fn update_file(p: &Project, file: &str, f: impl FnOnce(&mut Value)) -> Project {
     p.with_json(file, &root)
 }
 
+/// Show the HUD and Hide the HUD events that name the HUD element `from` made to name `to`,
+/// in every file.
+pub fn rename_hud_element(p: &Project, from: &str, to: &str) -> Project {
+    fn walk(v: &mut Value, from: &str, to: &str) -> bool {
+        match v {
+            Value::Object(o) => {
+                let mut changed = false;
+                if matches!(o.get("type").and_then(Value::as_str), Some("hud.show" | "hud.hide")) && o.get("element").and_then(Value::as_str) == Some(from) {
+                    o.insert("element".into(), to.into());
+                    changed = true;
+                }
+                for x in o.values_mut() {
+                    changed |= walk(x, from, to);
+                }
+                changed
+            }
+            Value::Array(a) => a.iter_mut().fold(false, |c, x| walk(x, from, to) | c),
+            _ => false,
+        }
+    }
+    let mut q = p.clone();
+    for path in p.files.keys().filter(|f| f.ends_with(".json")) {
+        if let Some(mut v) = p.read_json(path)
+            && walk(&mut v, from, to)
+        {
+            q = q.with_json(path, &v);
+        }
+    }
+    q
+}
+
 /// Insert `e` into the list at `list` (made if needed), at `index` or the end.
 pub fn insert(p: &Project, file: &str, list: &str, index: Option<usize>, e: Value) -> Project {
     update_file(p, file, |root| {

@@ -87,6 +87,9 @@ crates/gc-editor
   config.rs    kept between runs in %APPDATA%\gcstudio\config.json: the BIOS folder, the
                Recent list, the theme and size, the window; written only once the binary
                calls `enable_preferences` (tests give theirs with `use_config`)
+  hud.rs       the HUD (phase 27): the game's and a scene's own, their elements, the preview
+               laid out and drawn by the build's own code, the starting points
+  hud_ui.rs    the HUD view
   settings.rs, world.rs, scene.rs   the views
 ```
 
@@ -895,6 +898,48 @@ library, the shelf and props. What the editor does with them:
   it a prop** on an actor with no scripts that doesn't move (and that no script names) swap
   one for the other in its place, picture and all (milestone 7, `props::from_actor`,
   `to_actor`); an actor that would be a still prop says it would free a slot.
+
+### HUD (phase 27, milestone 4)
+
+The format is in `docs/studio.md`, HUD. The editor's side (`src/hud.rs`, `src/hud_ui.rs`):
+
+- **The HUD view**, from the sidebar's **HUD** (the game's HUD), or a scene's **Edit the
+  HUD** (its own, or the game's). The console's screen, as large as fits, with a scene that
+  shows the HUD behind it (**Behind it**: the start scene, or another) from its top left as
+  the player first sees it: in a band's view below or above it, the band's edge marked. Each
+  element has a box; a click selects one, a drag moves it a pixel at a time (one undo step).
+  Every element is drawn, those hidden at the start too.
+- **What it draws is what the engine draws**: the HUD is read and laid out by the
+  compiler's own code (`gc_studio::hud::parse` and `records`) and drawn with
+  `gc_studio::engine::hud_onto`, the function the emulator tests compare the console with.
+  When the HUD has a problem (elements over each other, a variable that isn't there) it
+  shows under the screen in the build's words, and the elements that are right still draw.
+- **Beside it**: where the HUD goes (a band at the top or bottom, or over the scene), the
+  band's height and paper, and for the game's HUD the scene types that show it. Its
+  elements, a line each, with **+ Text**, **+ Number**, **+ Bar**, **+ Icons** and
+  **+ Picture**, and three starting points: **+ Score** (SCORE and the `score` variable,
+  made if the game has none), **+ Lives as hearts** (the `lives` variable as the library's
+  hearts, full and empty) and **+ Health bar** (`energy` if the Energy kit made it, else a
+  new `health`, out of 100). A new element goes at the first free place, 4 pixels clear of
+  the others. The selected element's properties: its id (renamed in the Show the HUD and
+  Hide the HUD events that name it), x and y, a field for each setting of its kind, a
+  picture from the game's sprites or the library's HUD pictures and collectables (added to
+  the game when picked), **Shown at the start**, **Only while** (a condition, typed as an
+  expression), and Up, Down and Delete.
+- **Values to try**: a slider for each variable the HUD shows, from 0 to what it needs (a
+  bar's maximum, the hearts in halves), so a bar and hearts can be seen full and empty. They
+  are the view's own: the game starts each variable at its value.
+- **On the scene canvas**: a scene's HUD (its own, or the game's when its type shows it) is
+  drawn with the scene: a band as a strip above or below the canvas, since the world isn't
+  drawn under it, and a HUD over the scene over the scene's first screen. The scene's
+  inspector has **HUD** (the game's, none or its own: a copy of the game's to start from).
+- **The library's HUD pictures** are a heading of their own in the Library view.
+
+`tests/editor/hud.rs` checks the starting points (their variables, the library's heart
+added once, laid out apart, built), the preview's problems, a scene's choice, a renamed
+element's events, and in the window the view opened from the sidebar and from a scene, a
+starting point added, an element dragged and undone in one step, and the band above the
+scene canvas.
 
 ## Tests
 

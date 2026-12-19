@@ -44,6 +44,8 @@ enum View {
     Variables,
     /// The studio's library (phase 23).
     Library,
+    /// The game's HUD (None), or a scene's own (phase 27).
+    Hud(Option<String>),
     Scene(String),
     /// A custom script, by id.
     Script(String),
@@ -199,6 +201,7 @@ pub struct App {
     images: Images,
     scene_ui: Option<SceneUi>,
     sprite_ui: Option<SpriteUi>,
+    hud_ui: Option<crate::hud_ui::HudUi>,
     background_ui: Option<BackgroundUi>,
     music_ui: Option<MusicUi>,
     world_ui: WorldUi,
@@ -329,6 +332,7 @@ impl App {
             images: Images::default(),
             scene_ui: None,
             sprite_ui: None,
+            hud_ui: None,
             background_ui: None,
             music_ui: None,
             world_ui: WorldUi::default(),
@@ -416,6 +420,8 @@ impl App {
             View::World => "world".into(),
             View::Variables => "variables".into(),
             View::Library => "library".into(),
+            View::Hud(None) => "hud".into(),
+            View::Hud(Some(id)) => format!("hud:{id}"),
             View::Scene(id) => format!("scene:{id}"),
             View::Script(id) => format!("script:{id}"),
             View::Sprite(id) => format!("sprite:{id}"),
@@ -685,6 +691,11 @@ impl App {
             Some(Err(e)) => self.say_error(e),
             None => {}
         }
+    }
+
+    /// The HUD view's state (tests).
+    pub fn hud_ui(&self) -> Option<&crate::hud_ui::HudUi> {
+        self.hud_ui.as_ref()
     }
 
     pub fn scene_ui(&self) -> Option<&SceneUi> {
@@ -1165,7 +1176,8 @@ impl App {
             View::Sprite(id) => assets::find(p, Kind::Sprite, id).is_some(),
             View::Background(id) => assets::find(p, Kind::Background, id).is_some(),
             View::Music(id) => music::find(p, id).is_some(),
-            View::Settings | View::World | View::Variables | View::Library => true,
+            View::Hud(Some(id)) => model::scene_by_id(p, id).is_some(),
+            View::Settings | View::World | View::Variables | View::Library | View::Hud(None) => true,
         }
     }
 
@@ -1462,6 +1474,16 @@ impl eframe::App for App {
                 View::Settings => settings::show(ui, &mut self.history, &mut self.images, &mut self.scripts),
                 View::Variables => variables::show(ui, &mut self.history, &mut self.scripts),
                 View::Library => self.library_view(ui),
+                View::Hud(scene) => {
+                    let which = scene.clone().map_or(crate::hud::Which::Game, crate::hud::Which::Scene);
+                    if self.hud_ui.as_ref().is_none_or(|s| s.which != which) {
+                        self.hud_ui = Some(crate::hud_ui::HudUi::new(which));
+                    }
+                    let st = self.hud_ui.as_mut().unwrap();
+                    if let Some(crate::hud_ui::Action::Scene(id)) = crate::hud_ui::show(ui, &mut self.history, &mut self.images, st, &mut self.scripts) {
+                        self.go(View::Scene(id));
+                    }
+                }
                 View::Script(id) => {
                     if variables::custom(ui, &mut self.history, &mut self.scripts, &id) {
                         self.deleted(&View::Script(id));
@@ -1529,6 +1551,10 @@ impl eframe::App for App {
                     let st = self.scene_ui.get_or_insert_with(|| SceneUi::new(&id));
                     let note = scene::show(ui, &mut self.history, &mut self.images, st, &mut self.scripts);
                     let from = st.play_from.take();
+                    if let Some(which) = st.open_hud.take() {
+                        self.go(View::Hud(which));
+                        return;
+                    }
                     if let Some((to, object)) = st.follow.take() {
                         self.go(View::Scene(to));
                         if let Some(st) = &mut self.scene_ui {

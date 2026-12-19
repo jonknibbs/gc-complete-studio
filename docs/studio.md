@@ -307,7 +307,7 @@ placing one copies `actor` into a scene, at the place chosen.
 |---|---|
 | `id` | its folder from the library's root (`sprites/enemies/slime`), never changed |
 | `kind` | `sprite`, `background`, `stamps`, `scene`, `actor`; My library adds `music`, `sound`, `script` |
-| `category` | a sprite's heading in the Library view: `character`, `enemy`, `object`, `collectable`, `effect` |
+| `category` | a sprite's heading in the Library view: `character`, `enemy`, `object`, `collectable`, `effect`, `hud` (HUD pictures: phase 27) |
 | `tags` | kinds of game (`top-down`, `platformer`, `shmup`, `touch`) and places (`forest`, `dungeon`, `town`, `space`) |
 | `credit`, `licence` | who made it, and its SPDX licence (`CC0-1.0` for the studio's) |
 | `revision` | raised when the asset changes, so a copy knows a newer one is there |
@@ -527,8 +527,14 @@ with the most elements and bytes against the engine's 16 and 144, and estimates 
 its worst picture, everything in it that can change changing at once (`hud::worst_cycles`);
 the editor's status bar shows a HUD meter when the game has a HUD, and offers **Show the HUD**
 and **Hide the HUD** (the whole HUD, or an element) among the Text events. The schema has
-`hud`, `hudElement` and `hudPicture` (`schemas/common.schema.json`). Library pictures and the
-editor's HUD view come in milestone 4.
+`hud`, `hudElement` and `hudPicture` (`schemas/common.schema.json`).
+
+Since milestone 4: the library has **HUD pictures** (`library/sprites/hud/`, category `hud`):
+a heart (`idle` full, `empty`), a coin, a gem, a key, a star, a life and a bolt, 8x8, light
+inside and dark round the edge so they read on a white band and a black one. A picture in a
+HUD is a sprite of the game's like any other; the editor adds a library picture to the game
+when one is picked, and the editor's HUD view (`docs/editor.md`, HUD) edits all of the
+above.
 
 ```json
 "hud": {

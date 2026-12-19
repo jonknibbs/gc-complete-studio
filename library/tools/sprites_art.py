@@ -807,6 +807,40 @@ asset('Extra life', 'collectable', (8, 8), {
 }, ('platformer', 'top-down'))
 
 
+# -------------------------------------------------------------- HUD pictures
+# Icons for a HUD (phase 27): a heart full and empty (half hearts are the full one's left
+# half beside the empty one's right half), and things to count beside a number. Their
+# insides are light, so they read on a white band and a black one alike.
+
+_HEARTS = ["#12##22#", "#122222#", "#222222#", ".#2222#.", "..#22#..", "...##..."]
+asset('HUD heart', 'hud', (8, 8), {
+    'idle': {'all': [[".##..##."] + _HEARTS + ["........"]]},
+    'empty': {'all': [[".##..##.", "#11##11#", "#111111#", "#111111#", ".#1111#.", "..#11#..", "...##...", "........"]]},
+}, ('platformer', 'top-down', 'shmup'))
+
+asset('HUD coin', 'hud', (8, 8), {'idle': {'all': [_coin]}}, ('platformer', 'top-down'))
+
+asset('HUD gem', 'hud', (8, 8), {
+    'idle': {'all': [["..####..", ".#11#2#.", "#111#22#", "########", ".#1112#.", "..#12#..", "...##...", "........"]]},
+}, ('platformer', 'top-down'))
+
+asset('HUD key', 'hud', (8, 8), {
+    'idle': {'all': [["..###...", ".#111#..", ".#1.1#..", ".#111#..", "..#1#...", "..#11#..", "..#1##..", "..###..."]]},
+}, ('top-down', 'adventure'))
+
+asset('HUD star', 'hud', (8, 8), {
+    'idle': {'all': [["...##...", "..#11#..", "##1111##", "#111111#", ".#1111#.", ".#1##1#.", "#1#..#1#", "##....##"]]},
+}, ('platformer', 'shmup'))
+
+asset('HUD life', 'hud', (8, 8), {
+    'idle': {'all': [["..####..", ".#1111#.", "#1#11#1#", "#111111#", "#1#11#1#", "#11##11#", ".#1111#.", "..####.."]]},
+}, ('platformer', 'top-down', 'shmup'))
+
+asset('HUD bolt', 'hud', (8, 8), {
+    'idle': {'all': [["....###.", "...#11#.", "..#11#..", ".#11111#", "..#11#..", ".#11#...", ".#1#....", ".##....."]]},
+}, ('platformer', 'top-down', 'shmup'))
+
+
 # ------------------------------------------------------------------- effects
 
 asset('Slash', 'effect', (8, 8), {
@@ -911,7 +945,7 @@ def _finish():
             a['origin'], a['hitbox'] = _PLACES[a['name']]
         elif a['kind'] == 'character':
             a['origin'], a['hitbox'] = _FEET['character']
-        elif a['kind'] == 'collectable':
+        elif a['kind'] in ('collectable', 'hud'):
             a['origin'], a['hitbox'] = (w // 2, h // 2), (-3, -3, 6, 6)
         else:  # an object or enemy standing on the ground: its bottom half is solid
             a['origin'], a['hitbox'] = (w // 2, h), (-(w // 2), -(h // 2), w, h // 2)
