@@ -488,7 +488,20 @@ always under every actor and area, since it is part of the background.
 
 Decided on 2026-12-19 (phase 27, milestone 0; `docs/engine.md`, HUD, has the engine's side
 and the measurements). The shape of the files; milestone 3 writes the schema
-(`schemas/common.schema.json`, `hud` and `hudElement`) and the compiler's errors.
+(`schemas/common.schema.json`, `hud` and `hudElement`) and the rest of the compiler's errors.
+
+**Built so far** (milestone 1, `crates/gc-studio/src/hud.rs`): `hud` in project.json and in a
+scene, with `place` (`top` when left out), `height` (16), `paper` (0), `scenes` (every type
+when left out) and `text` and `number` elements, each with `id`, `x`, `y`, `ink` (`dark` or
+`light`) and `shown` (true). A number's `digits` are 1-6 (5 when left out) and its `pad`
+`zero` when left out; a value in a text takes 6 cells, padded after. The compiler puts a
+table in a data bank for the game's HUD (`g_hud`, shared) and one for each scene's own
+(`g_hud_<scene>`), and names it in each scene's data. A variable in the game's HUD must be
+global; a scene's own may use the scene's variables. Its errors: a variable that isn't there,
+an element past the screen's right edge or out of the band (8 pixels tall from its y), a band
+not a multiple of 8, a character the font hasn't, more than 16 elements (each value in a text
+counts) or 112 characters of text, and the kinds not built yet. Bars, icons and pictures
+(milestone 2), `when`, the events and the editor (milestone 3) come later.
 
 ```json
 "hud": {

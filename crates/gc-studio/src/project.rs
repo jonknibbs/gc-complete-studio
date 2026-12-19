@@ -279,6 +279,8 @@ pub struct Project {
     /// The ids on the shelf (`shelf` in project.json): their files are in the project but
     /// not in the game, so `load` skips them (docs/studio.md, The shelf).
     pub shelf: Vec<String>,
+    /// The game's HUD (`hud`), which every scene of its types shows unless it has its own.
+    pub hud: Option<crate::hud::Hud>,
 }
 
 pub struct Scene {
@@ -315,6 +317,8 @@ pub struct Scene {
     pub props: Vec<(crate::props::Prop, bool)>,
     /// The collectables placed in it (made actors by `load`).
     pub collectables: Vec<Placed>,
+    /// Its `hud`: the game's, none or its own.
+    pub hud: crate::hud::SceneHud,
 }
 
 /// Collision groups (engine/ram.s, GROUP_*): bits of an actor's group and hit-by mask.
@@ -1366,6 +1370,7 @@ fn load_project(n: &N) -> Result<Project, String> {
             Some(list) => list.arr()?.iter().map(|x| x.str().map(str::to_owned)).collect::<Result<_, _>>()?,
             None => vec![],
         },
+        hud: n.get("hud").map(|h| crate::hud::parse(&h, true)).transpose()?,
     })
 }
 
@@ -1559,6 +1564,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                 })
                 .collect::<Result<_, String>>()?,
         },
+        hud: crate::hud::scene(n)?,
     })
 }
 

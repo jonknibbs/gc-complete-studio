@@ -12,7 +12,8 @@
 //! "x 12" (32 characters). Printed text is the engine's over-the-scene drawing today, so it
 //! is the over-the-scene HUD's cost. Each frame the engine draws, the CPU's cycles from
 //! `frame` to `wait_vblank` (logic excluded) are its drawing, and each DMA call's DMDX and
-//! DMDY give its blits and pixels. The results are in `docs/engine.md`, HUD.
+//! DMDY give its blits and pixels. Since milestone 1 the scroller plays with the same line
+//! in a HUD band at the top too. The results are in `docs/engine.md`, HUD.
 
 mod common;
 
@@ -70,6 +71,19 @@ fn with_init(example: &str, scene: &str, events: &str) -> MemFiles {
     let at = text.rfind("\"init\": [").expect("the scene's init") + "\"init\": [".len();
     let text = format!("{}{events},{}", &text[..at], &text[at..]);
     f.0.insert(scene.into(), text.into_bytes());
+    f
+}
+
+/// The example with the same score and lives in a HUD (docs/engine.md, HUD): a band 16
+/// pixels tall at the top that the camera never covers.
+fn with_band(example: &str) -> MemFiles {
+    let mut f = files(example);
+    let text = String::from_utf8(f.0["project.json"].clone()).unwrap();
+    let at = text.rfind('}').unwrap();
+    let hud = r#", "hud": { "place": "top", "height": 16, "paper": 0, "elements": [
+      { "id": "h1", "kind": "text", "text": "SCORE 00000", "x": 0, "y": 4 },
+      { "id": "h2", "kind": "text", "text": "LIVES 3", "x": 156, "y": 4 } ] }"#;
+    f.0.insert("project.json".into(), format!("{}{hud}{}", text[..at].trim_end(), &text[at..]).into_bytes());
     f
 }
 
@@ -171,7 +185,11 @@ fn report(name: &str, c: &Cost) {
 
 /// The scroller, walking right: the vblanks in which the camera moves.
 fn scroller(events: &str) -> Cost {
-    let b = build(&with_init("scroller", "scenes/trail.json", events)).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    scroller_of(&with_init("scroller", "scenes/trail.json", events))
+}
+
+fn scroller_of(f: &MemFiles) -> Cost {
+    let b = build(f).unwrap_or_else(|f| panic!("{:?}", f.errors));
     // Right, jumping the trail's steps as its own test does.
     // The trail's patrols send the player back to the start now and then, so only the
     // vblanks in which the camera moved count.
@@ -211,6 +229,14 @@ fn a_hud_over_a_scrolling_scene() {
     // The finding: a line of text over the scene halves how often the scroller draws. A band
     // the camera never covers draws nothing while it scrolls (`docs/engine.md`, HUD (a)).
     assert!(none.vblanks < 1.5 && line.vblanks > 1.8, "{none:?} {line:?}");
+    // The same line in a band (phase 27, milestone 1): nothing of it is drawn while the
+    // camera moves, and the view is 16 rows shorter. Looking at the HUD each picture costs
+    // about a thousand cycles.
+    let band = scroller_of(&with_band("scroller"));
+    report("scroller + a band (18 characters)", &band);
+    assert!(band.vblanks < 1.5, "{band:?}");
+    assert!(band.pixels < none.pixels - 3_000.0, "the view is shorter: {band:?}");
+    assert!(band.draw_mean < none.draw_mean + 2_000.0, "{band:?}");
 }
 
 #[test]

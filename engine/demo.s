@@ -61,6 +61,7 @@ scene_room:
         .db 1, ROOM
         farptr room_grid
         .dw fp_room_init
+        .dw 0                   ; no HUD
         .db 1                   ; triggers: x, y, w, h (words), enter script, leave script
         .dw 196, 64, 4, 32
         .dw fp_to_garden, 0
@@ -84,6 +85,7 @@ scene_garden:
         .db 1, GARDEN
         farptr garden_grid
         .dw 0
+        .dw 0                   ; no HUD
         .db 1
         .dw 0, 64, 4, 32
         .dw fp_to_room, 0
