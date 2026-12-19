@@ -90,6 +90,9 @@ pub struct Element {
     pub light: bool,
     /// Shown from the start.
     pub shown: bool,
+    /// Shown only while this condition holds (as `control.if` takes it), and where it is in
+    /// its file.
+    pub when: Option<(crate::json::Value, String)>,
 }
 
 /// A scene's `hud`.
@@ -229,6 +232,7 @@ fn element(e: &N) -> Result<Element, String> {
         y: e.req("y")?.int_in(0, 159)? as i32,
         light: ink == "light",
         shown: e.opt_bool("shown", true)?,
+        when: e.get("when").map(|w| (w.v.clone(), w.path.clone())),
     })
 }
 
@@ -442,7 +446,11 @@ pub struct Record {
     pub x: i32,
     pub y: i32,
     pub light: bool,
+    /// Shown from the start: an element with a condition starts hidden, and its scene's
+    /// script shows it while the condition holds.
     pub shown: bool,
+    /// The element it is (or is part of).
+    pub element: String,
 }
 
 impl Record {
@@ -474,7 +482,7 @@ pub fn records(h: &Hud, var: &dyn Fn(&str) -> Result<u8, String>, pic: &dyn Fn(&
     for e in &h.elements {
         let at = |dx: usize| e.x + CELL_W * dx as i32;
         let mut recs = vec![];
-        let rec = |cells: Cells, x: i32, y: i32| Record { cells, x, y, light: e.light, shown: e.shown };
+        let rec = |cells: Cells, x: i32, y: i32| Record { cells, x, y, light: e.light, shown: e.shown && e.when.is_none(), element: e.id.clone() };
         let el = |m: String| format!("element \"{}\": {m}", e.id);
         match &e.kind {
             Kind::Number { var: v, digits, pad } => recs.push(rec(Cells::Number { var: var(v)?, digits: *digits, pad: *pad }, e.x, e.y)),
@@ -545,14 +553,52 @@ pub fn records(h: &Hud, var: &dyn Fn(&str) -> Result<u8, String>, pic: &dyn Fn(&
             r
         }));
     }
+    for (i, a) in out.iter().enumerate() {
+        let (aw, ah) = a.size();
+        let over = |b: &&Record| {
+            let (bw, bh) = b.size();
+            b.element != a.element && a.x < b.x + bw && b.x < a.x + aw && a.y < b.y + bh && b.y < a.y + ah
+        };
+        if let Some(b) = out[i + 1..].iter().find(over) {
+            return Err(format!("elements \"{}\" and \"{}\" are over each other", a.element, b.element));
+        }
+    }
+    let mut seen: Vec<&str> = vec![];
+    for e in &h.elements {
+        if seen.contains(&e.id.as_str()) {
+            return Err(format!("two elements are called \"{}\"", e.id));
+        }
+        seen.push(&e.id);
+    }
     if out.len() > MAX_ELEMENTS {
         return Err(format!("the HUD has {} elements (each value in a text, and a number beside icons, is one more); the engine keeps {MAX_ELEMENTS}", out.len()));
     }
-    let bytes: usize = out.iter().map(Record::table_bytes).sum();
+    let bytes = bytes(&out);
     if bytes > MAX_TEXT {
         return Err(format!("the HUD's text, bars, icons and pictures take {bytes} bytes; the engine keeps {MAX_TEXT} (a character is 1, a picture 7, a bar or icons 13)"));
     }
     Ok(out)
+}
+
+/// The bytes of text and X_* bytes the engine keeps for these records (HUD_TEXT).
+pub fn bytes(recs: &[Record]) -> usize {
+    recs.iter().map(Record::table_bytes).sum()
+}
+
+/// About the most cycles a picture takes to draw the HUD again when every element that can
+/// change does at once (numbers, bars and icons; text and pictures change only when shown or
+/// hidden), from `tests/hud_cost.rs`'s measures with the emulator's DMA timing on: a number
+/// about 1,100 a digit and 700 more, a bar or icons about 4,200, and over the scene the
+/// background under each restored first, about 1,500 more.
+pub fn worst_cycles(h: &Hud, recs: &[Record]) -> usize {
+    let over = if h.place == Place::Over { 1_500 } else { 0 };
+    recs.iter()
+        .map(|r| match &r.cells {
+            Cells::Number { digits, .. } => 700 + 1_100 * *digits as usize + over,
+            Cells::Art(a) if a.kind != ArtKind::Picture => 4_200 + over,
+            _ => 0,
+        })
+        .sum()
 }
 
 impl Record {
@@ -575,9 +621,10 @@ impl Record {
 }
 
 /// The table's assembly (engine/ram.s, The HUD): the header, the records (EL_SIZE bytes) and
-/// the text with the X_* bytes. `placed` gives an image's bank and its place on it. Returns
-/// the lines and their size in bytes.
-pub fn table(h: &Hud, recs: &[Record], placed: &dyn Fn(usize) -> (u8, u8, u8)) -> (Vec<String>, usize) {
+/// each record's element's id (`ids`: its number, for HUDSHOW and HUDHIDE), then the text with
+/// the X_* bytes. `placed` gives an image's bank and its place on it. Returns the lines and
+/// their size in bytes.
+pub fn table(h: &Hud, recs: &[Record], placed: &dyn Fn(usize) -> (u8, u8, u8), ids: &dyn Fn(&str) -> u8) -> (Vec<String>, usize) {
     let place = match h.place {
         Place::Over => 1,
         Place::Top => 2,
@@ -634,8 +681,11 @@ pub fn table(h: &Hud, recs: &[Record], placed: &dyn Fn(usize) -> (u8, u8, u8)) -
         };
         lines.push(format!("        .db {kind}, {flags}, {}, {}, {var}, {len}, {style}, {off}, 0, {last}", r.x, r.y));
     }
+    if !recs.is_empty() {
+        lines.push(format!("        .db {}", recs.iter().map(|r| ids(&r.element).to_string()).collect::<Vec<_>>().join(", ")));
+    }
     for chunk in text.chunks(16) {
         lines.push(format!("        .db {}", chunk.iter().map(u8::to_string).collect::<Vec<_>>().join(", ")));
     }
-    (lines, 5 + 10 * recs.len() + text.len())
+    (lines, 5 + 11 * recs.len() + text.len())
 }

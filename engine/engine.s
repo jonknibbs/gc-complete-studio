@@ -503,6 +503,16 @@ op_print:
 op_cleartxt:
         farcall print_clear
         jmp vm_next
+; HUDSHOW and HUDHIDE (hud.s, hud_vis): r0 1 to show, 0 to hide, r1 the element's id.
+op_hudshow:
+        mov r0, #1
+        br hud_vis_op
+op_hudhide:
+        clr r0
+hud_vis_op:
+        mov r1, (rr12)+
+        farcall hud_vis
+        jmp vm_next
 ; MENU: its cursor actor here (rr10), then the rest in the text bank; the thread waits.
 op_menu:
         call vm_actor

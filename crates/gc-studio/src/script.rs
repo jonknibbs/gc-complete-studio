@@ -102,6 +102,8 @@ pub struct Gen<'a> {
     pub use_text: String,
     /// Each kind of collectable's numbers (project.rs, expand_collectables).
     pub collectables: BTreeMap<String, crate::project::KindInfo>,
+    /// The HUDs' element ids, numbered (HUDSHOW and HUDHIDE).
+    pub hud_ids: HashMap<String, u8>,
 }
 
 /// One compiled Use table entry (Gen::use_tables).
@@ -154,6 +156,7 @@ impl<'a> Gen<'a> {
             use_tables: HashMap::new(),
             use_text: String::new(),
             collectables: BTreeMap::new(),
+            hud_ids: HashMap::new(),
         }
     }
 
@@ -750,6 +753,20 @@ impl Sc<'_, '_, '_> {
                 self.b(column.map_or("$FF".into(), |c| c.to_string()));
                 self.b(row.to_string());
                 self.b(ink.to_string());
+            }
+            "hud.show" | "hud.hide" => {
+                let id = match e.get("element") {
+                    None => "$FF".to_owned(),
+                    Some(n) => {
+                        let s = n.str()?;
+                        match self.g.hud_ids.get(s) {
+                            Some(i) => i.to_string(),
+                            None => return Err(n.err(format!("no HUD has an element \"{s}\""))),
+                        }
+                    }
+                };
+                self.op(if t == "hud.show" { "HUDSHOW" } else { "HUDHIDE" }, 0);
+                self.b(id);
             }
             "text.clear" => {
                 let from = e.opt_int_in("from", 0, PT_ROWS as i64 - 1)?.unwrap_or(0);

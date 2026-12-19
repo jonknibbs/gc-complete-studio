@@ -120,8 +120,8 @@ format_num:
         addw rr0, #1
 .pos:   clr r7                  ; digits, last first, onto the CPU stack
 .div:   movw rr2, #10
-        call udiv
-        mov r4, r9
+        div rr0, rr2            ; rr0 / 10: the quotient in rr0, the remainder in r2
+        mov r4, r2
         add r4, #'0'
         push r4
         inc r7

@@ -28,6 +28,8 @@ pub const KINDS: &[Kind] = &[
     k("text.print", "Print text", "Text"),
     k("text.clear", "Clear text", "Text"),
     k("menu", "Menu", "Text"),
+    k("hud.show", "Show the HUD", "Text"),
+    k("hud.hide", "Hide the HUD", "Text"),
     k("control.if", "If", "Control"),
     k("control.loop", "Repeat", "Control"),
     k("control.while", "Repeat while", "Control"),
@@ -152,6 +154,7 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
         "text.number" => json!({ "var": number, "prompt": "How many?", "min": 0, "max": 99 }),
         "text.print" => json!({ "text": "PRESS START", "row": 9 }),
         "text.clear" => json!({}),
+        "hud.show" | "hud.hide" => json!({}),
         "menu" => json!({ "options": [{ "text": "Start" }, { "text": "Options" }], "row": 7, "var": number }),
         "scene.change" => {
             let s = model::scenes(p).first().map_or(String::new(), |s| s.id().to_owned());
@@ -323,6 +326,13 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
                 .collect();
             let into = if e["var"].is_string() { format!(" into {}", var("var")) } else { String::new() };
             format!("Menu [{}]{into}", opts.join(" / "))
+        }
+        "hud.show" | "hud.hide" => {
+            let verb = if ty == "hud.show" { "Show" } else { "Hide" };
+            match e["element"].as_str() {
+                Some(el) => format!("{verb} the HUD's {el}"),
+                None => format!("{verb} the HUD"),
+            }
         }
         "text.clear" => {
             let (from, to) = (e["from"].as_i64().unwrap_or(0), e["to"].as_i64().unwrap_or(gc_studio::engine::PT_ROWS as i64 - 1));

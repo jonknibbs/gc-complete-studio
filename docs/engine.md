@@ -129,7 +129,7 @@ around them (phase 22, 2026-12-17):
   it. A plays, and boot empties the store; B returns from the entry to the BIOS's menu, with
   MMU3 as the BIOS left it. Either waits for the button to be let go. Unsigned (nothing to
   keep), or empty, it asks nothing. As Ants vs Marbles' `store_check`.
-- The engine's RAM is `E004-F3E9` (the objects since phase 16, the HUD since phase 27). `F3EA-F3FB` (18 bytes) is unused, and
+- The engine's RAM is `E004-F3FB` (the objects since phase 16, the HUD since phase 27), all of the BIOS's store but `F3FC-F3FF`, and
   `F400-F7FF` (1 KiB) is left to the game: phase 15's user RAM.
 
 `crates/gc-studio/tests/store.rs` plays every example and checks the store stays whole,
@@ -151,7 +151,7 @@ battery RAM kept and loads the save; `layout.rs` checks every block is inside `E
 | `F0DF-F0FD` | the open menu: `menu_open`, MENU's operands, and each slot's option and text length (Menus, below) |
 | `F0FE-F1FF` | `cur_room` and the objects' places, 4 bytes each (Objects, below) |
 | `F200-F2AA` | the objects' working bytes, the inventory's menu and its names, and TAP's (Objects, below) |
-| `F2AB-F3E9` | the HUD: its state and the view, 16 elements of 10 bytes and 144 bytes of their text and pictures' bytes (HUD, below) |
+| `F2AB-F3FB` | the HUD: its state and the view, 16 elements of 10 bytes, 144 bytes of their text and pictures' bytes, their 16 ids and the hidden flag (HUD, below) |
 
 Actor layout, offsets in `ram.s`:
 
@@ -1447,6 +1447,48 @@ through them while they change. The compiler's errors: a maximum that isn't a va
 many segments for the length, an element past the band or the screen, an empty icon of
 another size, a frame or sprite that isn't there, and more than 144 bytes of text and
 pictures.
+
+### Milestone 3 (2026-12-19): the compiler and events, as built
+
+`hud` in `project.json` and in scenes (`docs/studio.md`, HUD) as the compiler checks it, the
+events that show and hide it, and what the build says it costs.
+
+- **Two opcodes**, `HUDSHOW` (81) and `HUDHIDE` (82), each followed by a byte: an element's
+  id, or `$FF` for the whole HUD. The compiler numbers the elements across the game's HUDs
+  from 1, and `hud_set` copies the scene's HUD's ids (a byte an element, written after the
+  records in its table) into `hud_ids`, so an id that isn't in this scene's HUD does
+  nothing. `hud_vis` sets or clears the element's `EF_SHOWN` (every part with that id), or
+  `hud_hide` for the whole HUD, and only when that changes something marks it to be drawn
+  again on both pages (`el_mark`, as `hud_pre` does for a changed value: a band's paper, or
+  over the scene its background restored). Whether an element is drawn is `el_on`: shown,
+  and the HUD not hidden; so an element hidden or shown while the whole HUD is hidden keeps
+  that for when it shows again. `hud_set` clears `hud_hide`: a new scene's HUD starts shown.
+- **RAM**: `hud_ids` (16) and `hud_hide` (1) end the HUD's RAM at `F3FB`, the last byte the
+  BIOS's store leaves the engine; nothing is free below `F3FC` now.
+- **Conditions** (an element's `when`) are compiled, not interpreted by the engine: an
+  element with one starts hidden, and each scene whose HUD has any runs a script of its own
+  every tick (`g_hw_<scene>`, a thread from the start, one of the 8), a `control.if` an
+  element that shows it while the condition holds and hides it otherwise. Since `hud_vis`
+  does nothing when nothing changes, a condition that holds still costs only its test.
+- **Errors**: two elements whose places cross (in a band, or over the scene), two elements of
+  one HUD with the same id, and an event's `element` that no HUD has.
+- **The budget**: `Build::usage` gives the largest HUD's elements (of 16) and bytes (records,
+  ids and text, of 144 + 11 a record), and an estimate of the cycles its worst picture costs,
+  every element whose value can change changing at once (`hud::worst_cycles`: a number 700 +
+  1,100 a digit, a bar or icons 4,200, each 1,500 more over the scene; text and pictures
+  nothing). `tests/hud_cost.rs` (`the_builds_estimate_of_the_worst_picture`) measures two
+  numbers of 5 and 3 digits and a bar all changing each tick: 15,033 cycles against the
+  estimate's 14,400.
+- **Numbers draw faster**: `format_num` divides by 10 with the CPU's DIV (16 by 8 bits, 47
+  cycles) rather than the 16-bit `udiv` loop, which made a digit's cost the estimate's
+  largest error. It serves every printed number, not only the HUD's.
+
+`crates/gc-studio/tests/hud.rs` adds, under both BIOSes: events that hide and show the whole
+HUD and its elements, in a band and over the scene, compared pixel for pixel with
+`hud_onto` on both pages after each step; an element with a condition that shows and hides
+as a variable changes, in this scene and the next; the compiler's errors; and the usage's
+figures. `tests/schemas.rs` validates HUDs against the schema. The editor's tests
+(`tests/editor/hud.rs`) add the two events and check the HUD meter.
 
 ## Milestone 1 (2026-11-30)
 

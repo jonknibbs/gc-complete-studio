@@ -101,6 +101,23 @@ pub fn sound_effects(p: &Project) -> Vec<Value> {
     objects(p, "sounds")
 }
 
+/// The ids of the elements of the game's HUD and of each scene's own, in order, each once
+/// (for Show the HUD and Hide the HUD).
+pub fn hud_elements(p: &Project) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let huds = std::iter::once(project_json(p)["hud"].clone()).chain(scenes(p).into_iter().map(|s| s.scene["hud"].clone()));
+    for h in huds {
+        for e in h["elements"].as_array().into_iter().flatten() {
+            if let Some(id) = e["id"].as_str()
+                && !out.iter().any(|o| o == id)
+            {
+                out.push(id.to_owned());
+            }
+        }
+    }
+    out
+}
+
 pub fn project_json(p: &Project) -> Value {
     p.read_json("project.json").unwrap_or(Value::Null)
 }

@@ -464,4 +464,6 @@ view_h:     .ds 1               ;   row and its height (0 and SCREEN_H without a
 view_cy:    .ds 2               ; draw_page: the world row at the view's top (cam_y + view_y0)
 hud_els:    .ds EL_SIZE * HUD_MAX
 hud_text:   .ds HUD_TEXT
+hud_ids:    .ds HUD_MAX         ; each element's id, for HUDSHOW and HUDHIDE (0: none)
+hud_hide:   .ds 1               ; not 0: the whole HUD is hidden (HUDHIDE $FF)
 hud_end:

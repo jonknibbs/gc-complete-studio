@@ -488,7 +488,7 @@ fn the_compiler_checks_the_hud() {
     assert!(e.contains("runs out of the band"), "{e}");
     let e = one(r#"{ "height": 12 }"#);
     assert!(e.contains("not a multiple of 8"), "{e}");
-    let many: Vec<String> = (0..9).map(|i| format!(r#"{{ "id": "e{i}", "kind": "text", "text": "{{$v_score}}{{$v_time}}", "x": 0, "y": 0 }}"#)).collect();
+    let many: Vec<String> = (0..9).map(|i| format!(r#"{{ "id": "e{i}", "kind": "text", "text": "{{$v_score}}{{$v_time}}", "x": 0, "y": {} }}"#, 10 * i)).collect();
     let e = one(&format!(r#"{{ "place": "over", "elements": [ {} ] }}"#, many.join(", ")));
     assert!(e.contains("the engine keeps 16"), "{e}");
     let e = one(r#"{ "elements": [ { "id": "a", "kind": "sprite", "x": 0, "y": 0 } ] }"#);
@@ -507,7 +507,7 @@ fn the_compiler_checks_the_hud() {
     assert!(e.contains("there is no frame 2"), "{e}");
     let e = one(r#"{ "elements": [ { "id": "a", "kind": "picture", "picture": "sp_nope", "x": 0, "y": 0 } ] }"#);
     assert!(e.contains("there is no sprite \"sp_nope\""), "{e}");
-    let bars: Vec<String> = (0..12).map(|i| format!(r#"{{ "id": "b{i}", "kind": "bar", "var": "v_score", "max": 9, "x": 0, "y": 0 }}"#)).collect();
+    let bars: Vec<String> = (0..12).map(|i| format!(r#"{{ "id": "b{i}", "kind": "bar", "var": "v_score", "max": 9, "x": 0, "y": {} }}"#, 10 * i)).collect();
     let e = one(&format!(r#"{{ "place": "over", "elements": [ {} ] }}"#, bars.join(", ")));
     assert!(e.contains("take 156 bytes; the engine keeps 144"), "{e}");
 }
@@ -625,4 +625,145 @@ fn bars_and_icons_over_the_scene_are_kept_as_the_player_walks_through_them() {
     }
     c.sys.input_mut().buttons = 0;
     assert!(c.var("v_hp") > 20);
+}
+
+/// `h` with the elements in `hidden` hidden, or all of them with `all`, as the engine keeps
+/// them after HUDHIDE.
+fn hiding(h: &(Hud, Vec<Record>), hidden: &[&str], all: bool) -> (Hud, Vec<Record>) {
+    let recs = h.1.iter().map(|r| Record { shown: r.shown && !all && !hidden.contains(&r.element.as_str()), ..r.clone() }).collect();
+    (h.0.clone(), recs)
+}
+
+/// Init events: each step's events, then v_stage set to the step's number and a wait.
+fn steps(steps: &[&str]) -> String {
+    let mut init = vec![];
+    for (k, s) in steps.iter().enumerate() {
+        if !s.is_empty() {
+            init.push(s.to_string());
+        }
+        init.push(format!(r#"{{ "id": "st{k}", "type": "var.set", "var": "v_stage", "value": {} }}, {{ "id": "wt{k}", "type": "control.wait", "ticks": 40 }}"#, k + 1));
+    }
+    init.join(", ")
+}
+
+/// A HUD to hide and show: a text with a value, a number, a bar and hearts.
+fn hideable(place: &str) -> String {
+    let (y, dy) = if place == "over" { (60, 10) } else { (1, 8) };
+    format!(
+        r#"{{ "place": "{place}", "height": 16, "paper": 2, "elements": [
+  {{ "id": "score", "kind": "text", "text": "Score {{$v_score}}", "x": 2, "y": {y} }},
+  {{ "id": "lives", "kind": "number", "var": "v_lives", "digits": 2, "x": 90, "y": {y} }},
+  {{ "id": "hp", "kind": "bar", "var": "v_lives", "max": 9, "length": 40, "thickness": 5, "x": 120, "y": {y} }},
+  {{ "id": "hearts", "kind": "icons", "var": "v_lives", "max": 3, "icon": "sp_heart", "empty": "sp_heart_empty", "x": 2, "y": {} }}
+] }}"#,
+        y + dy
+    )
+}
+
+#[test]
+fn events_hide_and_show_the_hud_and_its_elements() {
+    let ev = |id: &str, ty: &str, el: Option<&str>| match el {
+        Some(e) => format!(r#"{{ "id": "{id}", "type": "{ty}", "element": "{e}" }}"#),
+        None => format!(r#"{{ "id": "{id}", "type": "{ty}" }}"#),
+    };
+    let set = r#"{ "id": "v1", "type": "var.set", "var": "v_score", "value": 31 }, { "id": "v2", "type": "var.set", "var": "v_lives", "value": 2 }"#;
+    let script = steps(&[
+        set,
+        &ev("e1", "hud.hide", Some("lives")),
+        &format!("{}, {}", ev("e2", "hud.hide", Some("score")), ev("e3", "hud.hide", Some("hp"))),
+        &ev("e4", "hud.hide", None),
+        // Shown again while the whole HUD is hidden: it stays hidden until the HUD is shown.
+        &format!("{}, {}", ev("e5", "hud.show", Some("lives")), ev("e6", "hud.hide", Some("hearts"))),
+        &ev("e7", "hud.show", None),
+        // Hidden twice, shown twice: as once.
+        &format!("{}, {}, {}, {}", ev("e8", "hud.hide", Some("lives")), ev("e9", "hud.hide", Some("lives")), ev("e10", "hud.show", Some("score")), ev("e11", "hud.show", Some("score"))),
+    ]);
+    // What each step leaves hidden, and whether the whole HUD is.
+    let want: [(&[&str], bool); 7] = [
+        (&[], false),
+        (&["lives"], false),
+        (&["lives", "score", "hp"], false),
+        (&["lives", "score", "hp"], true),
+        (&["score", "hp", "hearts"], true),
+        (&["score", "hp", "hearts"], false),
+        (&["lives", "hp", "hearts"], false),
+    ];
+    for place in ["top", "over"] {
+        let hud = hideable(place);
+        let f = project(&["v_score", "v_lives", "v_stage"], Some(&hud), &[("sc_a", "topdown", (200, 160), "", &script)]);
+        let mut c = Console::play(&f);
+        let h = c.records(&hud);
+        let bg = background(200, 160);
+        for (k, (hidden, all)) in want.iter().enumerate() {
+            c.until("v_stage", k as i16 + 1, 4);
+            c.shows_both(Some(&hiding(&h, hidden, *all)), &bg, &format!("hide-{place}-{k}"));
+        }
+    }
+}
+
+#[test]
+fn an_element_shows_while_its_condition_holds() {
+    // The game's HUD: the boss's bar while v_boss is above 0, in each scene that shows it.
+    let hud = r#"{ "place": "bottom", "height": 8, "paper": 0, "elements": [
+      { "id": "score", "kind": "number", "var": "v_score", "digits": 3, "x": 0, "y": 0 },
+      { "id": "boss", "kind": "bar", "var": "v_boss", "max": 10, "length": 50, "thickness": 6, "x": 100, "y": 1,
+        "when": { "op": ">", "args": [{ "var": "v_boss" }, 0] } }
+    ] }"#;
+    let a = steps(&[
+        r#"{ "id": "a1", "type": "var.set", "var": "v_score", "value": 7 }"#,
+        r#"{ "id": "a2", "type": "var.set", "var": "v_boss", "value": 6 }"#,
+        r#"{ "id": "a3", "type": "var.add", "var": "v_boss", "value": -2 }"#,
+        r#"{ "id": "a4", "type": "var.set", "var": "v_boss", "value": 0 }"#,
+        // A script can't keep it shown: the condition wins at the next tick.
+        r#"{ "id": "a5", "type": "hud.show", "element": "boss" }"#,
+        r#"{ "id": "a6", "type": "var.set", "var": "v_boss", "value": 10 }"#,
+        r#"{ "id": "a7", "type": "scene.change", "scene": "sc_b" }"#,
+    ]);
+    let f = project(&["v_score", "v_boss", "v_stage"], Some(hud), &[("sc_a", "topdown", (200, 160), "", &a), ("sc_b", "topdown", (200, 160), "", "")]);
+    let mut c = Console::play(&f);
+    let h = c.records(hud);
+    assert!(!h.1[1].shown, "an element with a condition starts hidden");
+    let bg = background(200, 160);
+    for (k, shown) in [false, true, true, false, false, true].into_iter().enumerate() {
+        c.until("v_stage", k as i16 + 1, 4);
+        let now = hiding(&h, if shown { &[] } else { &["boss"] }, false);
+        let now = (now.0, now.1.into_iter().map(|r| Record { shown: r.element != "boss" || shown, ..r }).collect());
+        c.shows_both(Some(&now), &bg, &format!("when-{k}"));
+    }
+    // In the next scene its condition is looked at too: v_boss is 10, so it shows.
+    c.frames(60);
+    assert_eq!(c.word(c.label("cur_scene")), c.label("g_sc_sc_b"), "in sc_b");
+    let now = (h.0.clone(), h.1.iter().map(|r| Record { shown: true, ..r.clone() }).collect());
+    c.shows_both(Some(&now), &bg, "when-next-scene");
+}
+
+#[test]
+fn the_compiler_checks_events_conditions_and_places() {
+    let with = |hud: &str, init: &str| common::errors_of(&project(VARS_USED, Some(hud), &[("sc_a", "topdown", (200, 160), "", init)]));
+    let e = with(r#"{ "elements": [ { "id": "a", "kind": "number", "var": "v_score", "x": 0, "y": 0 }, { "id": "b", "kind": "text", "text": "HI", "x": 20, "y": 4 } ] }"#, "");
+    assert!(e.contains("elements \"a\" and \"b\" are over each other"), "{e}");
+    let e = with(r#"{ "elements": [ { "id": "a", "kind": "number", "var": "v_score", "x": 0, "y": 0 }, { "id": "a", "kind": "text", "text": "HI", "x": 60, "y": 4 } ] }"#, "");
+    assert!(e.contains("two elements are called \"a\""), "{e}");
+    let ok = r#"{ "elements": [ { "id": "a", "kind": "number", "var": "v_score", "x": 0, "y": 0 } ] }"#;
+    let e = with(ok, r#"{ "id": "h1", "type": "hud.hide", "element": "nope" }"#);
+    assert!(e.contains("no HUD has an element \"nope\""), "{e}");
+    assert_eq!(with(ok, r#"{ "id": "h1", "type": "hud.hide", "element": "a" }, { "id": "h2", "type": "hud.show" }"#), "");
+    let e = with(r#"{ "elements": [ { "id": "a", "kind": "number", "var": "v_score", "x": 0, "y": 0, "when": { "var": "v_nope" } } ] }"#, "");
+    assert!(e.contains("v_nope"), "{e}");
+}
+
+#[test]
+fn the_build_counts_the_huds_room_and_its_worst_picture() {
+    let none = common::compiled(&project(VARS_USED, None, &[("sc_a", "topdown", (200, 160), "", "")])).usage;
+    assert_eq!((none.hud_elements, none.hud_bytes, none.hud_worst_cycles), (0, 0, 0));
+    assert_eq!((none.hud_element_limit, none.hud_byte_limit), (16, 144));
+    // TOP: "Score " (6 bytes) and its value, two numbers (3 and 4 digits) and a hidden one (2).
+    let u = common::compiled(&project(VARS_USED, Some(TOP), &[("sc_a", "topdown", (200, 160), "", "")])).usage;
+    assert_eq!((u.hud_elements, u.hud_bytes), (5, 6));
+    assert_eq!(u.hud_worst_cycles, 4 * 700 + 1_100 * (6 + 3 + 4 + 2));
+    // A scene's own HUD counts too: the larger is the game's figure.
+    let own = format!(r#", "hud": {}"#, hideable("over"));
+    let u = common::compiled(&project(VARS_USED, Some(TOP), &[("sc_a", "topdown", (200, 160), "", ""), ("sc_b", "topdown", (200, 160), &own, "")])).usage;
+    assert_eq!((u.hud_elements, u.hud_bytes), (5, 6 + 13 + 13));
+    assert_eq!(u.hud_worst_cycles, (700 + 1_100 * 6 + 1_500) + (700 + 1_100 * 2 + 1_500) + 2 * (4_200 + 1_500));
 }

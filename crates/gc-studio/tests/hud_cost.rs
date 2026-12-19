@@ -278,6 +278,33 @@ fn a_bar_that_changes_every_tick() {
     assert!(per < 5_000.0, "{band:?} {moving:?}");
 }
 
+/// The build's estimate of a HUD's worst picture (`Usage::hud_worst_cycles`) against the
+/// same measured: in the scroller's band, two numbers and a bar whose variable changes every
+/// tick, so each picture draws all three again.
+#[test]
+fn the_builds_estimate_of_the_worst_picture() {
+    let more = r#", { "id": "n1", "kind": "number", "var": "v_falls", "digits": 5, "x": 70, "y": 0 },
+      { "id": "n2", "kind": "number", "var": "v_falls", "digits": 3, "x": 70, "y": 8 },
+      { "id": "h3", "kind": "bar", "var": "v_falls", "max": 60, "length": 62, "thickness": 6, "x": 92, "y": 9 }"#;
+    let tick = r#"{ "id": "t1", "type": "control.loop", "body": [
+        { "id": "t2", "type": "control.wait", "ticks": 1 },
+        { "id": "t3", "type": "var.add", "var": "v_falls", "value": 1 },
+        { "id": "t4", "type": "control.if", "condition": { "op": ">=", "args": [{ "var": "v_falls" }, 60] },
+          "then": [{ "id": "t5", "type": "var.set", "var": "v_falls", "value": 0 }] } ] }"#;
+    let ticking = |more: &str| {
+        let mut f = with_band_and("scroller", more);
+        let text = String::from_utf8(f.0["scenes/trail.json"].clone()).unwrap();
+        let at = text.rfind("\"init\": [").unwrap() + "\"init\": [".len();
+        f.0.insert("scenes/trail.json".into(), format!("{}{tick},{}", &text[..at], &text[at..]).into_bytes());
+        f
+    };
+    let (plain, busy) = (ticking(""), ticking(more));
+    let estimate = build(&busy).unwrap().usage.hud_worst_cycles as f64;
+    let measured = scroller_of(&busy).draw_mean - scroller_of(&plain).draw_mean;
+    eprintln!("a band's worst picture: {measured:.0} cycles measured, {estimate:.0} estimated");
+    assert!((measured - estimate).abs() < 0.35 * estimate, "measured {measured:.0}, estimated {estimate:.0}");
+}
+
 #[test]
 fn a_hud_over_a_busy_screen() {
     let none = shmup("");

@@ -14,13 +14,15 @@
 ; its background is restored.
 
 ; Use the HUD in the table at r4:rr0 (its bank, and its address in MMU4's window), or none
-; when rr0 is 0: copy it to hud_on.., hud_els and hud_text, set the view and move the camera
-; with it (cam_y is the world row at the screen's top), and draw both pages afresh.
+; when rr0 is 0: copy it to hud_on.., hud_els, hud_ids and hud_text, shown, set the view and
+; move the camera with it (cam_y is the world row at the screen's top), and draw both pages
+; afresh.
 hud_set:
         mov r3, view_y0         ; the old view's top
         push r3
         clr r3
         mov hud_on, r3
+        mov hud_hide, r3
         cmpw rr0, #0
         br z, .view
         mov MMU4, r4
@@ -32,6 +34,11 @@ hud_set:
         mov r9, r4
         mult rr8, #EL_SIZE
         movw rr2, #hud_els
+        call .copy
+        clr r8                  ; their ids
+        mov r4, hud_n
+        mov r9, r4
+        movw rr2, #hud_ids
         call .copy
         clr r8                  ; and their text
         mov r4, hud_tlen
@@ -114,15 +121,7 @@ hud_pre:
         br z, .wipe
         mov E_LAST(rr12), r0
         mov E_LAST+1(rr12), r1
-        mov r4, E_FLAGS(rr12)
-        or r4, #EF_DRAW * 3     ; both pages
-        mov r0, hud_on
-        cmp r0, #HUD_OVER
-        br nz, .mark
-        or r4, #EF_WIPE * 3
-.mark:  mov E_FLAGS(rr12), r4
-        mov r4, #3
-        mov hud_dirty, r4
+        call el_mark            ; both pages
 .wipe:  mov r4, E_FLAGS(rr12)
         mov r0, r6              ; this page's EF_WIPE bit
         sll r0
@@ -150,6 +149,80 @@ hud_pre:
         dec r5
         jmp nz, .el
 .out:   ret
+
+; HUDSHOW (r0 1) or HUDHIDE (r0 0) the elements whose id is r1 (each element of a text and
+; a number beside icons has its element's id), or with r1 $FF the whole HUD: each that
+; changes is drawn again on both pages (over the scene, after its background is restored).
+; One already so is left as it is, so a condition looked at each tick draws nothing while it
+; holds. Keeps the VM's registers.
+hud_vis:
+        mov r4, hud_on
+        cmp r4, #0
+        br nz, .go
+        ret
+.go:    pushw rr12
+        pushw rr14
+        push r5
+        call .run
+        pop r5
+        popw rr14
+        popw rr12
+        ret
+.run:   movw rr12, #hud_els
+        movw rr14, #hud_ids
+        mov r5, hud_n
+        cmp r1, #$FF
+        br nz, .el
+        mov r4, r0              ; the whole HUD
+        xor r4, #1
+        mov r2, hud_hide
+        cmp r4, r2
+        br nz, .all
+        ret
+.all:   mov hud_hide, r4
+.el:    cmp r5, #0
+        br z, .out
+        mov r4, (rr14)+
+        cmp r1, #$FF
+        br z, .mark             ; the whole HUD: each element drawn again
+        cmp r4, r1
+        br nz, .next
+        mov r4, E_FLAGS(rr12)
+        mov r2, r4
+        and r2, #EF_SHOWN
+        cmp r2, r0
+        br z, .next             ; as it is
+        xor r4, #EF_SHOWN
+        mov E_FLAGS(rr12), r4
+.mark:  call el_mark
+.next:  addw rr12, #EL_SIZE
+        dec r5
+        br .el
+.out:   ret
+
+; Mark the element at rr12 to be drawn again on both pages, over the scene after its
+; background is restored. Uses r2, r4.
+el_mark:
+        mov r4, E_FLAGS(rr12)
+        or r4, #EF_DRAW * 3
+        mov r2, hud_on
+        cmp r2, #HUD_OVER
+        br nz, .m
+        or r4, #EF_WIPE * 3
+.m:     mov E_FLAGS(rr12), r4
+        mov r4, #3
+        mov hud_dirty, r4
+        ret
+
+; r4 = not 0 if the element at rr12 is shown: EF_SHOWN, unless the whole HUD is hidden.
+el_on:  mov r4, hud_hide
+        cmp r4, #0
+        br nz, .off
+        mov r4, E_FLAGS(rr12)
+        and r4, #EF_SHOWN
+        ret
+.off:   clr r4
+        ret
 
 ; After the actors: draw the HUD on the page (back_page, bl_page), then the printed text.
 hud_print_draw:
@@ -282,8 +355,9 @@ el_draw:
         jmp nc, art_draw
         movw rr8, #pt_buf       ; its cells, written out in pt_buf
         mov r2, E_LEN(rr12)
-        mov r4, E_FLAGS(rr12)
-        bbs r4, #0, .shown      ; EF_SHOWN
+        call el_on
+        cmp r4, #0
+        br nz, .shown
         mov r4, hud_on
         cmp r4, #HUD_OVER
         br nz, .blank
@@ -475,8 +549,9 @@ art_draw:
         mov r4, hud_on
         cmp r4, #HUD_OVER
         br z, .over
-        mov r4, E_FLAGS(rr12)
-        bbs r4, #0, .band       ; EF_SHOWN
+        call el_on
+        cmp r4, #0
+        br nz, .band
         clr r10                 ; hidden: the empty strip, every pen the paper
         call paper_byte
         br .pal
@@ -484,8 +559,9 @@ art_draw:
         or r4, hud_paper
 .pal:   mov r7, #DMC_OPAQUE
         br .go
-.over:  mov r4, E_FLAGS(rr12)
-        bbs r4, #0, .shown
+.over:  call el_on
+        cmp r4, #0
+        br nz, .shown
         ret
 .shown: mov r4, #PALETTE
         mov r7, #DMC_TRANSPARENT

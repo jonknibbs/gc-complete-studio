@@ -105,7 +105,7 @@ Events: `comment`, `control.if`, `control.loop` (counted or forever), `control.w
 `actor.hide`, `actor.set_animation` (optionally waiting for it to end),
 `actor.release_animation`, `actor.set_palette`, `actor.wait_signal`, `actor.set_speed`,
 `actor.launch`, `actor.remove`, `text.show` (at the bottom or the top), `text.choice` (2-4 options, with an optional B cancel; 3-4 are two to a line, up to 13 characters each),
-`text.number` (a number between `min` and `max`, starting at the variable's value), `text.print` (one line at a `column` 0-32, or centred, on a `row` 0-12, in `dark` or `light` ink; a value counts as 6 characters, and the line must fit from its column), `text.clear` (rows `from` to `to`, all by default), `menu` (2-8 options, each a string or `{ "text", "if" }`, at a `row` and `column` or centred, `columns` 1 or 2, `spacing` 1 or 2, `start`, `cancel`, `wrap`, `ink`, `pause` (the game holds still while it is open; Pause, like B, picks the cancel), a `cursor` actor, and the pick into `var` and `engine.choice`; `engine.saved` in an expression is 1 when there's a save), `level.next` and `level.go` (a `level` expression; both with a `transition`: through `levels` in project.json, its `list` of a `scene` with `x`, `y` and `direction`, `after` (the start when left out), `saved` and `password`; `engine.level` is the level playing, 1 for the first, 0 before any and after the last; text shows it, or any engine value, as `{$engine.level}`), `scene.change` (its `transition`: `none`, the default, `fade` or `flash`), `scene.shake` (it waits while the screen shakes), `input.wait` (buttons), `input.attach` (its script compiled as a thread entry of its own) and `input.detach`, `save.save`, `save.load`, `save.if_saved`,
+`text.number` (a number between `min` and `max`, starting at the variable's value), `text.print` (one line at a `column` 0-32, or centred, on a `row` 0-12, in `dark` or `light` ink; a value counts as 6 characters, and the line must fit from its column), `text.clear` (rows `from` to `to`, all by default), `hud.show` and `hud.hide` (the whole HUD, or an `element` by its id: HUD, below), `menu` (2-8 options, each a string or `{ "text", "if" }`, at a `row` and `column` or centred, `columns` 1 or 2, `spacing` 1 or 2, `start`, `cancel`, `wrap`, `ink`, `pause` (the game holds still while it is open; Pause, like B, picks the cancel), a `cursor` actor, and the pick into `var` and `engine.choice`; `engine.saved` in an expression is 1 when there's a save), `level.next` and `level.go` (a `level` expression; both with a `transition`: through `levels` in project.json, its `list` of a `scene` with `x`, `y` and `direction`, `after` (the start when left out), `saved` and `password`; `engine.level` is the level playing, 1 for the first, 0 before any and after the last; text shows it, or any engine value, as `{$engine.level}`), `scene.change` (its `transition`: `none`, the default, `fade` or `flash`), `scene.shake` (it waits while the screen shakes), `input.wait` (buttons), `input.attach` (its script compiled as a thread entry of its own) and `input.detach`, `save.save`, `save.load`, `save.if_saved`,
 `save.erase`, `object.move`, `object.remove`, `object.reset`, `object.carry`, `object.drop`, `object.use`, `inventory.open`, `inventory.tap`, `collectable.if_all`, `collectable.reset`, `raw.bytecode`. Disabled events are left out.
 
 Objects (phase 16, milestone 1; `docs/engine.md`, Objects): `objects` in project.json, keyed
@@ -514,8 +514,21 @@ errors: a variable that isn't there, an element past the screen's right edge or 
 hasn't, more segments than the bar has room for, an empty icon of another size than the icon, a
 sprite, animation or frame that isn't there, more than 16 elements (each value in a text, and
 a number beside an icon, counts) or 144 bytes of text and pictures (a character takes 1, a
-picture 7, a bar or icons 13). Library pictures (milestone 4), `when`, the events and the
-editor's view (milestones 3 and 4) come later.
+picture 7, a bar or icons 13).
+
+Since milestone 3: an element's `when` (a condition, as `control.if` takes it) shows it only
+while the condition holds; it starts hidden. Each scene that shows a HUD with conditions gets
+a script of its own, run each tick (a thread of the 8), that shows and hides them. The
+events `hud.show` and `hud.hide` show and hide the whole HUD, or with `element` the element
+with that id (all its parts), in whichever HUD the scene shows; an element hidden while the
+whole HUD is hidden shows again with it. Two elements over each other are an error, and so
+are two of the same id in a HUD and an `element` no HUD has. `Build::usage` counts the HUD
+with the most elements and bytes against the engine's 16 and 144, and estimates the cycles of
+its worst picture, everything in it that can change changing at once (`hud::worst_cycles`);
+the editor's status bar shows a HUD meter when the game has a HUD, and offers **Show the HUD**
+and **Hide the HUD** (the whole HUD, or an element) among the Text events. The schema has
+`hud`, `hudElement` and `hudPicture` (`schemas/common.schema.json`). Library pictures and the
+editor's HUD view come in milestone 4.
 
 ```json
 "hud": {

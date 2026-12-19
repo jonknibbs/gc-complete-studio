@@ -43,6 +43,9 @@ pub mod ram {
     pub const OB_GONE: u8 = 0xFE;
 }
 
+/// The CPU's cycles in a frame of the LCD: 5.5296 MHz at 59.73 Hz.
+pub const FRAME_CYCLES: usize = 92_578;
+
 /// The text box (engine/text.s): rows 108-159, all 200 columns (rows 0-51 at the top).
 pub const BOX_Y: usize = 108;
 pub const BOX_H: usize = 52;

@@ -133,6 +133,15 @@ pub struct Usage {
     /// Bits the saved variables take in the save record.
     pub save_bits: usize,
     pub save_bit_limit: usize,
+    /// The HUDs (docs/engine.md, HUD): the most elements any one keeps (each value in a
+    /// text, and a number beside icons, is one more) and the most bytes of text and pictures,
+    /// against the engine's room (0 when the game has none); and, as an estimate, the most
+    /// cycles a picture takes to draw one again when everything in it that can change does.
+    pub hud_elements: usize,
+    pub hud_element_limit: usize,
+    pub hud_bytes: usize,
+    pub hud_byte_limit: usize,
+    pub hud_worst_cycles: usize,
 }
 
 /// Bits a save holds for variables: the record's 61 data bytes, less the layout version and

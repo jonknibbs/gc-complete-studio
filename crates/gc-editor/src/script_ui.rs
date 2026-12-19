@@ -1208,6 +1208,35 @@ impl Cx<'_> {
                 ui.weak("The text stays, over the background and the actors, until Clear text or the next scene. The scene shows it where it will be.");
                 ui.weak("To blink it, like PRESS START: Repeat (forever) Print text, Wait 30, Clear text, Wait 30.");
             }
+            "hud.show" | "hud.hide" => {
+                // The whole HUD (no element), or one element by its id.
+                let cur = e["element"].as_str().map(str::to_owned);
+                let l = ui.label("What").id;
+                let whole = "All of it".to_owned();
+                ComboBox::from_id_salt("element")
+                    .selected_text(cur.clone().unwrap_or_else(|| whole.clone()))
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(cur.is_none(), &whole).clicked() {
+                            self.set(id, "element", |e| {
+                                if let Some(o) = e.as_object_mut() {
+                                    o.remove("element");
+                                }
+                            });
+                        }
+                        for el in model::hud_elements(self.p) {
+                            if ui.selectable_label(cur.as_deref() == Some(el.as_str()), &el).clicked() {
+                                self.set(id, "element", |e| e["element"] = el.clone().into());
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+                ui.weak(if ty == "hud.show" {
+                    "Shows the HUD, or one of its elements, again. An element with a condition shows only while its condition holds."
+                } else {
+                    "Hides the HUD, or one of its elements: its place is the band's paper, or the scene. Show the HUD brings it back."
+                });
+            }
             "text.clear" => {
                 use gc_studio::engine::PT_ROWS;
                 let last = PT_ROWS as i64 - 1;
