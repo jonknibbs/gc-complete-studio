@@ -10,6 +10,7 @@ pub mod cart;
 mod compile;
 pub mod engine;
 pub mod font;
+pub mod hud;
 pub mod image;
 pub mod json;
 pub mod pack;

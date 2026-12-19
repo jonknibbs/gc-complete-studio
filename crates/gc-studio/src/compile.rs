@@ -4,6 +4,7 @@
 //! what the later ones need; a stage that finds errors ends the build.
 
 use super::*;
+use crate::hud;
 
 pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     let sy = symbols(p, r)?;
@@ -1206,9 +1207,47 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
     // keep a far pointer to each (engine/ram.s, farptr).
     let mut chunks: Vec<Chunk> = vec![];
     let local = scene_local(p, bodies, owners, customs, scene_init, w);
+    // HUDs (docs/engine.md, HUD): a table in a data bank for the game's, shared by the scenes
+    // that show it, and one for each scene's own; a scene's data names its far pointer.
+    let mut scene_hud: Vec<String> = vec![];
+    let mut game_hud: Option<Option<String>> = None;
+    for sc in &p.scenes {
+        let Some(h) = hud::of_scene(p.hud.as_ref(), &sc.hud, sc.kind) else {
+            scene_hud.push("0".into());
+            continue;
+        };
+        let own = matches!(sc.hud, hud::SceneHud::Own(_));
+        if !own && let Some(done) = &game_hud {
+            scene_hud.push(done.clone().unwrap_or_else(|| "0".into()));
+            continue;
+        }
+        let label = if own { format!("g_hud_{}", sc.id) } else { "g_hud".to_owned() };
+        let var = |id: &str| match syms.get(id) {
+            Some(Sym::Global(i)) => Ok(*i),
+            Some(Sym::SceneVar { scene, slot }) if own && *scene == sc.id => Ok(*slot),
+            _ => Err(format!("there is no {}variable \"{id}\"", if own { "" } else { "global " })),
+        };
+        let made = match hud::records(h, &var) {
+            Ok(recs) => {
+                let (mut lines, size) = hud::table(h, &recs);
+                lines.insert(0, format!("{label}__d:"));
+                line(&format!("{label}: farptr {label}__d"));
+                chunks.push(Chunk { lines, size, what: "a HUD".into() });
+                Some(label)
+            }
+            Err(m) => {
+                r.error(if own { &sc.file } else { "project.json" }, format!("hud: {m}"));
+                None
+            }
+        };
+        if !own {
+            game_hud = Some(made.clone());
+        }
+        scene_hud.push(made.unwrap_or_else(|| "0".into()));
+    }
     for (si, sc) in p.scenes.iter().enumerate() {
         line(&format!("g_sc_{}: farptr g_scd_{}", sc.id, sc.id));
-        chunks.push(scene_chunk(sc, si, w, bg_blocks, &grids, scene_init, &local[si], r));
+        chunks.push(scene_chunk(sc, si, w, bg_blocks, &grids, scene_init, &scene_hud[si], &local[si], r));
     }
     for (i, grid) in grids.iter().enumerate() {
         let mut lines = vec![format!("g_grid_{i}:")];
@@ -1304,7 +1343,7 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
     (s, chunks)
 }
 
-/// A scene's data (engine/ram.s): its size, background blocks, collision, init script,
+/// A scene's data (engine/ram.s): its size, background blocks, collision, init script, HUD,
 /// triggers, actor records and touch regions.
 /// Per scene, the scripts whose far pointers go in its data rather than the engine's banks:
 /// its own, which nothing outside the scene names. The engine copies a scene's data to
@@ -1359,7 +1398,7 @@ fn scene_local(p: &Project, bodies: &[(String, Body)], owners: &[Option<usize>],
 }
 
 #[allow(clippy::too_many_arguments)]
-fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<String, (usize, Vec<u8>)>, grids: &[&Vec<u8>], scene_init: &[Option<String>], local: &[String], r: &mut Report) -> Chunk {
+fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<String, (usize, Vec<u8>)>, grids: &[&Vec<u8>], scene_init: &[Option<String>], hud: &str, local: &[String], r: &mut Report) -> Chunk {
     let (scene_size, scene_grid, scene_actors) = (&w.scene_size, &w.scene_grid, &w.scene_actors);
     let mut l: Vec<String> = vec![];
     let mut n = 0usize;
@@ -1374,6 +1413,7 @@ fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<St
     db(&mut l, &mut n, 1 + blocks.len(), format!(".db {cols}, {}", blocks.iter().map(|b| format!("${b:02X}")).collect::<Vec<_>>().join(", ")));
     db(&mut l, &mut n, 3, format!("farptr g_grid_{}", grids.iter().position(|g| *g == &scene_grid[si]).unwrap()));
     db(&mut l, &mut n, 2, format!(".dw {}", scene_init[si].as_deref().unwrap_or("0")));
+    db(&mut l, &mut n, 2, format!(".dw {hud}"));
     db(&mut l, &mut n, 1, format!(".db {}", sc.triggers.len()));
     for tr in &sc.triggers {
         let (x, y, w, h) = tr.rect;

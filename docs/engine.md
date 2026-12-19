@@ -58,9 +58,11 @@ they swap. All drawing is DMA from ROM image banks.
   page was drawn (two frames ago) is restored, with an opaque blit. Then every visible actor
   is drawn with a transparent blit (pen 0 is transparent), **cut at the screen's edges** (a
   mirrored frame's source is cut from its far end). Each actor keeps its last drawn
-  rectangle per page. While the camera moves, every frame redraws the screen: in the
-  emulator's DMA model that still takes under a frame (`tests/scrolling.rs`: 300 pictures in
-  300 frames, scrolling a 2040-pixel scene); hardware numbers wait for the calibration ROM.
+  rectangle per page. While the camera moves, every frame redraws the screen:
+  `tests/scrolling.rs` draws 300 pictures in 300 frames scrolling a 2040-pixel scene with
+  the emulator's DMA instant, and with its DMA timing on the scroller draws a picture every
+  1.13 vblanks, a full redraw taking about 13,400 cycles of a vblank's 92,578
+  (`tests/hud_cost.rs`, HUD below); hardware numbers wait for the calibration ROM.
 - **Screen effects** (`scr_fx`, `pal_fx`). The LCD has no palette, brightness or scroll
   register to use: LCDC bits 5-4 move only the two middle greys, and bit 7 (display off)
   stops vblank on the FPGA core. So every effect is a redraw. Every pen map the engine draws
@@ -127,7 +129,7 @@ around them (phase 22, 2026-12-17):
   it. A plays, and boot empties the store; B returns from the entry to the BIOS's menu, with
   MMU3 as the BIOS left it. Either waits for the button to be let go. Unsigned (nothing to
   keep), or empty, it asks nothing. As Ants vs Marbles' `store_check`.
-- The engine takes 4,243 bytes, `E004-F1FF` (the objects since phase 16). `F200-F3FB` (508 bytes) is unused, and
+- The engine's RAM is `E004-F3C9` (the objects since phase 16, the HUD since phase 27). `F3CA-F3FB` (50 bytes) is unused, and
   `F400-F7FF` (1 KiB) is left to the game: phase 15's user RAM.
 
 `crates/gc-studio/tests/store.rs` plays every example and checks the store stays whole,
@@ -148,6 +150,8 @@ battery RAM kept and loads the save; `layout.rs` checks every block is inside `E
 | `EF00-F0DE` | printed text: 13 x 33 cells (`pt_cells`), then the rows to draw again and to wipe on each page, the rows holding text and the line being written (Printed text, below) |
 | `F0DF-F0FD` | the open menu: `menu_open`, MENU's operands, and each slot's option and text length (Menus, below) |
 | `F0FE-F1FF` | `cur_room` and the objects' places, 4 bytes each (Objects, below) |
+| `F200-F2AA` | the objects' working bytes, the inventory's menu and its names, and TAP's (Objects, below) |
+| `F2AB-F3C9` | the HUD: its state and the view, 16 elements of 10 bytes and 112 bytes of their text (HUD, below) |
 
 Actor layout, offsets in `ram.s`:
 
@@ -283,7 +287,7 @@ them any value), and `SHOT_SPRITE`, `SHOT_DIR`, `SHOT_SPEED`, `SHOT_GROUP`, `SHO
   pixels (words, multiples of 8, from 200x160 up to 2040x2040); its index (byte: the room
   objects name, phase 16); its background's blocks across
   (byte), then their image banks (DMBR) row by row; collision grid (far pointer); init script
-  (word, 0: none); triggers (count, at most 16, then 12 bytes each: x, y, w, h (words), enter
+  (word, 0: none); HUD (word: the address of its table's far pointer, 0: none; HUD, below); triggers (count, at most 16, then 12 bytes each: x, y, w, h (words), enter
   script word, leave script word, 0: none); actors (count, then flags, sprite, x and y (words),
   facing and talk script word each); then touch: the scene's touch and let-go scripts (words, 0: none) and touch regions (count, at
 most 32, then 8 bytes each: column, row, columns, rows, tap script word, let-go script word); then the far
@@ -1181,6 +1185,215 @@ of only collectables holds about 460 (472 bits, less the counts' bits).
 leaves and comes back (a gem stays taken, a coin is back), keeps them through a save and a
 power cycle, counts them, tests all taken in the scene and the world, resets them, and checks
 the compiler's errors, under both BIOSes.
+
+## HUD (phase 27, milestone 0: the design, 2026-12-19)
+
+A HUD (heads-up display) is a list of elements (text, a number, a bar, icons, a picture) at
+places on the screen, each tied to a variable and drawn again by the engine when the variable
+changes, with no script (`docs/plan.md`, phase 27). This is how it is built.
+
+**(a) Where it's drawn: in a band, or over the scene.** `crates/gc-studio/tests/hud_cost.rs`
+measures what drawing over the scene costs, with the emulator's DMA timing on (a blit takes a
+machine cycle a pixel, the CPU at half speed meanwhile; `docs/calibration.md` has no hardware
+numbers yet, so these compare the choices rather than promise a frame rate). Printed text is
+the engine's way of drawing over the scene today, so a HUD's worth of it stands in for an
+over-the-scene HUD: a line (a score and lives, 18 characters, spaces too) and two lines (and a
+bar of 10 characters and "x 12": 32). Drawing is the cycles from `frame` to `wait_vblank`, a
+picture at a time; a vblank is 92,578 cycles.
+
+| Run | Drawing, mean (worst) | Characters drawn a picture | A picture every |
+|---|---|---|---|
+| scroller, walking right (full redraws only) | 13,372 (16,951) | 0 | 1.13 vblanks |
+| + a line | 35,579 (40,937) | 18 | 1.93 vblanks |
+| + two lines | 48,109 (53,439) | 32 | 2.00 vblanks |
+| shmup, sweeping and firing | 27,440 (36,225) | 0 | 2.41 vblanks |
+| + a line | 45,095 (61,018) | 11.7 | 2.85 vblanks |
+| + two lines | 50,504 (68,460) | 23.1 | 2.96 vblanks |
+
+- Each character drawn again costs about **1,000-1,100 cycles** (the difference over the
+  characters), of which its 40 pixels of DMA are about 40: the cost is the engine's work for
+  a character (the row's cells, the font's place, the pen map, the DMA call), not the pixels.
+- **While the camera moves** every picture is a full redraw, so every element is drawn again
+  each frame. One line of text over the scroller **halves its frame rate**: its logic and
+  drawing fit a vblank most frames, and 18 characters (22,000 cycles) push it to two.
+- **On a still screen** an element is drawn again where an actor's rectangle reaches it: the
+  shmup's saucers, flying through the top rows, redraw about 12 of the 18 characters each
+  picture, 17,700 cycles more drawing and a picture every 2.85 vblanks instead of 2.41.
+
+So the HUD goes **in a band** by default: a strip across the top or bottom of the screen,
+a multiple of 8 pixels tall (8-32), that the camera never covers. The world is drawn in the
+rest of the screen (the **view**): a full redraw redraws only the view, so a 16-pixel band
+saves 3,200 of a scroll's 32,000 pixels, and the band is drawn only when an element changes,
+whatever the camera does. The camera keeps the player in the view, so a scene one screen tall
+scrolls up and down by the band's height. The band has a paper shade (or a strip of the HUD
+sheet, below) under its elements, so an element is drawn **opaque** and needs no background
+restored under it. **Over the scene** stays a choice, for a still screen whose actors keep
+away from the HUD: its elements are drawn as printed text's rows are (`pt_mark`, a full
+redraw draws them all, a change restores the background under the element first), and the
+editor warns when a HUD over the scene is on a scene that scrolls.
+
+The band in the engine: `view_y0` and `view_h` (the view's first screen row and height) take
+the place of the screen's 0 and 160 in `bg_blit`, in cutting actors at the screen's edges,
+and in the camera's range; a shake moves only the view; the screen effects' pen maps
+(`scr_fx`) go through the band's blits too, so it fades with the screen. The text box opens
+over the band like over the scene (the box is drawn last); closing it draws the band again on
+both pages.
+
+**(b) Bars and icons: blits from a HUD sheet.** The compiler draws a **HUD sheet** into an
+image bank, beside the printed text font (`PT_FONT_BANK`) when it fits: for each bar, its
+**full strip** and its **empty strip**, each as long and tall as the bar, with its shades,
+border and segments drawn in; for each icons element, the full picture repeated up to the
+maximum and the empty picture repeated the same; each picture element's frame. The engine
+then draws:
+- **a bar** as two opaque blits, the full strip from the start up to the fill and the empty
+  strip from the fill to the end (from the right or the bottom the same, cut the other way).
+  When the value changes, only the span between the fill drawn last on that page and the new
+  fill is drawn, from the full strip if it grew or the empty one if it shrank: **a bar that
+  changes by one pixel costs one blit a pixel wide**: a DMA call and its height in pixels,
+  well under the 1,000 cycles of a character. Segments are drawn into the strips, so a segmented bar
+  is the same blits, its fill rounded to a segment by the compiler's scale.
+- **icons** as a bar whose step is the icon's width (or half of it, for half hearts: the full
+  strip's left half of a picture against the empty strip's right half is a half heart, with
+  no picture of its own). Three hearts going to two is one blit a heart wide.
+- **a picture** as one blit, drawn when the HUD is drawn.
+
+The studio font's spare codes (96-127) as glyphs were the other way. A glyph is drawn as a
+character, about 1,000 cycles each (a), at 6 pixels' steps unless a code is spent on each
+partial glyph (6 per style), so a 60-pixel bar costs 10 characters to draw, and a change
+draws every glyph it crosses. The sheet's blits cost the bar's pixels and a call each, and
+the spare codes stay free.
+
+**Numbers and text** are drawn with the printed text font, a blit a character, opaque in a
+band (the pen map draws pen 0 the band's paper, so a character covers the one before it). A
+number is drawn whole when its value changes (5 digits at most); fixed text only when the HUD
+is drawn.
+
+**(c) The RAM.** An element's record is 10 bytes, in the free RAM at `F200` (`hud_els`;
+built at `F2AB`, with another layout: Milestone 1, below):
+
+| Byte | What |
+|---|---|
+| 0 | kind (text, number, bar, icons, picture), shown, a maximum that is a variable, and two bits: the pages it is still to be drawn on |
+| 1, 2 | x and y on the screen, in pixels |
+| 3 | its variable (or, for text and a picture, the low byte of its ROM data) |
+| 4 | its maximum: a number, or a variable (byte 0 says) (or the ROM data's high byte) |
+| 5 | its style: which strips or pictures of the sheet, a number's digits and padding |
+| 6, 7 | the value it last saw |
+| 8, 9 | what each page shows: a bar's or icons' fill in pixels |
+
+Each frame (in `render`, after the actors), the engine compares each shown element's
+variable with the value it last saw; a change sets both pages' bits, and drawing a page
+clears its bit, so each page catches up whatever it missed (the span from what that page
+shows). A HUD has at most **16 elements**: 160 bytes, `F200-F29F`, with the HUD's own state
+after them (`hud_on`, the band's side, height and paper, the element count and the ROM
+pointer of the HUD in use: 8 bytes), leaving about 340 of the 508 free bytes. Printed text's
+cells (`EF00-F0DE`) don't hold the text elements: they are printed text's grid, 12 pixels a
+row and 6 a column over the scene, while an element is placed to the pixel, in the band or
+not, and fixed text needs no RAM (it is drawn from ROM). Printed text stays as it is, beside
+the HUD.
+
+**(d) The code's place.** The text bank: it holds the font's drawing, number formatting and
+`pt_restore` that the HUD reuses, and has 4.5 KB free (3,673 of 8,192 bytes used). The
+engine's banks have 1 KB left of their budget (9,216 of 10,240), so they get only a `tx_`
+stub called once a frame when a HUD is shown (`hud_on`), and the view's `view_y0`/`view_h`
+in `bg_blit`, the actors' cutting and the camera (about 150 bytes). The VM's opcodes:
+
+| Opcode | What |
+|---|---|
+| `HUDSET` word | use the HUD at this ROM address (the game's, or the scene's own; `$0000` none): its band and elements, copied into `hud_els`, every element still to be drawn on both pages. A scene's init begins with it (built instead as a word in the scene's data: Milestone 1, below) |
+| `HUDSHOW` element (`$FF`: the whole HUD) | show it: drawn on both pages |
+| `HUDHIDE` element (`$FF`: the whole HUD) | hide it: its place is wiped to the band's paper (or the background, over the scene) on both pages |
+
+An element shown only while a condition holds is compiled into the scene's own thread, which
+tests the conditions each tick and shows or hides the elements whose test changed, so the
+engine evaluates nothing new (a thread of the 8, only in a scene with conditions).
+
+The project files (`docs/studio.md`, HUD): `hud` in project.json (the game's HUD and the
+scene kinds that show it) and in a scene (`"game"`, `"none"` or a HUD of its own), defined
+once in `schemas/common.schema.json` (`hud`, `hudElement`).
+
+**(e) What it replaces.** Each of these prints its value with a script today; each becomes a
+HUD element, and the kits that make them make elements instead (milestone 3). Projects made
+with the old kits keep their `text.print`s, which still work.
+- **Lives** (phase 12, the Lives kit and Lose a life): icons (a heart a life) or a number.
+- **The coin score** (phase 13's coins; the Coin kit of phase 16's milestone 8, whose On
+  collect prints `COINS {$coins}`): a picture of the coin and a number of `coins`. On
+  collect keeps adding; it no longer prints.
+- **The energy** (phase 16, the Energy kit, printed as a number): a bar of `energy` out of
+  100.
+- **The collectables counter** (phase 16, milestone 8): a number of the kind's count,
+  `_got_<kind>`. A count of the ones in a scene (`here`) is a sum, not a variable, so it
+  stays a print.
+- **The room's name** (phase 16, a scene's `showName`): fixed text in the scene's own HUD, in
+  a bottom band.
+- **Phase 17's currency and item bar, and phase 19's party health** (planned): a number,
+  pictures and bars, built on the HUD when those phases come.
+
+### Milestone 1 (2026-12-19): text and numbers, as built
+
+`engine/hud.s`, in the text bank after the printed text, whose font, glyph blit
+(`glyph_blit`, split out of `pt_glyph`) and number formatting (`format_num`) it uses. Where it
+differs from the design above:
+
+- **The scene's data names its HUD** (a word after the init script's: the address of the
+  table's far pointer, 0 none; Data, above), and `scene_start` hands it to `hud_set` through
+  `tx_hud_set`. A HUDSET at the start of the init script would leave a scene's first picture
+  without its HUD, drawn with the wrong view, since the init runs at the next tick. HUDSET,
+  HUDSHOW and HUDHIDE come with milestone 3's events.
+- **The RAM is at `F2AB`, not `F200`**: `F200-F2AA` holds the objects' working bytes, the
+  inventory's menu and TAP's, which the design missed. `hud_on` and the state (11 bytes), the
+  16 records (`hud_els`, 160), their text (`hud_text`, 112: the fixed text is copied in with
+  the records, since the table's data bank isn't mapped when the HUD is drawn), the view and
+  `view_cy` end at `F3C9`; `F3CA-F3FB` (50 bytes) is free.
+- **An element's record** (`E_*` in `engine/ram.s`): its kind (text, number), its flags
+  (shown, then a bit a page still to draw it, and over the scene a bit a page still to
+  restore its background), x and y on the screen, its variable, its cells, its style (a
+  number's padding, light ink), its text's place in `hud_text`, and the value it last saw
+  (word). Text with values is split by the compiler: its words are text elements and each
+  value a number of 6 cells padded after (`gc_studio::hud::records`).
+- **Each page, before anything is drawn** (`tx_hud_pre`, only while a HUD is in use):
+  `hud_pre` looks at each number's variable; a change marks it on both pages and sets
+  `hud_dirty`, and over the scene also marks its background to restore. It restores, on this
+  page, the background under each element so marked (not under the open text box), and marks
+  printed text's rows there.
+- **After the actors** (`tx_print_draw`, which now runs when a HUD is in use or anything is
+  printed): `hud_draw`, then the printed text. Nothing new for the page (`hud_all`,
+  `hud_dirty`, or over the scene a marked row): it looks at no element. Otherwise in a band,
+  after a full redraw of the HUD (`hud_all`: a new HUD, a screen effect, the text box
+  closing, printed text wiped over the band) it fills the band with its paper by the CPU (4
+  rows a VRAM byte) and draws every element, else only the elements marked for the page,
+  each as opaque 6x8 blits (the pen map draws pen 0 the paper and pen 3 the ink), so a
+  number covers the digits it had. Over the scene each element marked, or in a row of
+  printed text that a restored or drawn rectangle reached, is drawn as printed text is: a
+  transparent blit a character, spaces not drawn. A band under the open text box waits for
+  it to close. The rows drawn in are marked for printed text, so text printed there stays on
+  top.
+- **The view** (`view_y0`, `view_h`): the camera keeps the player in it and `cam_y` stays the
+  world row at the screen's top (the view's less `view_y0`), so touch, the menu cursor and
+  the background's blocks convert as before. Actors are cut at the view (`view_cy`, worked out
+  once a picture), the full redraw draws only the view, and `bg_view` (in front of
+  `bg_blit`) cuts a rectangle to it for the three that can reach a band: printed text's
+  strips, the shake and the text box closing. The actors' restores call `bg_blit` itself, as
+  before. `scene_start` now puts the camera at the scene's top-left before `hud_set` moves
+  it, so a scene with no player doesn't keep the camera of the one before.
+- **What it costs**, with the emulator's DMA timing on (`tests/hud_cost.rs`): the scroller
+  with the same line of text in a top band draws a picture every 1.15 vblanks (1.14 with no
+  HUD, 1.93 with it over the scene), each about 1,000 cycles more than with no HUD for
+  looking at the HUD, and 3,200 pixels fewer. With no HUD the hooks cost the shmup's
+  pictures about 390 cycles (27,829 against 27,440), which makes the example drop one more
+  tick of 1,211 at its busiest (`tests/shmup.rs` now counts the clock's ticks against the
+  logic's). The engine is 154 bytes larger (9,370 of its 10,240), the text bank 1,141
+  (4,814 of 8,192).
+
+`crates/gc-studio/tests/hud.rs` plays each case and compares the page the LCD shows with the
+background at that page's camera and `gc_studio::engine::hud_onto` (the editor's preview to
+come) pixel for pixel, under both BIOSes: a top band's text, padded numbers and a hidden
+one, before and after they change; the band while the camera scrolls to the scene's far
+corner and back; a bottom band under the text box and after it; a menu and a pause menu
+printed over the band;
+a HUD over the scene while the player walks through it and a number counts up; the game's HUD
+in the scene types it names, a point-and-click scene with none and a scene's own; and the
+compiler's errors.
 
 ## Milestone 1 (2026-11-30)
 

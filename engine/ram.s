@@ -396,3 +396,48 @@ tap_res:    .ds 1               ; TAP: what the tap was on (0 nothing, 1 the pla
 tap_actor:  .ds 1               ; TAP: that actor's slot, for TALK
 tap_d:      .ds 2               ; TAP: how far the nearest actor so far is
 tap_end:
+; The HUD (hud.s; docs/engine.md, HUD): elements kept up to date by the engine, in a band at
+; the top or bottom of the screen that the world isn't drawn in, or over the scene. A scene's
+; data names its HUD's table (hud_set copies it here): the place, the band's height and paper,
+; the element count and the text's length, then EL_SIZE bytes an element, then the text.
+HUD_MAX = 16                    ; elements
+HUD_TEXT = 112                  ; bytes of the elements' fixed text
+EL_SIZE = 10
+E_KIND = 0                      ; EK_*
+E_FLAGS = 1                     ; EF_*
+E_X = 2                         ; its first cell's screen x and y (the band's rows are the
+E_Y = 3                         ;   screen's)
+E_VAR = 4                       ; a number's variable (an index into vars)
+E_LEN = 5                       ; its cells: a number's digits, or its text's length
+E_STYLE = 6                     ; ES_*
+E_TEXT = 7                      ; its text, from hud_text
+E_LAST = 8                      ; a number's value when last looked at (word)
+EK_TEXT = 0
+EK_NUMBER = 1
+EF_SHOWN = 1
+EF_DRAW = 2                     ; << the page: still to be drawn on page 0 (2) or 1 (4)
+EF_WIPE = 8                     ; << the page: over the scene, its background still to be
+                                ;   restored on page 0 (8) or 1 (16)
+ES_PAD = 3                      ; a number's padding: 0 none (the value, then spaces), 1
+ES_ZERO = 1                     ;   zeros before it, 2 spaces before it
+ES_SPACE = 2
+ES_LIGHT = $80                  ; light ink
+HUD_OVER = 1                    ; hud_on: over the scene
+HUD_TOP = 2                     ;   a band at the top
+HUD_BOTTOM = 3                  ;   at the bottom
+hud_on:     .ds 1               ; 0: no HUD, else HUD_*
+hud_h:      .ds 1               ; the band's height (a multiple of 4)
+hud_paper:  .ds 1               ; its shade (0-3)
+hud_n:      .ds 1               ; elements
+hud_tlen:   .ds 1               ; bytes of text
+hud_y0:     .ds 1               ; the band's first screen row
+hud_all:    .ds 1               ; bit n: page n draws the band and every element again
+hud_dirty:  .ds 1               ; bit n: page n has an element to draw (hud_pre)
+hud_mark:   .ds 2               ; hud_draw: the rows of printed text marked on this page
+hud_pg:     .ds 1               ; hud_draw: not 0 when this page draws it all
+view_y0:    .ds 1               ; the world's part of the screen (the view): its first
+view_h:     .ds 1               ;   row and its height (0 and SCREEN_H without a band)
+view_cy:    .ds 2               ; draw_page: the world row at the view's top (cam_y + view_y0)
+hud_els:    .ds EL_SIZE * HUD_MAX
+hud_text:   .ds HUD_TEXT
+hud_end:

@@ -7,6 +7,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("vm.s", include_str!("../../../engine/vm.s")),
     ("save.s", include_str!("../../../engine/save.s")),
     ("menu.s", include_str!("../../../engine/menu.s")),
+    ("hud.s", include_str!("../../../engine/hud.s")),
     ("sound.s", include_str!("../../../engine/sound.s")),
     ("ram.s", include_str!("../../../engine/ram.s")),
     ("text.s", include_str!("../../../engine/text.s")),
@@ -144,4 +145,51 @@ pub fn textbox() -> Vec<u8> {
             (0..BOX_H / 4).map(move |b| (0..4).fold(0u8, |acc, k| acc | textbox_pixel(x, 4 * b + k) << (6 - 2 * k)))
         })
         .collect()
+}
+
+/// The HUD as the engine draws it (engine/hud.s) onto `screen`, 200x160 pens: a band's paper,
+/// then each shown element's cells, 6 pixels apart, the font's ink pen 3 for dark ink and 0
+/// for light; in a band each cell's other pixels are the paper, over the scene they are left
+/// as they were. `value` gives a variable's value by its index in `vars`.
+pub fn hud_onto(screen: &mut crate::image::Pens, h: &crate::hud::Hud, recs: &[crate::hud::Record], value: &dyn Fn(u8) -> i16) {
+    use crate::hud::{CELL_W, Cells, Pad, Place, band_y0};
+    let band = h.place != Place::Over;
+    if band {
+        let y0 = band_y0(h) as usize;
+        for y in y0..y0 + h.height as usize {
+            screen.px[y * screen.w..][..screen.w].fill(h.paper);
+        }
+    }
+    for r in recs.iter().filter(|r| r.shown) {
+        let cells: Vec<u8> = match &r.cells {
+            Cells::Text(t) => t.clone(),
+            Cells::Number { var, digits, pad } => {
+                let n = *digits as usize;
+                let s = value(*var).to_string().into_bytes();
+                let mut c = match pad {
+                    Pad::Zero if s.len() < n => [vec![b'0'; n - s.len()], s].concat(),
+                    Pad::Space if s.len() < n => [vec![b' '; n - s.len()], s].concat(),
+                    _ => s,
+                };
+                c.resize(n, b' ');
+                c
+            }
+        };
+        let ink = if r.light { 0 } else { 3 };
+        for (i, &b) in cells.iter().enumerate() {
+            let x0 = r.x as usize + i * CELL_W as usize;
+            let g = crate::font::glyph(crate::font::engine_char(b as char));
+            for cy in 0..8 {
+                for cx in 0..CELL_W as usize {
+                    let on = cy < g.len() && g[cy].as_bytes().get(cx) == Some(&b'#');
+                    let at = (r.y as usize + cy) * screen.w + x0 + cx;
+                    if on {
+                        screen.px[at] = ink;
+                    } else if band {
+                        screen.px[at] = h.paper;
+                    }
+                }
+            }
+        }
+    }
 }

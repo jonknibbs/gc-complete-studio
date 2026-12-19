@@ -57,6 +57,7 @@ scene:
         .db 1, ROOM
         farptr room_grid
         .dw fp_init
+        .dw 0                   ; no HUD
         .db 0                   ; no triggers
         .db 2
         .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO

@@ -231,6 +231,7 @@ close_text:
         clr r0
         mov text_open, r0
         mov r0, #$FF
+        mov hud_all, r0         ; and the HUD (hud.s)
         mov pt_rows, r0
         mov pt_rows+1, r0
         mov pt_rows+2, r0
@@ -245,7 +246,7 @@ restore_box:
         mov r1, tb_top
         mov r2, #SCREEN_W
         mov r3, #BOX_H
-        jmp bg_blit
+        jmp bg_view
 
 ; ---------------------------------------------------------------- choices
 ; A choice is a string whose first line is the prompt and whose next lines are the options,
@@ -680,14 +681,23 @@ print_clear:
         movw rr8, pt_live       ; no row holds text: nothing is printed
         cmpw rr8, #0
         br nz, .some
-        clr r4
-        mov pt_used, r4
+        clr r4                  ; (a HUD over the scene needs the marks: hud.s)
+        mov r2, hud_on
+        cmp r2, #HUD_OVER
+        br nz, .none
+        inc r4
+.none:  mov pt_used, r4
 .some:  ret
 
 ; Wipe row r4 on both pages: its strip of background is restored before the actors are
 ; drawn (engine.s, pt_restore), and the text in it drawn again. Uses r2-r4.
 wipe_row:
-        call row_bit
+        mov r2, hud_on          ; text over a band: the band is drawn again (bg_blit
+        cmp r2, #HUD_TOP        ;   restores only the view)
+        br c, .bits
+        mov r2, #$FF
+        mov hud_all, r2
+.bits:  call row_bit
         pushw rr8
         movw rr8, pt_wipe
         orw rr8, rr2
@@ -768,6 +778,22 @@ pt_glyph:
         mov DMPL, r4
         mov r4, r0
         and r4, #$7F
+        mov r0, #PT_COLS        ; the cell: 6 * its column across, r6 down
+        sub r0, r5
+        mov r2, r0
+        sll r2
+        add r2, r0
+        sll r2
+        mov r3, r6
+        mov r1, #5 - 1          ; 5 wide (the glyph), 8 tall
+        mov r7, #DMC_TRANSPARENT
+; Blit character r4 from the font sheet to screen x r2, y r3: 8 pixels tall and r1 + 1 wide
+; (5: the glyph; 6: its cell), with DMC r7 and the pen map in DMPL. Uses r0-r4.
+glyph_blit:
+        mov DMY2, r2
+        mov DMX2, r3
+        mov DMDY, r1
+        mov DMDX, #8 - 1
         call glyph_index
         mov r0, r4              ; the glyph's place on the sheet: 6 * (index % 32) across,
         and r0, #31             ; 8 * (index / 32) down
@@ -781,20 +807,9 @@ pt_glyph:
         bbc r4, #5, .y
         add r1, #8
 .y:     mov DMX1, r1
-        mov r0, #PT_COLS        ; the cell: 6 * its column across, r6 down
-        sub r0, r5
-        mov r1, r0
-        sll r1
-        add r1, r0
-        sll r1
-        mov DMY2, r1
-        mov DMX2, r6
-        mov DMDY, #5 - 1        ; 5 wide (the glyph), 8 tall
-        mov DMDX, #8 - 1
         mov DMBR, #PT_FONT_BANK
         mov r4, bl_page
         mov DMVP, r4
-        mov r7, #DMC_TRANSPARENT
         jmp dma_go
 
 ; ---------------------------------------------------------------- the BIOS's store
@@ -885,4 +900,5 @@ font:    .incbin "font.bin"     ; ASCII 32-95, GLYPH_BYTES each (font.rs, engine
 textbox: .incbin "textbox.bin"  ; column patterns: blank, edge, inside (demo.rs, textbox)
 
         .include "menu.s"       ; menus (engine.s, op_menu)
+        .include "hud.s"        ; the HUD (engine.s, tx_hud_set)
 text_end:
