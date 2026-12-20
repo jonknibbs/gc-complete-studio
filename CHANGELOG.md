@@ -3,6 +3,52 @@
 The editor's Help, What's new shows the section for its version, once after an update. Each
 version is a `## VERSION (date)` heading; keep the newest first.
 
+## 0.3.0 (2026-12-20)
+
+Adventures with objects and puzzles, a HUD that keeps itself up to date, and backgrounds
+drawn in layers.
+
+### Adventures
+- Objects that stay where they were left, in every room: pick them up, carry them in a bag,
+  put them down, and use them on people and things. Each use runs a script, and the object
+  is kept, used up or swapped for another. Objects are in the sidebar and on the canvas.
+- The bag: how many the player carries, what happens with full hands, and its menu, opened
+  with B in every scene in one click. With the stylus, a tap talks, picks up, uses or opens
+  the bag.
+- The puzzle check warns about an object that can never be got, or a use that can never
+  happen.
+- Collectables, such as coins, gems and stars, counted across the world in every kind of
+  scene. They are grouped by kind in the sidebar, and a kind's settings change every one
+  placed. New kinds come from the library or from any of your own sprites.
+- A room's name at the bottom of the screen, hazards, energy, and a fixed jump for
+  arcade-style platforming.
+- An example adventure, a tutorial ("Items and puzzles") and a page on objects in the book.
+
+### The HUD
+- A HUD for the score, lives as hearts, a health bar, the key being carried: text, numbers,
+  bars, rows of pictures and pictures, each showing a variable. The console redraws each
+  part by itself when its value changes, so no script prints it.
+- The HUD view lays it out by dragging, with values to try. It goes in a band at the top or
+  bottom, or over the scene; a scene can show the game's HUD, its own or none.
+- Show the HUD and Hide the HUD events, and parts shown only while something holds.
+- The kits (lives, energy, coins, keys) use the HUD. A tutorial ("Score, lives and health")
+  and a page on the HUD in the book.
+
+### Backgrounds and text
+- Backgrounds in layers: draw, stamp, erase and move on one layer without touching the
+  others, and hide, lock, reorder, merge and rename them. Stamp layers keep each stamp as
+  something to move or remove later. The library's backgrounds come in layers. Layers cost
+  nothing on the cartridge.
+- Text and menus in a box: Print text and Menu can put their text on a panel with a border,
+  so it reads over any background. A room's name and the bag's menu are boxed by default.
+
+### The library
+- My library without a game: New for My library makes a sprite, background, music or sound
+  for it in a window of its own, and Edit in My library changes one of yours.
+
+### Fixes
+- Duplicating a scene with collectables made a game that wouldn't build.
+
 ## 0.2.0 (2026-12-19)
 
 A library of art and ready-made pieces to start from, and new ways to paint backgrounds.
