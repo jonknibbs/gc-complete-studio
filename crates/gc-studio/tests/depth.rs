@@ -200,7 +200,7 @@ fn what_the_sort_costs() {
     // pays for the restores' blits while it sorts). Measured on 2026-12-20: 897 for the player
     // alone (the flags of the 16 slots looked at), 6,690 with 16 actors drawn (about 360 an
     // actor more), 7% of a vblank. An actor's own blit costs about 3,300 (hud_cost.rs).
-    let actors: Vec<String> = (0..15).map(|i| actor(&format!("a{i}"), 1 + (i % 3) as u8, 10 + 36 * (i % 5) as i32, 10 + 40 * (i / 5) as i32, "")).collect();
+    let actors: Vec<String> = (0..15).map(|i| actor(&format!("a{i}"), 1 + (i % 3) as u8, 10 + 36 * (i % 5), 10 + 40 * (i / 5), "")).collect();
     let (mean, worst, n) = cycles(&project("topdown", (100, 140), &actors.join(", ")), "depth_sort", 120, button::LEFT, false);
     eprintln!("16 actors, top-down: depth_sort {mean:.0} cycles mean, {worst} worst, {n} sorts ({:.1}% of a vblank)", 100.0 * mean / gc_studio::engine::FRAME_CYCLES as f64);
     assert!(n > 100 && mean < 8_000.0, "{mean}");
@@ -360,7 +360,7 @@ fn what_scenery_in_front_costs() {
     // blits count. Measured on 2026-12-20, open BIOS: 382 mean an actor (most of them stand
     // above the tree's foot line, so its rectangle is compared with theirs), 1,146 worst (the
     // tree drawn over the player): about 6,100 a frame, 6.6% of a vblank. With none, 70.
-    let actors: Vec<String> = (0..15).map(|i| actor(&format!("a{i}"), 1 + (i % 3) as u8, 10 + 36 * (i % 5) as i32, 10 + 40 * (i / 5) as i32, "")).collect();
+    let actors: Vec<String> = (0..15).map(|i| actor(&format!("a{i}"), 1 + (i % 3) as u8, 10 + 36 * (i % 5), 10 + 40 * (i / 5), "")).collect();
     let f = with_tree_prop(project("topdown", (100, 60), &actors.join(", ")), None);
     let (mean, worst, n) = cycles(&f, "fr_over", 120, button::LEFT, true);
     eprintln!("16 actors and the tree, top-down: fr_over {mean:.0} cycles mean, {worst} worst, {n} times");

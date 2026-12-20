@@ -76,6 +76,9 @@ fn positions(sys: &gc_core::System) -> [(i64, i64); 16] {
     })
 }
 
+/// An actor as the canvas draws it: its key, its frame's rectangle and its shade.
+type Drawing = (u16, (i64, i64, i64, i64), u8);
+
 /// The screen as the canvas draws it, the actors at `at` (each slot's hitbox's top-left): each
 /// pixel's shade, and how many of the actors' pixels scenery in front covers with another
 /// shade.
@@ -86,7 +89,7 @@ fn canvas(p: &Project, scene_id: &str, at: &[(i64, i64); 16]) -> (Vec<u8>, usize
     let by_feet = depth::by_feet(scene["type"].as_str().unwrap());
     let mut out = front::scene_picture(p, &scene).unwrap().px;
     let f = front::of_scene(p, &scene);
-    let mut actors: Vec<(u16, (i64, i64, i64, i64), u8)> = vec![];
+    let mut actors: Vec<Drawing> = vec![];
     for (key, d) in depth::keyed(p, scene_id, &scene, true) {
         let (sprite, depth) = match &d {
             Drawn::Start => (pj["player"]["sprite"].clone(), Depth::Feet),

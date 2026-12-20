@@ -160,14 +160,17 @@ pub fn parts(on: &[bool], w: usize, h: usize) -> Vec<Shape> {
     out
 }
 
+/// A pixel of a piece: its x and y in the scene, and its shade.
+type Pixel = (usize, usize, u8);
+
 /// The pieces of `shapes` in a scene whose picture is `bg`. In a scene that sorts its actors
 /// by their feet (`by_feet`) each stands in front of those whose feet are above its foot
 /// line; in the others every piece is always in front. Pieces with the same foot line are
 /// joined where the two fit in one of `MAX_SIDE` each way (a layer's pieces always in front,
 /// or a row of treetops cut by the scene's bottom edge), so fewer show on the screen.
 pub fn pieces(bg: &Pens, shapes: &[Shape], by_feet: bool) -> Vec<Piece> {
-    // Each piece's pixels (scene x, y, shade) and key, before they become pictures.
-    let mut cut: Vec<(u16, Vec<(usize, usize, u8)>)> = vec![];
+    // Each piece's key and pixels (scene x, y, shade), before they become pictures.
+    let mut cut: Vec<(u16, Vec<Pixel>)> = vec![];
     for s in shapes {
         let foot = if s.always || !by_feet { FOOT_ALWAYS } else { s.foot.unwrap_or_else(|| s.bottom()).clamp(1, FOOT_ALWAYS) };
         let key = (foot as u16) << 4;
@@ -195,7 +198,7 @@ pub fn pieces(bg: &Pens, shapes: &[Shape], by_feet: bool) -> Vec<Piece> {
         (x0, y0, px.iter().map(|p| p.0).max().unwrap() + 1, px.iter().map(|p| p.1).max().unwrap() + 1)
     };
     // Joined: each into the first before it with its key whose rectangle it fits in with.
-    let mut joined: Vec<(u16, Vec<(usize, usize, u8)>)> = vec![];
+    let mut joined: Vec<(u16, Vec<Pixel>)> = vec![];
     for (key, px) in cut {
         let (a0, b0, a1, b1) = bounds(&px);
         let into = joined.iter_mut().find(|(k, q)| {
@@ -293,7 +296,7 @@ mod tests {
         let bg = Pens { w: 8, h: 4, px: vec![0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 0, 0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
         // Three shades: one picture, pens 1-3 drawn as them, pen 0 see-through.
         let s = Shape { x: 1, y: 2, w: 2, h: 1, on: vec![true, true], foot: None, always: false };
-        let p = pieces(&bg, &[s.clone()], true);
+        let p = pieces(&bg, std::slice::from_ref(&s), true);
         assert_eq!((p[0].x, p[0].y, p[0].w, p[0].h, p[0].key), (1, 2, 2, 1, 3 << 4), "its bottom is its foot line");
         assert_eq!(p[0].pictures.len(), 1);
         let (pic, dmpl) = &p[0].pictures[0];
@@ -315,7 +318,7 @@ mod tests {
         }
         assert_eq!(got, [Some(0), Some(1), Some(2), Some(3)]);
         // Out of a scene that doesn't sort by feet, or marked always: always in front.
-        assert_eq!(pieces(&bg, &[s.clone()], false)[0].key, (FOOT_ALWAYS as u16) << 4);
+        assert_eq!(pieces(&bg, std::slice::from_ref(&s), false)[0].key, (FOOT_ALWAYS as u16) << 4);
         assert_eq!(pieces(&bg, &[Shape { always: true, ..s }], true)[0].key, (FOOT_ALWAYS as u16) << 4);
     }
 

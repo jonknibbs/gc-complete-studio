@@ -1300,7 +1300,7 @@ fn front_pieces(files: &dyn Files, p: &Project, sheets: &HashMap<String, SpriteS
         }
         let actors = scene_actors.get(i).map_or(1, Vec::len);
         let worst = front::worst_cycles(most, actors);
-        let pct = worst * 100 / engine::FRAME_CYCLES as usize;
+        let pct = worst * 100 / engine::FRAME_CYCLES;
         if pct > front::WARN_PERCENT {
             r.warn(
                 &s.file,
