@@ -683,7 +683,8 @@ same flattening, so the editor shows what the cart will.
 ## Depth (phase 30)
 
 Decided on 2026-12-20 (phase 30, milestone 0; `docs/engine.md`, Depth, has the engine's side
-and the measurements). Milestone 1 is built: actors' and areas' `depth`. The rest is the plan.
+and the measurements). Milestones 1 (actors' and areas' `depth`) and 2 (scenery in front) are
+built. The rest is the plan.
 
 **`depth`** on a scene's actor or animated area (`schemas/scene.schema.json`): `feet`,
 `behind` or `front`. An actor's default is `feet`: in top-down and point-and-click scenes the
@@ -701,16 +702,24 @@ The editor's scene canvas draws the start, actors, collectables and objects in t
 given `feet` or `front` is drawn in place on the console but not yet on the canvas
 (milestone 3).
 
-**Planned (milestones 2-4).** A prop, a stamp layer's item and a picture layer gain
-**Stands in front** (`front: true`) and a foot line (`footLine`, the y in the scene, or in the
-background for a layer's piece, where it meets the ground; its picture's bottom when left
-out). A layer's pieces are found from its see-through pixels, each joined part a piece; a
-piece's foot line can be set on its own (`pieces`, by the piece's top-left). A layer marked
-**Always in front** (`front: "always"`) covers every actor but those in front, for side-view
-scenes. The build cuts each piece out as a picture with see-through pixels and banks it with
-a table per scene (`docs/engine.md`, Depth), and counts them in the budget. The library's
-tall pieces (trees, houses, fences, tables, pillars) get foot lines and **Stands in front**
-in a new revision.
+**Scenery in front (milestone 2).** A still prop with **`front: true`**
+(`schemas/scene.schema.json`) stands in front of the characters whose feet are above its foot
+line: `footLine`, the y in the scene where it meets the ground, its picture's bottom when left
+out. A background layer with `front` (`schemas/background.schema.json`) does the same piece by
+piece: a stamp layer's stamps each, a picture layer's parts joined by painted pixels each, a
+piece's foot line its bottom. `front: "always"` covers every actor but those whose `depth` is
+`front`, whatever their feet: for side-view scenes, and every piece in a platformer or shmup
+is treated so. Hidden layers are left out, and an animated prop with `front` is an error. The
+pixels stay in the background picture; the build cuts each piece out again as a picture with
+see-through pixels (two where it uses all four shades), banks it with a table per scene and
+counts it in the image banks. It fails where more than 16 such pictures could show on the
+screen at once, or past 255 in a scene, naming the scene.
+
+**Planned (milestones 3-4).** The editor shows and drags foot lines, previews walking behind
+scenery, and gives actors' Depth in the inspector and the cost in the budget bar. Setting a
+layer piece's own foot line (`pieces`, by the piece's top-left) is still to come. The
+library's tall pieces (trees, houses, fences, tables, pillars) get foot lines and **Stands in
+front** in a new revision.
 
 ## Tests
 

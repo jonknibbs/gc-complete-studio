@@ -2,7 +2,8 @@
 //! point-and-click scenes, the one lower on the screen in front, whatever their slots; an
 //! actor's `depth` of `behind` or `front` over that; platformers and shmups keep slot order
 //! with the same two overrides; and the player walking up past an actor goes behind it.
-//! Read from the screen. Runs under the console's BIOS when its dumps are found, otherwise
+//! Milestone 2: scenery in front (props and layers marked `front`, foot lines, `always`)
+//! drawn over the actors standing behind it, and what both cost. Read from the screen. Runs under the console's BIOS when its dumps are found, otherwise
 //! the open BIOS (common::launch).
 
 mod common;
@@ -166,12 +167,13 @@ fn a_bad_depth_is_an_error() {
     assert!(e.contains("is not a depth"), "{e}");
 }
 
-/// The cycles `depth_sort` takes each time it runs, from its call to its return, with the
-/// emulator's DMA timing on: the mean and the worst over `frames` vblanks with `buttons` held.
-fn sort_cycles(f: &MemFiles, frames: u64, buttons: u16, dma: bool) -> (f64, u64, u32) {
+/// The cycles the engine routine `label` takes each time it runs, from its call to its
+/// return, with the emulator's DMA timing on if `dma`: the mean, the worst and how many times
+/// it ran over `frames` vblanks with `buttons` held.
+fn cycles(f: &MemFiles, label: &str, frames: u64, buttons: u16, dma: bool) -> (f64, u64, u32) {
     let b = compiled(f);
     let mut sys = common::launch(&b.rom, |sys| sys.set_dma_timing(dma));
-    let entry = b.label("depth_sort").unwrap();
+    let entry = b.label(label).unwrap();
     let (mut sum, mut worst, mut n) = (0u64, 0u64, 0u32);
     let mut open: Option<(u16, u64)> = None;
     let first = sys.frame();
@@ -199,13 +201,178 @@ fn what_the_sort_costs() {
     // alone (the flags of the 16 slots looked at), 6,690 with 16 actors drawn (about 360 an
     // actor more), 7% of a vblank. An actor's own blit costs about 3,300 (hud_cost.rs).
     let actors: Vec<String> = (0..15).map(|i| actor(&format!("a{i}"), 1 + (i % 3) as u8, 10 + 36 * (i % 5) as i32, 10 + 40 * (i / 5) as i32, "")).collect();
-    let (mean, worst, n) = sort_cycles(&project("topdown", (100, 140), &actors.join(", ")), 120, button::LEFT, false);
+    let (mean, worst, n) = cycles(&project("topdown", (100, 140), &actors.join(", ")), "depth_sort", 120, button::LEFT, false);
     eprintln!("16 actors, top-down: depth_sort {mean:.0} cycles mean, {worst} worst, {n} sorts ({:.1}% of a vblank)", 100.0 * mean / gc_studio::engine::FRAME_CYCLES as f64);
     assert!(n > 100 && mean < 8_000.0, "{mean}");
-    let (mean, worst, n) = sort_cycles(&project("topdown", (100, 140), ""), 120, button::LEFT, false);
+    let (mean, worst, n) = cycles(&project("topdown", (100, 140), ""), "depth_sort", 120, button::LEFT, false);
     eprintln!("the player alone, top-down: depth_sort {mean:.0} cycles mean, {worst} worst, {n} sorts");
     assert!(n > 100 && mean < 1_200.0, "{mean}");
     // A platformer with no depth set keeps slot order and never sorts.
-    let (_, _, n) = sort_cycles(&project("platformer", (100, 100), &actors[..4].join(", ")), 60, 0, false);
+    let (_, _, n) = cycles(&project("platformer", (100, 100), &actors[..4].join(", ")), "depth_sort", 60, 0, false);
     assert_eq!(n, 0, "slot order: no sort");
+}
+
+// ---------------------------------------------------------------- scenery in front (milestone 2)
+
+/// A 16x32 tree in shade 3 with a see-through hole (pen 0) at x 7-8, y 4-11 of it.
+fn tree() -> Pens {
+    let mut p = Pens { w: 16, h: 32, px: vec![3; 16 * 32] };
+    for y in 4..12 {
+        for x in 7..9 {
+            p.px[y * 16 + x] = 0;
+        }
+    }
+    p
+}
+
+/// `project`'s files with a tree at (100, 50): a still prop marked `front` (its foot line
+/// its bottom, 82, unless `foot`), drawn into the background.
+fn with_tree_prop(mut f: MemFiles, foot: Option<i32>) -> MemFiles {
+    f.0.insert("sprites/tree.png".into(), encode_png(&tree(), true));
+    f.0.insert(
+        "sprites/tree.json".into(),
+        br#"{ "format": "gcs-sprite", "version": 1, "id": "sp_tree", "name": "Tree", "source": "sprites/tree.png",
+  "hitbox": { "x": 0, "y": 0, "w": 16, "h": 32 },
+  "animations": { "idle": { "facings": { "all": [{ "rect": { "x": 0, "y": 0, "w": 16, "h": 32 }, "origin": { "x": 0, "y": 0 }, "duration": 10 }] } } } }"#
+            .to_vec(),
+    );
+    let foot = foot.map_or(String::new(), |y| format!(r#", "footLine": {y}"#));
+    let scene = String::from_utf8(f.0["scenes/room.json"].clone()).unwrap();
+    let at = scene.rfind('}').unwrap();
+    let scene = format!(r#"{}, "props": [{{ "id": "p_tree", "sprite": "sp_tree", "x": 100, "y": 50, "front": true{foot} }}] }}"#, scene[..at].trim_end());
+    f.0.insert("scenes/room.json".into(), scene.into_bytes());
+    f
+}
+
+/// `project`'s files with the same tree in a background layer marked `front` (`always`
+/// gives `"always"`): the flattened picture has it drawn in, the layer has only it.
+fn with_tree_layer(mut f: MemFiles, always: bool) -> MemFiles {
+    let mut flat = Pens { w: 200, h: 160, px: vec![0; 200 * 160] };
+    let mut layer = flat.clone();
+    let t = tree();
+    for y in 0..32 {
+        for x in 0..16 {
+            let pen = t.px[y * 16 + x];
+            if pen != 0 {
+                flat.px[(50 + y) * 200 + 100 + x] = pen;
+                layer.px[(50 + y) * 200 + 100 + x] = pen;
+            }
+        }
+    }
+    let front = if always { r#""always""# } else { "true" };
+    f.0.insert("backgrounds/plain.png".into(), encode_png(&flat, false));
+    f.0.insert("backgrounds/plain.layers/ly_ground.png".into(), encode_png(&Pens { w: 200, h: 160, px: vec![0; 200 * 160] }, false));
+    f.0.insert("backgrounds/plain.layers/ly_trees.png".into(), encode_png(&layer, true));
+    f.0.insert(
+        "backgrounds/plain.json".into(),
+        format!(
+            r#"{{ "format": "gcs-background", "version": 1, "id": "bg_plain", "name": "Plain", "source": "backgrounds/plain.png",
+  "layers": [
+    {{ "id": "ly_ground", "name": "Ground", "picture": "backgrounds/plain.layers/ly_ground.png" }},
+    {{ "id": "ly_trees", "name": "Trees", "picture": "backgrounds/plain.layers/ly_trees.png", "front": {front} }} ] }}"#
+        )
+        .into_bytes(),
+    );
+    f
+}
+
+/// The player (shade 1, 16x16) walks up past the tree (x 100-115, y 50-81, its foot line 82)
+/// from below: in front while its feet are below the foot line, behind once they're above.
+fn walk_up_past_the_tree(f: &MemFiles) {
+    let mut c = Console::launch(f);
+    let (player, tree) = (c.at(108, 100), c.at(104, 60));
+    assert_ne!(player, tree, "the player's shade and the tree's");
+    let bg = c.at(20, 20);
+    // Up to y 70: its feet at 86, below the foot line: in front, over the tree's bottom rows.
+    c.hold(button::UP, 20);
+    assert_eq!(c.at(104, 75), player, "feet below the foot line: the player in front");
+    // Up to y 60: its feet at 76, above it: the tree drawn over it where they overlap.
+    c.hold(button::UP, 10);
+    assert_eq!(c.at(104, 70), tree, "feet above the foot line: the tree in front");
+    assert_eq!(c.at(104, 62), tree);
+    // The tree's see-through hole (x 107-108, y 54-61) shows the player behind it.
+    assert_eq!(c.at(107, 60), player, "through the tree's hole, the player");
+    assert_eq!(c.at(104, 49), bg, "nothing above the tree");
+    // And back down to y 70: in front again.
+    c.hold(button::DOWN, 10);
+    assert_eq!(c.at(104, 75), player);
+}
+
+#[test]
+fn a_prop_in_front_covers_the_player_walking_behind_it() {
+    walk_up_past_the_tree(&with_tree_prop(project("topdown", (100, 90), ""), None));
+}
+
+#[test]
+fn a_layer_in_front_covers_the_player_walking_behind_it() {
+    walk_up_past_the_tree(&with_tree_layer(project("topdown", (100, 90), ""), false));
+}
+
+#[test]
+fn a_foot_line_moves_where_the_player_goes_behind() {
+    // The foot line at 70 instead of 82: at y 60 (feet 76) the player is still in front.
+    let mut c = Console::launch(&with_tree_prop(project("topdown", (100, 90), ""), Some(70)));
+    let player = c.at(108, 100);
+    c.hold(button::UP, 30);
+    assert_eq!(c.at(104, 70), player, "feet 76, below the foot line at 70: in front");
+    c.hold(button::UP, 10);
+    assert_ne!(c.at(104, 60), player, "feet 66: behind");
+}
+
+#[test]
+fn scenery_in_front_covers_actors_in_slot_order_scenes_and_not_those_in_front() {
+    // In a platformer, front scenery is always in front; an actor `front` stays over it.
+    let f = with_tree_layer(project("platformer", (150, 100), &[actor("a", 1, 96, 60, ""), actor("b", 2, 108, 60, r#", "depth": "front""#)].join(", ")), false);
+    let c = Console::launch(&f);
+    let (tree, a, b) = (c.at(104, 51), c.at(97, 62), c.at(120, 62));
+    assert_ne!(tree, a);
+    assert_eq!(c.at(102, 66), tree, "a (x 96-111) is behind the tree");
+    assert_eq!(c.at(110, 66), b, "b, in front, is over it");
+    // `always` in a top-down scene: in front of an actor standing lower than its bottom.
+    let f = with_tree_layer(project("topdown", (150, 120), &actor("a", 1, 96, 70, "")), true);
+    let c = Console::launch(&f);
+    assert_eq!(c.at(102, 75), c.at(104, 51), "always in front, whatever the feet");
+}
+
+#[test]
+fn the_scenery_in_front_is_checked() {
+    // A front layer of another size than the background.
+    let mut f = with_tree_layer(project("topdown", (150, 100), ""), false);
+    f.0.insert("backgrounds/plain.layers/ly_trees.png".into(), encode_png(&Pens { w: 100, h: 160, px: vec![1; 100 * 160] }, true));
+    assert!(common::errors_of(&f).contains("the background is 200x160"), "{}", common::errors_of(&f));
+    // Too many pieces on the screen at once: 20 lone pixels in a row.
+    let mut f = with_tree_layer(project("topdown", (150, 100), ""), false);
+    let mut layer = Pens { w: 200, h: 160, px: vec![0; 200 * 160] };
+    for i in 0..20 {
+        layer.px[10 * 200 + 4 + 8 * i] = 3;
+    }
+    f.0.insert("backgrounds/plain.layers/ly_trees.png".into(), encode_png(&layer, true));
+    let e = common::errors_of(&f);
+    assert!(e.contains("up to 20 pictures of scenery in front show at once"), "{e}");
+}
+
+#[test]
+fn what_scenery_in_front_costs() {
+    // 16 actors in a top-down scene around the tree (a prop in front), the player walking
+    // left under it: the cycles of each fr_over (after each actor's blit: the compares, and
+    // the tree's blit over an actor behind it), with the emulator's DMA timing on, so the
+    // blits count. Measured on 2026-12-20, open BIOS: 382 mean an actor (most of them stand
+    // above the tree's foot line, so its rectangle is compared with theirs), 1,146 worst (the
+    // tree drawn over the player): about 6,100 a frame, 6.6% of a vblank. With none, 70.
+    let actors: Vec<String> = (0..15).map(|i| actor(&format!("a{i}"), 1 + (i % 3) as u8, 10 + 36 * (i % 5) as i32, 10 + 40 * (i / 5) as i32, "")).collect();
+    let f = with_tree_prop(project("topdown", (100, 60), &actors.join(", ")), None);
+    let (mean, worst, n) = cycles(&f, "fr_over", 120, button::LEFT, true);
+    eprintln!("16 actors and the tree, top-down: fr_over {mean:.0} cycles mean, {worst} worst, {n} times");
+    assert!(n > 16 * 100 && mean < 1_000.0 && worst < 6_000, "{mean} {worst}");
+    // No scenery in front: fr_over looks at fr_n and goes.
+    let (mean, _, n) = cycles(&project("topdown", (100, 60), &actors.join(", ")), "fr_over", 60, 0, true);
+    eprintln!("no scenery in front: fr_over {mean:.0} cycles mean, {n} times");
+    assert!(n > 16 * 50 && mean < 100.0, "{mean}");
+    // fr_cull, in a scene twice the screen's width with the camera following the player
+    // left: once a frame while it scrolls, a tree looked at. Measured: 477 mean, 807 worst.
+    let mut f = with_tree_prop(project("topdown", (300, 60), ""), None);
+    f.0.insert("backgrounds/plain.png".into(), encode_png(&Pens { w: 400, h: 160, px: vec![0; 400 * 160] }, false));
+    let (mean, worst, n) = cycles(&f, "fr_cull", 120, button::LEFT, false);
+    eprintln!("scrolling, one tree: fr_cull {mean:.0} cycles mean, {worst} worst, {n} times");
+    assert!(n > 100 && mean < 1_500.0, "{mean}");
 }

@@ -952,6 +952,19 @@ scene_start:
         call far_at
         call tx_hud_set
         popw rr2
+        mov r0, (rr2)+          ; its scenery in front's far pointer's address (0: none)
+        mov r1, (rr2)+
+        pushw rr2
+        clr r4                  ; (fr_bank 0: none)
+        call far_at             ; r4: the table's bank, rr0: its address
+        popw rr2
+        mov fr_bank, r4
+        movw fr_tab, rr0
+        clr r0                  ; none on the screen until fr_cull looks
+        mov fr_n, r0
+        com r0
+        mov fr_cx, r0
+        mov fr_cx+1, r0
         movw scene_trigs, rr2
         mov r1, (rr2)+          ; skip the triggers
         clr r0
@@ -1001,6 +1014,8 @@ scene_start:
 .ds:    mov r0, (rr8)+
         or r1, r0
         dbnz r7, .ds
+        mov r0, fr_bank         ; or scenery in front
+        or r1, r0
         mov d_sort, r1
         movw scene_touch, rr2   ; the touch script and regions follow the actors
         movw rr10, #actors      ; the player is in the player's collision group
@@ -2427,31 +2442,26 @@ draw_page:
         jmp tx_print_draw       ; the printed text, last
 .sorted:
         call depth_sort         ; in order of their keys
-        clr r4
-        mov d_at, r4
-.d:     mov r4, d_at            ; the actor whose key is d_key[d_at]
-        mov r0, d_n
-        cmp r4, r0
+        call fr_cull            ; and the scenery in front on the screen
+        clr r5
+.d:     mov r0, d_n             ; the actor whose key is d_key[r5] (draw_actor keeps r5)
+        cmp r5, r0
         jmp z, tx_print_draw
         clr r8
-        mov r9, r4
+        mov r9, r5
         sll r9
-        mov r4, d_key+1(rr8)
+        movw rr0, d_key(rr8)
+        movw d_cur, rr0         ; (fr_over compares it)
+        mov r4, r1
         and r4, #$0F
-        mov r11, r4             ; its record: actors + slot * 32
-        swap r11
-        clr r10
-        sll r11
-        rlc r10
-        addw rr10, #actors
+        call actor_ptr          ; its record
         call draw_actor
-        mov r4, d_at
-        inc r4
-        mov d_at, r4
+        inc r5
         br .d
 
 ; Draw the actor at rr10 (active and visible) on the back page, cut at the screen's edges and
-; the view's, and keep the rectangle drawn. Keeps r5 and rr10.
+; the view's, and keep the rectangle drawn; then the scenery in front of it over it (fr_over,
+; with its key in d_cur). Keeps r5 and rr10.
 draw_actor:
         call frame_ptr
         movw rr14, rr2          ; the frame: bank, sheet x, sheet y, w, h, dx, dy
@@ -2541,7 +2551,151 @@ draw_actor:
         mov DMPL, r8
         mov r4, bl_page
         mov DMVP, r4
-        jmp dma_go
+        call dma_go
+        jmp fr_over
+
+; fr_vis: the pieces of the scene's scenery in front that the screen shows (at most FR_VIS),
+; each cut at the screen's edges, made again only when the camera has moved. Uses r0-r5,
+; r7-r13.
+fr_cull:
+        mov r0, fr_bank         ; (never 0 if there's a table)
+        cmp r0, #0
+        br nz, .some
+        ret
+.some:  movw rr0, cam_x
+        movw rr2, cam_y
+        movw rr4, fr_cx
+        cmpw rr0, rr4
+        br nz, .again
+        movw rr4, fr_cy
+        cmpw rr2, rr4
+        br nz, .again
+        ret
+.again: movw fr_cx, rr0
+        movw fr_cy, rr2
+        push MMU4
+        mov r0, fr_bank
+        mov MMU4, r0
+        movw rr12, fr_tab
+        mov r5, (rr12)+         ; pieces in the table
+        movw rr10, #fr_vis
+        clr r7                  ; on the screen
+.p:     cmp r5, #0
+        jmp z, .done
+        movw rr0, 0(rr12)       ; across: its x on the screen, cut at the edges
+        movw rr2, cam_x
+        subw rr0, rr2
+        mov r2, 4(rr12)
+        mov r3, #SCREEN_W
+        call clip
+        cmp r2, #0
+        br z, .next
+        mov 0(rr10), r0
+        add r2, r0
+        mov 1(rr10), r2
+        mov r4, 9(rr12)         ; the source line for screen x 0: sheet x + the cut - x0
+        add r4, r1
+        sub r4, r0
+        mov 4(rr10), r4
+        movw rr0, 2(rr12)       ; down, the same
+        movw rr2, cam_y
+        subw rr0, rr2
+        mov r2, 5(rr12)
+        mov r3, #SCREEN_H
+        call clip
+        cmp r2, #0
+        br z, .next
+        mov 2(rr10), r0
+        add r2, r0
+        mov 3(rr10), r2
+        mov r4, 10(rr12)
+        add r4, r1
+        sub r4, r0
+        mov 5(rr10), r4
+        mov r4, 8(rr12)         ; its image bank, pen map and key
+        mov 6(rr10), r4
+        mov r4, 11(rr12)
+        mov 7(rr10), r4
+        movw rr0, 6(rr12)
+        movw 8(rr10), rr0
+        addw rr10, #FR_SIZE
+        inc r7
+        cmp r7, #FR_VIS
+        br z, .done
+.next:  addw rr12, #FR_ENTRY
+        dec r5
+        jmp .p
+.done:  mov fr_n, r7
+        pop MMU4
+        ret
+
+; Draw again, over the actor just drawn (dr_x, dr_y, dr_w, dr_h; its key in d_cur), each piece
+; on the screen standing in front of it (its key higher: its foot line below the actor's
+; feet, or always in front), only where they overlap. Uses r0-r4, r7, r9, rr12.
+fr_over:
+        mov r4, fr_n
+        cmp r4, #0
+        br nz, .go
+        ret
+.go:    mov r9, r4
+        movw rr12, #fr_vis
+.e:     movw rr0, 8(rr12)
+        movw rr2, d_cur
+        cmpw rr2, rr0
+        jmp nc, .next           ; the actor's key is as high: it is in front
+        mov r0, dr_x            ; across: from the later start to the earlier end
+        mov r4, 0(rr12)
+        cmp r0, r4
+        br nc, .x0
+        mov r0, r4
+.x0:    mov r1, dr_x
+        add r1, dr_w
+        mov r4, 1(rr12)
+        cmp r4, r1
+        br nc, .x1
+        mov r1, r4
+.x1:    cmp r0, r1
+        br nc, .next
+        mov r2, dr_y            ; down, the same
+        mov r4, 2(rr12)
+        cmp r2, r4
+        br nc, .y0
+        mov r2, r4
+.y0:    mov r3, dr_y
+        add r3, dr_h
+        mov r4, 3(rr12)
+        cmp r4, r3
+        br nc, .y1
+        mov r3, r4
+.y1:    cmp r2, r3
+        br nc, .next
+        mov r4, 6(rr12)
+        mov DMBR, r4
+        mov r4, 4(rr12)         ; DMA x is screen y, DMA y is screen x
+        add r4, r0
+        mov DMY1, r4
+        mov r4, 5(rr12)
+        add r4, r2
+        mov DMX1, r4
+        sub r1, r0
+        dec r1
+        mov DMDY, r1
+        sub r3, r2
+        dec r3
+        mov DMDX, r3
+        mov DMY2, r0
+        mov DMX2, r2
+        mov r4, 7(rr12)
+        call pal_fx
+        mov DMPL, r4
+        mov r4, bl_page
+        mov DMVP, r4
+        mov r7, #DMC_TRANSPARENT
+        call dma_go
+.next:  addw rr12, #FR_SIZE
+        dec r9
+        jmp nz, .e
+        ret
 
 ; d_key: the actors drawn (active and visible), in the order they are drawn, each as its
 ; key: a lower key is drawn first. The list is made again, in slot order, only when which
@@ -2588,7 +2742,12 @@ depth_sort:
 .same:  mov r7, d_n
         cmp r7, #2
         br nc, .go
-        ret                     ; one actor or none: nothing to put in order
+        cmp r7, #0
+        br z, .out              ; none
+        mov r0, fr_bank         ; one: nothing to put in order, but scenery in front
+        cmp r0, #0              ;   compares its key
+        br nz, .go
+.out:   ret
 .go:        movw rr12, #d_key
 .k:     mov r5, 1(rr12)         ; the entry's slot
         and r5, #$0F

@@ -58,6 +58,7 @@ scene:
         farptr room_grid
         .dw fp_init
         .dw 0                   ; no HUD
+        .dw 0                   ; no scenery in front
         .db 0                   ; no triggers
         .db 2                   ; actors: flags, sprite, x, y, facing, talk script, depth
         .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO

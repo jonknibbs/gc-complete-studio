@@ -688,6 +688,70 @@ pub struct Background {
     pub import: Import,
     /// Animated areas drawn on it: every scene using it shows them, before its own.
     pub areas: Vec<Area>,
+    /// Its shown layers that stand in front of characters (phase 30), bottom first.
+    pub front_layers: Vec<FrontLayer>,
+}
+
+/// A background layer marked `front`: its pieces stand in front of characters whose feet
+/// are above their foot lines, or, `always`, in front of every actor not itself in front.
+pub struct FrontLayer {
+    pub id: String,
+    pub always: bool,
+    pub what: LayerKind,
+}
+
+pub enum LayerKind {
+    /// A picture the background's size: each part joined by painted pixels is a piece.
+    Picture { path: String, import: Import },
+    /// Stamps placed as items: each is a piece.
+    Stamps(Vec<PlacedStamp>),
+}
+
+pub struct PlacedStamp {
+    pub stamp: String,
+    pub x: i32,
+    pub y: i32,
+    pub flip: bool,
+    pub variant: usize,
+}
+
+/// A background's shown layers marked `front`.
+fn front_layers(n: &N) -> Result<Vec<FrontLayer>, String> {
+    let mut out = vec![];
+    let Some(layers) = n.get("layers") else { return Ok(out) };
+    for l in layers.arr()? {
+        let always = match l.get("front") {
+            None => continue,
+            Some(f) => match f.str() {
+                Ok("always") => true,
+                Ok(s) => return Err(f.err(format!("front is true, false or \"always\", not \"{s}\""))),
+                Err(_) if f.bool()? => false,
+                Err(_) => continue,
+            },
+        };
+        if l.opt_bool("hidden", false)? {
+            continue;
+        }
+        let what = match l.get("stamps") {
+            Some(st) => LayerKind::Stamps(
+                st.arr()?
+                    .iter()
+                    .map(|s| {
+                        Ok(PlacedStamp {
+                            stamp: s.req("stamp")?.str()?.to_owned(),
+                            x: s.req("x")?.int_in(-32768, 32767)? as i32,
+                            y: s.req("y")?.int_in(-32768, 32767)? as i32,
+                            flip: s.opt_bool("flip", false)?,
+                            variant: s.opt_int_in("variant", 0, 255)?.unwrap_or(0) as usize,
+                        })
+                    })
+                    .collect::<Result<_, String>>()?,
+            ),
+            None => LayerKind::Picture { path: l.req("picture")?.str()?.to_owned(), import: import(&l)? },
+        };
+        out.push(FrontLayer { id: l.req("id")?.str()?.to_owned(), always, what });
+    }
+    Ok(out)
 }
 
 /// A kind of collectable (`collectables` in project.json; docs/studio.md, Collectables): a
@@ -1106,6 +1170,7 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
                 source: n.req("source")?.str()?.to_owned(),
                 import: import(&n)?,
                 areas: areas(&n)?.into_iter().map(|a| Area { shared: true, ..a }).collect(),
+                front_layers: front_layers(&n)?,
             })
         })();
         match bg {
@@ -1167,6 +1232,10 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
             }
             if prop.flip || prop.facing.is_some() || prop.shades != crate::props::SHADES {
                 r.error(&s.file, format!("prop \"{}\" is animated: it plays as its sprite is drawn, so flip, facing and shades are for still props (give it a frame)", prop.id));
+                continue;
+            }
+            if prop.front {
+                r.error(&s.file, format!("prop \"{}\" is animated: an animated prop is drawn as an actor, so it stands in front by its feet already (front is for still props)", prop.id));
                 continue;
             }
             s.areas.push(Area { id: prop.id.clone(), x: prop.x, y: prop.y, sprite: prop.sprite.clone(), animation: anim.name.clone(), shared: false, depth: Depth::Behind });

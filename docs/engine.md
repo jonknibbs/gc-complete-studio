@@ -143,10 +143,11 @@ battery RAM kept and loads the save; `layout.rs` checks every block is inside `E
 | `E004-E0FD` | engine globals (`engine/ram.s`) |
 | `E100-E2FF` | 16 actors x 32 bytes |
 | `E300-E44F` | 8 script threads x 42 bytes (the last two: the bank its script is in) |
-| `E450-E494` | depth (phase 30): each actor's depth, the drawn actors' sort keys in drawing order, their count and which slots aren't drawn, and `d_feet`, `d_sort`, `d_at` (Depth, below) |
+| `E450-E484` | depth (phase 30): each actor's depth, the drawn actors' sort keys in drawing order, their count and which slots aren't drawn, and `d_feet`, `d_sort` (Depth, below) |
 | `E4FE-E4FF` | `cur_level`, the level playing (Levels, below): just below the variables, so a save or password reaches it as variable `$FFFF` |
 | `E500-E6FF` | 256 global variables (words) |
 | `E700-E77F` | 1024 flags |
+| `E850-E8F9` | scenery in front (phase 30): its table's far pointer, the camera it was culled for, the drawn actor's key (`d_cur`) and the pieces on the screen, `fr_n` of `FR_VIS` (16) x 10 bytes (Depth, below) |
 | `E900-EAFF` | the actors' other fields: 16 x 32 bytes, `A_EXT` (`$800`) on from each actor's record |
 | `EB00-EEFF` | the scene's data, copied from its bank as the scene starts (at most `SCENE_MAX`, 1024 bytes) |
 | `EF00-F0DE` | printed text: 13 x 33 cells (`pt_cells`), then the rows to draw again and to wipe on each page, the rows holding text and the line being written (Printed text, below) |
@@ -1538,8 +1539,8 @@ Before phase 30 every actor was drawn over the background in slot order, and pro
 stamps were part of the background picture: a character walking up past a tree was drawn
 over its leaves, and the one in the later slot was drawn over the other wherever they stood.
 In a top-down scene what stands lower on the screen should be in front (`docs/plan.md`, phase
-30). This is how it's built; milestone 1, actors in depth order, is built (below), and the
-rest is the plan for milestones 2-4.
+30). This is how it's built; milestones 1 (actors in depth order) and 2 (scenery in front)
+are built (below), and the rest is the plan for milestones 3-4.
 
 **A foot line.** Everything that can cover a character has one: the y where it meets the
 ground. An actor's is its hitbox's bottom (its y + the hitbox's height), so it moves with it.
@@ -1580,31 +1581,50 @@ with the same two overrides.
   alone, and its draw loop pushed the scroller from a picture every 1.18 vblanks to 1.55.
 - The engine and its tables grow by about 400 bytes (10,407 to 10,808 of 16,352 for the
   adventure), and each actor's record in a scene's data by a byte, its depth. RAM:
-  `E450-E494`, from the 174 bytes free after the threads.
+  `E450-E484`, from the 174 bytes free after the threads.
 
-**Scenery in front (milestone 2, planned).** The background stays one picture, with the
+**Scenery in front (milestone 2, built).** The background stays one picture, with the
 pieces in it, so restoring an actor's rectangle puts back what was there, pieces and all, and
-a scene with no such piece costs exactly what it does now. For each piece marked to stand in
-front, the build cuts a picture with see-through pixels (pen 0) into the scene's image banks
-and writes a table in a data bank: its world rectangle, foot line, image bank and place in
-it, and pen map. A transparent blit skips pen 0 before the map, so a piece shows three shades
-at most in one blit: a piece using all four is cut into two pictures (the fourth shade's
-pixels in the second, as pen 1 mapped to it), each blitted. The table is sorted by foot line.
-The engine merges the pieces into the actors' order: just before the first actor whose key's
-feet reach a piece's foot line is drawn, the piece is drawn again over each actor already
-drawn whose rectangle it overlaps (only the overlap: a blit of the piece's part over that
-rectangle, on the back page). The actors drawn after it are in front of it. Pieces after the
-last actor are drawn over every actor they overlap; an actor in front comes after every
-piece, one behind before them all. Only the pieces on the screen are looked at: those the
-camera's view reaches are found when the camera moves (one-screen scenes once). A layer marked
-**Always in front** (side-view scenes) is pieces with a foot line past every actor's. The HUD,
-printed text, the text box and menus are drawn after, so they stay over everything. RAM: the
-pieces on screen (their table entries' addresses and rectangles), from the 176 bytes free
-after `ram_end`; the scene's data names its table with a far pointer.
-- What to measure when it's built (milestone 2, as `hud_cost.rs` does): a tree over 15
-  actors standing under it, one-screen and scrolling, with the DMA timing on; the cost a
-  piece and an overlap adds, for the budget bar's estimate of a scene's worst picture
-  (milestone 3) and a warning when a scene would drop frames.
+a scene with no such piece costs exactly what it did.
+- **What stands in front:** a still prop with `front` (its frame's painted pixels; its foot
+  line `footLine`, else its picture's bottom), and a background layer with `front`: a stamp
+  layer's stamps each (its variant's pixels, flipped if it is), a picture layer's parts
+  joined by pixels of alpha 128 or more (8-connected), each with its bottom as its foot line.
+  A layer's `front` of `"always"`, and every piece in a scene that isn't sorted by feet (a
+  platformer, a shmup), stands in front of every actor (foot line `FOOT_ALWAYS`, `$FFE`: past
+  any actor's feet, below an actor `in front`). Hidden layers are left out; an animated prop
+  with `front` is an error.
+- **The build** (`crates/gc-studio/src/front.rs`, `compile.rs`'s `front_pieces`) cuts each
+  shape into pieces of at most 128 pixels each way, takes their pixels from the scene's
+  flattened picture (pen 0 where the shape has none, so see-through) and puts them in the
+  image banks. A transparent blit skips pen 0 before the pen map, so a piece shows three
+  shades in one picture: one using all four is two pictures, the second with only its pen-0
+  shade, as pen 1 mapped to it. Its key is its foot line times 16, as an actor's, so it is in
+  front of an actor exactly when its key is higher. The scene's data names its table
+  (`.dw` after the HUD's, 0: none) with a far pointer: a count byte, then 12 bytes a picture
+  (`x`, `y` words, `w`, `h`, the key word, its image bank, its place in it and its pen map).
+  The build fails past 255 pictures in a scene, or where more than 16 could show on the
+  screen at once, naming the scene.
+- **The engine:** `scene_start` keeps the table's bank and address (`fr_bank` 0: none) and
+  makes `d_sort` set, so the scene draws in key order. `fr_cull`, after `depth_sort` and only
+  when the camera has moved since it last looked (one-screen scenes once), keeps the pictures
+  on the screen in `fr_vis` (at most 16, cut at its edges: their screen rectangles, where to
+  read them from, bank, pen map and key). `draw_actor` ends in `fr_over`: each picture in
+  `fr_vis` whose key is higher than the actor's just drawn (`d_cur`) is blitted again,
+  transparent, over the part of the actor's rectangle it covers. That is the painter's
+  algorithm a piece at a time: what an actor drawn later covers of a piece is in front of it,
+  and the piece is drawn over each actor behind it after that actor. (The plan merged the
+  pieces into the actors' order; drawing over each actor, only where they overlap, needs no
+  list of the actors drawn so far and draws each overlap once.) The HUD, printed text, the
+  text box and menus are drawn after, over everything.
+- **Cost** (`depth.rs`, `what_scenery_in_front_costs`, DMA timing on so the blits count):
+  16 actors and a tree with the player walking under it, 382 cycles a `fr_over` on average
+  (most stand above the tree's foot line, so their rectangles are compared with its), 1,146
+  at worst (the tree blitted over the player): about 6,100 a frame, 6.6% of a vblank. A scene
+  with no scenery in front: 70 an actor. `fr_cull` while scrolling: 477 a frame for one tree.
+  The engine is 10,233 bytes of its 10,240 budget (`layout.rs`); the adventure, which has no
+  scenery in front yet, builds to 11,234 of 16,352. RAM: `E850-E8F9`, from the bytes free
+  after `ram_end`.
 
 **The editor (milestone 3)** draws the canvas in the engine's order (built with milestone 1:
 `gc_editor::depth::order`, checked against the engine's own list in

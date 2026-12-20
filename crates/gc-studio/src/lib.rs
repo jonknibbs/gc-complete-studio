@@ -15,6 +15,7 @@ pub mod image;
 pub mod json;
 pub mod pack;
 pub mod password;
+pub mod front;
 pub mod project;
 pub mod props;
 mod puzzles;

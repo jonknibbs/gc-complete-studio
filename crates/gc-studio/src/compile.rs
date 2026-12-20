@@ -27,10 +27,14 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
         .filter_map(|(s, key)| backgrounds.iter().find(|(k, _)| k == key).map(|(_, px)| (s.id.clone(), px.clone())))
         .collect();
     let mut spr = sprites(p, &sheets, &scene_size, &names, r)?;
+    let front = front_pieces(files, p, &sheets, &backgrounds, &scene_bg, &mut spr.t, r);
+    if !r.errors.is_empty() {
+        return None;
+    }
     let huds = huds(p, &sy, &sheets, &mut spr.t, r);
     let sc = scripts(p, &sy, &sv, &names, spr.launch_sprites.clone(), &scene_size, &huds, r)?;
     let mut ib = image_banks(files, p, &mut spr.t, backgrounds, icon, sc.panels, r)?;
-    let world = World { scene_bg, scene_size, scene_grid, scene_actors: spr.scene_actors };
+    let world = World { scene_bg, scene_size, scene_grid, scene_actors: spr.scene_actors, front };
     let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, &huds, r);
     let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, r)?;
     let mut b = finish(p, s, &sy, &sv, &spr.t, &ib, data, r)?;
@@ -641,7 +645,7 @@ fn huds(p: &Project, sy: &Symbols, sheets: &HashMap<String, SpriteSheet>, t: &mu
             _ => Err(format!("there is no {}variable \"{id}\"", if own { "" } else { "global " })),
         };
         let pic = |pr: &hud::PicRef| {
-            let prop = props::Prop { id: String::new(), sprite: pr.sprite.clone(), animation: pr.animation.clone(), facing: None, frame: Some(pr.frame), x: 0, y: 0, flip: false, walls: false, shades: [1, 2, 3] };
+            let prop = props::Prop { id: String::new(), sprite: pr.sprite.clone(), animation: pr.animation.clone(), facing: None, frame: Some(pr.frame), x: 0, y: 0, flip: false, walls: false, shades: [1, 2, 3], front: false, foot_line: None };
             prop_frame(sheets, p, &prop).map(|(px, _)| px)
         };
         let made = match hud::records(h, &var, &pic) {
@@ -1239,6 +1243,120 @@ struct World {
     scene_size: Vec<(usize, usize)>,
     scene_grid: Vec<Vec<u8>>,
     scene_actors: Vec<Vec<ActorRec>>,
+    /// Each scene's pieces in front (phase 30): a record a picture.
+    front: Vec<Vec<FrontRec>>,
+}
+
+/// A picture of a piece standing in front (`front::Piece`): its rectangle in the scene, its
+/// key (its foot line times 16), its image and pen map.
+struct FrontRec {
+    x: i32,
+    y: i32,
+    w: usize,
+    h: usize,
+    key: u16,
+    image: usize,
+    dmpl: u8,
+}
+
+/// Each scene's pieces standing in front of characters: its still props marked `front` and
+/// the pieces of its background's layers marked `front`, cut from the scene's own picture
+/// (its background with its props drawn in), their pictures added to the images.
+#[allow(clippy::too_many_arguments)]
+fn front_pieces(files: &dyn Files, p: &Project, sheets: &HashMap<String, SpriteSheet>, backgrounds: &[(String, Pens)], scene_bg: &[String], t: &mut Tables, r: &mut Report) -> Vec<Vec<FrontRec>> {
+    let mut out = vec![];
+    for (s, key) in p.scenes.iter().zip(scene_bg) {
+        let Some((_, bg)) = backgrounds.iter().find(|(k, _)| k == key) else {
+            out.push(vec![]);
+            continue;
+        };
+        let mut shapes: Vec<front::Shape> = vec![];
+        for (prop, _) in s.props.iter().filter(|(x, _)| x.front) {
+            let Ok((frame, origin)) = prop_frame(sheets, p, prop) else { continue };
+            let (x, y, w, h) = props::frame_rect((frame.w, frame.h), origin, (prop.x, prop.y), prop.flip);
+            let on = (0..h as usize)
+                .flat_map(|r| (0..w as usize).map(move |c| (c, r)))
+                .map(|(c, r)| frame.at(if prop.flip { frame.w - 1 - c } else { c }, r) != 0)
+                .collect();
+            shapes.push(front::Shape { x, y, w: w as usize, h: h as usize, on, foot: prop.foot_line, always: false });
+        }
+        if let Some(b) = p.backgrounds.iter().find(|b| b.id == s.background) {
+            for l in &b.front_layers {
+                match front_layer_shapes(files, l, (bg.w, bg.h)) {
+                    Ok(mut v) => shapes.append(&mut v),
+                    Err(e) => r.error(&b.file, format!("layer \"{}\": {e}", l.id)),
+                }
+            }
+        }
+        let by_feet = matches!(s.kind, SceneKind::TopDown | SceneKind::PointClick);
+        let pieces = front::pieces(bg, &shapes, by_feet);
+        let most = front::most_on_screen(&pieces, (bg.w, bg.h), (SCREEN_W as usize, SCREEN_H as usize));
+        if most > front::MAX_VISIBLE {
+            r.error(
+                &s.file,
+                format!("up to {most} pictures of scenery in front show at once; the engine draws at most {} (fewer pieces, or smaller ones: a piece over 128 pixels is cut in two, and one of all four shades takes two pictures)", front::MAX_VISIBLE),
+            );
+        }
+        let mut recs = vec![];
+        for pc in pieces {
+            for (pic, dmpl) in pc.pictures {
+                recs.push(FrontRec { x: pc.x, y: pc.y, w: pc.w, h: pc.h, key: pc.key, image: t.image(pic), dmpl });
+            }
+        }
+        if recs.len() > 255 {
+            r.error(&s.file, format!("{} pictures of scenery in front; a scene has at most 255", recs.len()));
+        }
+        out.push(recs);
+    }
+    out
+}
+
+/// A front layer's shapes: a picture layer's parts joined by painted pixels (alpha at least
+/// half), or each of a stamp layer's stamps.
+fn front_layer_shapes(files: &dyn Files, l: &project::FrontLayer, (bw, bh): (usize, usize)) -> Result<Vec<front::Shape>, String> {
+    let painted = |img: &image::Rgba| img.px.iter().map(|c| c[3] >= 128).collect::<Vec<bool>>();
+    let mut shapes = match &l.what {
+        project::LayerKind::Picture { path, import } => {
+            let data = files.read(path).map_err(|e| format!("{path}: {e}"))?;
+            let mut img = image::decode_image(&data).map_err(|e| format!("{path}: {e}"))?;
+            if import.reframes() {
+                img = image::reframe(&img, import);
+            }
+            if (img.w, img.h) != (bw, bh) {
+                return Err(format!("{path} is {}x{}; the background is {bw}x{bh}", img.w, img.h));
+            }
+            front::parts(&painted(&img), img.w, img.h)
+        }
+        project::LayerKind::Stamps(items) => {
+            let mut out = vec![];
+            for it in items {
+                let data = files.read(&it.stamp).map_err(|e| format!("{}: {e}", it.stamp))?;
+                let img = image::decode_image(&data).map_err(|e| format!("{}: {e}", it.stamp))?;
+                // Its variants are pictures of one size side by side (stamps/<name>.json).
+                let meta = it.stamp.strip_suffix(".png").map(|s| format!("{s}.json"));
+                let variants = meta
+                    .and_then(|m| files.read(&m).ok())
+                    .and_then(|d| json::parse(&String::from_utf8_lossy(&d)).ok())
+                    .and_then(|v| match v.get("variants") {
+                        Some(json::Value::Num(n)) => Some((*n as usize).max(1)),
+                        _ => None,
+                    })
+                    .unwrap_or(1);
+                let w = img.w / variants;
+                let x0 = (it.variant % variants) * w;
+                let on: Vec<bool> = (0..img.h)
+                    .flat_map(|y| (0..w).map(move |x| (x, y)))
+                    .map(|(x, y)| img.px[y * img.w + x0 + if it.flip { w - 1 - x } else { x }][3] >= 128)
+                    .collect();
+                out.push(front::Shape { x: it.x, y: it.y, w, h: img.h, on, foot: None, always: false });
+            }
+            out
+        }
+    };
+    for s in &mut shapes {
+        s.always = l.always;
+    }
+    Ok(shapes)
 }
 
 /// Scene data, a collision grid, a script or a sound's data: what goes in a data bank.
@@ -1359,9 +1477,31 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
         chunks.push(Chunk { lines, size, what: "a HUD".into() });
     }
     let scene_hud: Vec<String> = huds.scene.iter().map(|s| s.map_or_else(|| "0".to_owned(), |i| huds.tables[i].0.clone())).collect();
+    // Scenery in front (docs/engine.md, Depth): a table in a data bank for each scene with
+    // some: the count, then each picture's x, y (words), w, h, key (word), image bank, place
+    // in it (x, y) and pen map.
+    let mut scene_front: Vec<String> = vec![];
+    for (sc, recs) in p.scenes.iter().zip(&w.front) {
+        if recs.is_empty() {
+            scene_front.push("0".into());
+            continue;
+        }
+        let label = format!("g_fr_{}", sc.id);
+        let mut lines = vec![format!("{label}__d:"), format!("        .db {}", recs.len())];
+        for f in recs {
+            let pl = placed[f.image].as_ref().expect("placed");
+            lines.push(format!("        .dw {}, {}", hex_word(f.x), hex_word(f.y)));
+            lines.push(format!("        .db {}, {}", f.w, f.h));
+            lines.push(format!("        .dw ${:04X}", f.key));
+            lines.push(format!("        .db ${:02X}, {}, {}, ${:02X}", pl.bank, pl.x, pl.y, f.dmpl));
+        }
+        line(&format!("{label}: farptr {label}__d"));
+        chunks.push(Chunk { lines, size: 1 + 12 * recs.len(), what: "scenery in front".into() });
+        scene_front.push(label);
+    }
     for (si, sc) in p.scenes.iter().enumerate() {
         line(&format!("g_sc_{}: farptr g_scd_{}", sc.id, sc.id));
-        chunks.push(scene_chunk(sc, si, w, bg_blocks, &grids, scene_init, &scene_hud[si], &local[si], r));
+        chunks.push(scene_chunk(sc, si, w, bg_blocks, &grids, scene_init, (&scene_hud[si], &scene_front[si]), &local[si], r));
     }
     for (i, grid) in grids.iter().enumerate() {
         let mut lines = vec![format!("g_grid_{i}:")];
@@ -1517,7 +1657,7 @@ fn scene_local(p: &Project, bodies: &[(String, Body)], owners: &[Option<usize>],
 }
 
 #[allow(clippy::too_many_arguments)]
-fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<String, (usize, Vec<u8>)>, grids: &[&Vec<u8>], scene_init: &[Option<String>], hud: &str, local: &[String], r: &mut Report) -> Chunk {
+fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<String, (usize, Vec<u8>)>, grids: &[&Vec<u8>], scene_init: &[Option<String>], (hud, front): (&str, &str), local: &[String], r: &mut Report) -> Chunk {
     let (scene_size, scene_grid, scene_actors) = (&w.scene_size, &w.scene_grid, &w.scene_actors);
     let mut l: Vec<String> = vec![];
     let mut n = 0usize;
@@ -1533,6 +1673,7 @@ fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<St
     db(&mut l, &mut n, 3, format!("farptr g_grid_{}", grids.iter().position(|g| *g == &scene_grid[si]).unwrap()));
     db(&mut l, &mut n, 2, format!(".dw {}", scene_init[si].as_deref().unwrap_or("0")));
     db(&mut l, &mut n, 2, format!(".dw {hud}"));
+    db(&mut l, &mut n, 2, format!(".dw {front}"));
     db(&mut l, &mut n, 1, format!(".db {}", sc.triggers.len()));
     for tr in &sc.triggers {
         let (x, y, w, h) = tr.rect;

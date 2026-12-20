@@ -38,6 +38,10 @@
         "name": { "$ref": "common.schema.json#/$defs/name" },
         "hidden": { "description": "Left out of the canvas and the flattened picture (so out of the cart): a layer of notes or a guide.", "type": "boolean" },
         "locked": { "description": "The editor won't draw on it. Nothing else.", "type": "boolean" },
+        "front": {
+          "description": "Stands in front of characters (phase 30): in a top-down or point-and-click scene each part of it (each patch of pixels touching, or each stamp) is drawn over the actors whose feet are above its bottom, as a tree is over someone walking behind it; in other scenes over every actor. `always`: over every actor in any scene (a ceiling, a frame). Its pixels stay in the flattened picture.",
+          "oneOf": [{ "type": "boolean" }, { "const": "always" }]
+        },
         "picture": {
           "description": "A picture the background's size. A layer the editor drew is a PNG of the four greys with see-through pixels (alpha 0); an imported one is the original picture, turned into shades by `import`, its see-through pixels see-through.",
           "$ref": "common.schema.json#/$defs/picturePath"
