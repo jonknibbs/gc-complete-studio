@@ -156,7 +156,7 @@ pub fn scene(p: &Project, id: &str) -> Result<(Project, String), String> {
     for (_, a) in v["actors"].as_object().into_iter().flatten() {
         var_of(&a["variables"], &mut ids, &mut fresh);
     }
-    for map in ["actors", "triggers", "touchRegions", "animatedAreas"] {
+    for map in ["actors", "triggers", "touchRegions", "animatedAreas", "collectables"] {
         for k in keys(v, map) {
             let n = fresh.like(&k);
             ids.push((k, n));
@@ -187,7 +187,11 @@ pub fn scene(p: &Project, id: &str) -> Result<(Project, String), String> {
     copy["name"] = name.clone().into();
     let right = model::scenes(p).iter().map(|s| s.scene["world"]["x"].as_i64().unwrap_or(0)).max().unwrap_or(0) + 240;
     copy["world"] = serde_json::json!({ "x": right, "y": v["world"]["y"].as_i64().unwrap_or(0) });
-    Ok((p.with_json(&model::scene_path(p, &name), &copy), new))
+    let q = p.with_json(&model::scene_path(p, &name), &copy);
+    // Collectables the save keeps: more of them, so a new save layout, as placing one makes.
+    let saved = crate::collectables::placed(&copy).iter().any(|(_, c)| crate::collectables::kind(p, c["kind"].as_str().unwrap_or("")).is_some_and(|k| !crate::collectables::comes_back(&k)));
+    let q = if saved { model::update_project_json(&q, crate::collectables::saved_changed) } else { q };
+    Ok((q, new))
 }
 
 /// A copy of the script `id`, its parameters renamed. Returns the copy's id.
@@ -319,14 +323,48 @@ mod tests {
                     copies.push((format!("{ex}: {kind:?} {}", a.name()), picture(&p, kind, a.id()).unwrap().0));
                 }
             }
+            // project.json may only gain a new save layout (a copy of saved collectables).
+            let unsaved = |p: &Project| {
+                let mut j = model::project_json(p);
+                j.as_object_mut().unwrap().remove("save");
+                j
+            };
             for (what, q) in copies {
-                for (path, data) in p.files.iter() {
+                for (path, data) in p.files.iter().filter(|f| f.0 != "project.json") {
                     assert_eq!(q.files.get(path), Some(data), "{what}: {path} changed");
                 }
+                assert_eq!(unsaved(&q), unsaved(&p), "{what}: project.json changed");
                 assert!(q.files.len() > p.files.len(), "{what}: no new file");
                 builds(&q, &what);
             }
         }
+    }
+
+    /// A scene's collectables are copied with ids of their own (the build names a flag for
+    /// each), and saved ones give the save a new layout.
+    #[test]
+    fn a_scene_copy_has_its_own_collectables() {
+        let p = example("demo");
+        let (p, gem) = crate::collectables::add_kind(&p, "Gem");
+        let (p, coin) = crate::collectables::add_kind(&p, "Coin");
+        let p = crate::collectables::set_comes_back(&p, &coin, true);
+        let (p, a) = crate::collectables::place(&p, "sc_room", &gem, 60, 60);
+        let (p, b) = crate::collectables::place(&p, "sc_room", &coin, 100, 60);
+        builds(&p, "the original");
+        let layout = |p: &Project| model::project_json(p)["save"]["layoutVersion"].clone();
+        let (q, new) = scene(&p, "sc_room").unwrap();
+        let copy = model::scene_by_id(&q, &new).unwrap().scene;
+        let ids: Vec<String> = crate::collectables::placed(&copy).into_iter().map(|c| c.0).collect();
+        assert_eq!(ids.len(), 2);
+        assert!(!ids.contains(&a) && !ids.contains(&b), "{ids:?}");
+        assert_eq!(crate::collectables::total(&q, &gem), 2);
+        assert_ne!(layout(&q), layout(&p), "a saved gem more: a new layout");
+        builds(&q, "the copy");
+        // Only coins, which come back and aren't saved: the layout stays.
+        let p2 = crate::collectables::remove(&p, "sc_room", &a);
+        let (q2, _) = scene(&p2, "sc_room").unwrap();
+        assert_eq!(layout(&q2), layout(&p2));
+        builds(&q2, "the coins' copy");
     }
 
     /// A scene's copy: its own ids, variable names and event ids; its scripts name its own

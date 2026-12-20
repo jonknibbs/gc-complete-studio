@@ -85,7 +85,7 @@ fn plural(name: &str) -> String {
 }
 
 /// A kind changed that the save keeps, or might: a new layout, and a program id to save under.
-fn saved_changed(j: &mut Value) {
+pub(crate) fn saved_changed(j: &mut Value) {
     model::bump_layout(j);
     model::give_program_id(j);
 }

@@ -11,6 +11,7 @@
 - [A title screen and levels](tutorials/title-and-levels.md)
 - [A game from the library](tutorials/from-the-library.md)
 - [Items and puzzles](tutorials/items-and-puzzles.md)
+- [Score, lives and health](tutorials/score-lives-and-health.md)
 
 # Guide
 
@@ -21,6 +22,7 @@
 - [Variables and expressions](guide/variables.md)
 - [Objects and puzzles](guide/objects.md)
 - [Collectables](guide/collectables.md)
+- [The HUD](guide/hud.md)
 - [Pictures and animation](guide/art.md)
 - [The library](guide/library.md)
 - [Music and sound](guide/sound.md)
