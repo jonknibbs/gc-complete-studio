@@ -18,12 +18,13 @@
     {
       "id": "ly_trees",
       "name": "Trees",
-      "picture": "backgrounds/forest_path.layers/ly_trees.png"
+      "picture": "backgrounds/forest_path.layers/ly_trees.png",
+      "front": true
     }
   ],
   "from": {
     "library": "studio",
     "asset": "backgrounds/forest_path",
-    "revision": 2
+    "revision": 3
   }
 }

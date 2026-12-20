@@ -13,7 +13,7 @@ use crate::image::Pens;
 /// The most pixels a piece is across or down; bigger shapes are cut.
 pub const MAX_SIDE: usize = 128;
 /// The most pieces on the screen at once (engine/ram.s, `FR_VIS`).
-pub const MAX_VISIBLE: usize = 16;
+pub const MAX_VISIBLE: usize = 17;
 /// The foot line of a piece always in front: past every actor's feet but one in front.
 pub const FOOT_ALWAYS: i32 = 0xFFE;
 /// The share of a frame (in hundredths) past which a scene's estimate of what its scenery in
@@ -162,9 +162,12 @@ pub fn parts(on: &[bool], w: usize, h: usize) -> Vec<Shape> {
 
 /// The pieces of `shapes` in a scene whose picture is `bg`. In a scene that sorts its actors
 /// by their feet (`by_feet`) each stands in front of those whose feet are above its foot
-/// line; in the others every piece is always in front.
+/// line; in the others every piece is always in front. Pieces with the same foot line are
+/// joined where the two fit in one of `MAX_SIDE` each way (a layer's pieces always in front,
+/// or a row of treetops cut by the scene's bottom edge), so fewer show on the screen.
 pub fn pieces(bg: &Pens, shapes: &[Shape], by_feet: bool) -> Vec<Piece> {
-    let mut out = vec![];
+    // Each piece's pixels (scene x, y, shade) and key, before they become pictures.
+    let mut cut: Vec<(u16, Vec<(usize, usize, u8)>)> = vec![];
     for s in shapes {
         let foot = if s.always || !by_feet { FOOT_ALWAYS } else { s.foot.unwrap_or_else(|| s.bottom()).clamp(1, FOOT_ALWAYS) };
         let key = (foot as u16) << 4;
@@ -180,18 +183,38 @@ pub fn pieces(bg: &Pens, shapes: &[Shape], by_feet: bool) -> Vec<Piece> {
                         }
                     }
                 }
-                if px.is_empty() {
-                    continue;
+                if !px.is_empty() {
+                    cut.push((key, px));
                 }
-                let x0 = px.iter().map(|p| p.0).min().unwrap();
-                let y0 = px.iter().map(|p| p.1).min().unwrap();
-                let w = px.iter().map(|p| p.0).max().unwrap() - x0 + 1;
-                let h = px.iter().map(|p| p.1).max().unwrap() - y0 + 1;
-                out.push(Piece { x: x0 as i32, y: y0 as i32, w, h, key, pictures: pictures(&px, x0, y0, w, h) });
             }
         }
     }
-    out
+    let bounds = |px: &[(usize, usize, u8)]| {
+        let x0 = px.iter().map(|p| p.0).min().unwrap();
+        let y0 = px.iter().map(|p| p.1).min().unwrap();
+        (x0, y0, px.iter().map(|p| p.0).max().unwrap() + 1, px.iter().map(|p| p.1).max().unwrap() + 1)
+    };
+    // Joined: each into the first before it with its key whose rectangle it fits in with.
+    let mut joined: Vec<(u16, Vec<(usize, usize, u8)>)> = vec![];
+    for (key, px) in cut {
+        let (a0, b0, a1, b1) = bounds(&px);
+        let into = joined.iter_mut().find(|(k, q)| {
+            let (c0, d0, c1, d1) = bounds(q);
+            *k == key && a1.max(c1) - a0.min(c0) <= MAX_SIDE && b1.max(d1) - b0.min(d0) <= MAX_SIDE
+        });
+        match into {
+            Some((_, q)) => q.extend(px),
+            None => joined.push((key, px)),
+        }
+    }
+    joined
+        .into_iter()
+        .map(|(key, px)| {
+            let (x0, y0, x1, y1) = bounds(&px);
+            let (w, h) = (x1 - x0, y1 - y0);
+            Piece { x: x0 as i32, y: y0 as i32, w, h, key, pictures: pictures(&px, x0, y0, w, h) }
+        })
+        .collect()
 }
 
 /// A piece's pixels (scene x, y and shade) as pictures over see-through pen 0: one with each
@@ -294,6 +317,19 @@ mod tests {
         // Out of a scene that doesn't sort by feet, or marked always: always in front.
         assert_eq!(pieces(&bg, &[s.clone()], false)[0].key, (FOOT_ALWAYS as u16) << 4);
         assert_eq!(pieces(&bg, &[Shape { always: true, ..s }], true)[0].key, (FOOT_ALWAYS as u16) << 4);
+    }
+
+    #[test]
+    fn pieces_with_the_same_foot_line_are_joined_where_they_fit() {
+        let bg = Pens { w: 400, h: 160, px: vec![2; 400 * 160] };
+        let at = |x: i32, y: i32, foot: Option<i32>| Shape { x, y, w: 10, h: 10, on: vec![true; 100], foot, always: false };
+        // Two with the same foot line 50 apart: one piece; a third 150 on: too far, its own.
+        let p = pieces(&bg, &[at(0, 0, Some(40)), at(50, 5, Some(40)), at(200, 0, Some(40))], true);
+        assert_eq!(p.iter().map(|p| (p.x, p.y, p.w, p.h)).collect::<Vec<_>>(), vec![(0, 0, 60, 15), (200, 0, 10, 10)]);
+        // Different foot lines: never.
+        assert_eq!(pieces(&bg, &[at(0, 0, Some(40)), at(20, 0, Some(41))], true).len(), 2);
+        // Out of a scene sorted by feet, all of them are always in front: one.
+        assert_eq!(pieces(&bg, &[at(0, 0, Some(40)), at(20, 0, Some(41))], false).len(), 1);
     }
 
     #[test]

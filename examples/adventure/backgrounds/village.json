@@ -18,12 +18,13 @@
     {
       "id": "ly_houses_and_trees",
       "name": "Houses and trees",
-      "picture": "backgrounds/village.layers/ly_houses_and_trees.png"
+      "picture": "backgrounds/village.layers/ly_houses_and_trees.png",
+      "front": true
     }
   ],
   "from": {
     "library": "studio",
     "asset": "backgrounds/village",
-    "revision": 2
+    "revision": 3
   }
 }

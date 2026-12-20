@@ -18,7 +18,8 @@
     {
       "id": "ly_trees",
       "name": "Trees",
-      "picture": "backgrounds/forest_path.layers/ly_trees.png"
+      "picture": "backgrounds/forest_path.layers/ly_trees.png",
+      "front": true
     }
   ]
 }

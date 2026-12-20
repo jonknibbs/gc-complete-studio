@@ -148,6 +148,23 @@ def under(img, x, y, v, ground=False):
         GROUND[y][x] = v
 
 
+def lay(img, g, x, y):
+    """Something flat drawn at x, y on the ground layer (a rug): characters walk on it."""
+    for j, row in enumerate(g):
+        for i, v in enumerate(row):
+            if v != T:
+                under(img, x + i, y + j, v, ground=True)
+
+
+def hang(img, g, x, y):
+    """Something on a wall drawn at x, y (a window, a banner, a torch): on the walls' layer,
+    as it never stands in front of anyone."""
+    for j, row in enumerate(g):
+        for i, v in enumerate(row):
+            if v != T:
+                under(img, x + i, y + j, v)
+
+
 def place(img, g, x, y):
     """Scenery drawn at x, y: on the picture and its scenery layer."""
     paste(img, g, x, y)
@@ -199,10 +216,11 @@ def solid(x, y, w, h):
     SOLID.append((x, y, w, h))
 
 
-def put(img, name, x, y, blocks=True):
-    """A library sprite drawn at x, y (its top left); its hitbox blocks unless told not to."""
+def put(img, name, x, y, blocks=True, wall=False):
+    """A library sprite drawn at x, y (its top left); its hitbox blocks unless told not to.
+    On a `wall` (or something low), it's drawn on the middle layer (`hang`), never in front."""
     a = next(a for a in sprites_art.ASSETS if a['name'] == name)
-    place(img, sprite(name), x, y)
+    (hang if wall else place)(img, sprite(name), x, y)
     if blocks:
         (ox, oy), (hx, hy, hw, hh) = a['origin'], a['hitbox']
         solid(x + ox + hx, y + oy + hy, hw, hh)
@@ -508,8 +526,10 @@ trees = [(-12, -10), (14, 8), (-8, 40), (30, 70), (-12, 96), (16, 128), (-6, 150
          (186, 104), (140, 128), (176, 148), (40, 150)]
 for x, y in sorted(trees, key=lambda t: t[1]):
     put(img, 'Tree', x, y)
+# Bushes and rocks on the path's layer, low things no one is hidden behind: the trees, in
+# front of the characters, are as many as can show at once.
 for name, x, y in [('Bush', 66, 60), ('Rock', 132, 70), ('Bush', 120, 112), ('Rock', 52, 132), ('Bush', 104, 4)]:
-    put(img, name, x, y)
+    put(img, name, x, y, wall=True)
 finish('Forest path', img, ['top-down', 'outdoors', 'forest'], kinds, layers=('Grass', 'Path', 'Trees'))
 
 # 3. A village: two houses, a well, fences and a square.
@@ -591,7 +611,7 @@ place(img, bed(), 14, 52)
 solid(14, 32, 16, 10)
 solid(172, 32, 16, 10)
 solid(14, 52, 16, 22)
-place(img, rug(64, 40), 68, 88)
+lay(img, rug(64, 40), 68, 88)  # flat: on the floor, not in front
 put(img, 'Table', 84, 54)
 put(img, 'Barrel', 172, 132)
 put(img, 'Crate', 154, 132)
@@ -632,10 +652,10 @@ for x in (96, 104, 112):
     for y in range(16, 32):
         for i in range(8):
             under(img, x + i, y, 3)
-put(img, 'Torch', 72, 14)
-put(img, 'Torch', 124, 14)
-put(img, 'Torch', 40, 14)
-put(img, 'Torch', 156, 14)
+put(img, 'Torch', 72, 14, wall=True)
+put(img, 'Torch', 124, 14, wall=True)
+put(img, 'Torch', 40, 14, wall=True)
+put(img, 'Torch', 156, 14, wall=True)
 for x, y in [(40, 52), (144, 52), (40, 112), (144, 112)]:
     place(img, pillar(28), x, y - 12)
     solid(x + 1, y + 2, 14, 14)
@@ -707,14 +727,14 @@ img, kinds = tilemap([
 place(img, throne(), 84, 4)
 solid(86, 20, 28, 20)
 for x in (36, 148):
-    place(img, banner(), x, 10)
+    hang(img, banner(), x, 10)
 for x in (4, 180):
-    place(img, arch_window(), x, 10)
+    hang(img, arch_window(), x, 10)
 for x, y in [(52, 50), (132, 50), (52, 110), (132, 110)]:
     place(img, pillar(44), x, y - 20)
     solid(x + 1, y + 8, 14, 16)
-put(img, 'Torch', 70, 14)
-put(img, 'Torch', 122, 14)
+put(img, 'Torch', 70, 14, wall=True)
+put(img, 'Torch', 122, 14, wall=True)
 finish('Castle hall', img, ['top-down', 'castle'], kinds, layers=('Floor', 'Walls and carpet', 'Throne and pillars'))
 
 # 8. A starfield for shmups, two screens tall, to scroll.

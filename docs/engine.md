@@ -143,11 +143,11 @@ battery RAM kept and loads the save; `layout.rs` checks every block is inside `E
 | `E004-E0FD` | engine globals (`engine/ram.s`) |
 | `E100-E2FF` | 16 actors x 32 bytes |
 | `E300-E44F` | 8 script threads x 42 bytes (the last two: the bank its script is in) |
-| `E450-E484` | depth (phase 30): each actor's depth, the drawn actors' sort keys in drawing order, their count and which slots aren't drawn, and `d_feet`, `d_sort` (Depth, below) |
+| `E450-E48E` | depth (phase 30): each actor's depth, the drawn actors' sort keys in drawing order, their count and which slots aren't drawn, `d_feet`, `d_sort`; then scenery in front's table (far pointer), the camera it was culled for, `fr_n` and the drawn actor's key (`d_cur`), up to `fr_end` (Depth, below) |
 | `E4FE-E4FF` | `cur_level`, the level playing (Levels, below): just below the variables, so a save or password reaches it as variable `$FFFF` |
 | `E500-E6FF` | 256 global variables (words) |
 | `E700-E77F` | 1024 flags |
-| `E850-E8F9` | scenery in front (phase 30): its table's far pointer, the camera it was culled for, the drawn actor's key (`d_cur`) and the pieces on the screen, `fr_n` of `FR_VIS` (16) x 10 bytes (Depth, below) |
+| `E850-E8F9` | scenery in front (phase 30): `fr_vis`, the pieces on the screen, `FR_VIS` (17) x 10 bytes (Depth, below) |
 | `E900-EAFF` | the actors' other fields: 16 x 32 bytes, `A_EXT` (`$800`) on from each actor's record |
 | `EB00-EEFF` | the scene's data, copied from its bank as the scene starts (at most `SCENE_MAX`, 1024 bytes) |
 | `EF00-F0DE` | printed text: 13 x 33 cells (`pt_cells`), then the rows to draw again and to wipe on each page, the rows holding text and the line being written (Printed text, below) |
@@ -1603,12 +1603,14 @@ a scene with no such piece costs exactly what it did.
   front of an actor exactly when its key is higher. The scene's data names its table
   (`.dw` after the HUD's, 0: none) with a far pointer: a count byte, then 12 bytes a picture
   (`x`, `y` words, `w`, `h`, the key word, its image bank, its place in it and its pen map).
-  The build fails past 255 pictures in a scene, or where more than 16 could show on the
-  screen at once, naming the scene.
+  Pieces with the same key are joined where both fit in 128 pixels each way (a layer's
+  always-in-front parts, a row of treetops cut by the scene's bottom edge), so fewer show at
+  once. The build fails past 255 pictures in a scene, or where more than 17 could show on
+  the screen at once, naming the scene.
 - **The engine:** `scene_start` keeps the table's bank and address (`fr_bank` 0: none) and
   makes `d_sort` set, so the scene draws in key order. `fr_cull`, after `depth_sort` and only
   when the camera has moved since it last looked (one-screen scenes once), keeps the pictures
-  on the screen in `fr_vis` (at most 16, cut at its edges: their screen rectangles, where to
+  on the screen in `fr_vis` (at most 17, cut at its edges: their screen rectangles, where to
   read them from, bank, pen map and key). `draw_actor` ends in `fr_over`: each picture in
   `fr_vis` whose key is higher than the actor's just drawn (`d_cur`) is blitted again,
   transparent, over the part of the actor's rectangle it covers. That is the painter's
@@ -1623,8 +1625,9 @@ a scene with no such piece costs exactly what it did.
   at worst (the tree blitted over the player): about 6,100 a frame, 6.6% of a vblank. A scene
   with no scenery in front: 70 an actor. `fr_cull` while scrolling: 477 a frame for one tree.
   The engine is 10,233 bytes of its 10,240 budget (`layout.rs`); the adventure, which has no
-  scenery in front yet, builds to 11,234 of 16,352. RAM: `E850-E8F9`, from the bytes free
-  after `ram_end`.
+  scenery in front yet, builds to 11,234 of 16,352. RAM: `fr_vis` at `E850-E8F9`, from the
+  bytes free after `ram_end`; the other 10 bytes after `depth_end` (`E485-E48E`, moved
+  there with milestone 4, which raised `FR_VIS` from 16 to 17 for the Forest's trees).
 
 **The editor (milestone 3)** draws the canvas in the engine's order (built with milestone 1:
 `gc_editor::depth::order`, checked against the engine's own list in

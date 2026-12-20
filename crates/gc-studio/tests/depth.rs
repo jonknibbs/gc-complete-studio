@@ -340,11 +340,12 @@ fn the_scenery_in_front_is_checked() {
     let mut f = with_tree_layer(project("topdown", (150, 100), ""), false);
     f.0.insert("backgrounds/plain.layers/ly_trees.png".into(), encode_png(&Pens { w: 100, h: 160, px: vec![1; 100 * 160] }, true));
     assert!(common::errors_of(&f).contains("the background is 200x160"), "{}", common::errors_of(&f));
-    // Too many pieces on the screen at once: 20 lone pixels in a row.
+    // Too many pieces on the screen at once: 20 lone pixels, each a line lower than the last
+    // (on one line they would be joined).
     let mut f = with_tree_layer(project("topdown", (150, 100), ""), false);
     let mut layer = Pens { w: 200, h: 160, px: vec![0; 200 * 160] };
     for i in 0..20 {
-        layer.px[10 * 200 + 4 + 8 * i] = 3;
+        layer.px[(10 + i) * 200 + 4 + 8 * i] = 3;
     }
     f.0.insert("backgrounds/plain.layers/ly_trees.png".into(), encode_png(&layer, true));
     let e = common::errors_of(&f);
@@ -381,17 +382,18 @@ fn what_scenery_in_front_costs() {
 fn the_budget_counts_scenery_in_front_and_warns_of_a_slow_scene() {
     // The tree alone: one picture on the screen, a little of a frame, no warning.
     let b = compiled(&with_tree_prop(project("topdown", (40, 120), ""), None));
-    assert_eq!((b.usage.front_pictures, b.usage.front_picture_limit), (1, 16));
+    assert_eq!((b.usage.front_pictures, b.usage.front_picture_limit), (1, gc_studio::front::MAX_VISIBLE));
     assert_eq!(b.usage.front_worst_cycles, gc_studio::front::worst_cycles(1, 1));
     assert!(b.warnings.iter().all(|w| !w.to_string().contains("scenery in front")), "{:?}", b.warnings);
     // No scenery in front: nothing counted.
     let b = compiled(&project("topdown", (40, 120), ""));
     assert_eq!((b.usage.front_pictures, b.usage.front_worst_cycles), (0, 0));
-    // Twelve posts across the screen in a layer, and 15 actors: too much of a frame.
+    // Twelve posts across the screen in a layer, each standing a line lower than the last (so
+    // not joined), and 15 actors: too much of a frame.
     let mut f = with_tree_layer(project("topdown", (40, 120), &(0..15).map(|i| actor(&format!("a{i}"), 1, 8 + 12 * i, 100, "")).collect::<Vec<_>>().join(", ")), false);
     let mut posts = Pens { w: 200, h: 160, px: vec![0; 200 * 160] };
     for k in 0..12 {
-        for y in 60..90 {
+        for y in 60..90 + k {
             for x in 0..4 {
                 posts.px[y * 200 + 4 + 16 * k + x] = 3;
             }

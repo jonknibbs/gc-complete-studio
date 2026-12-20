@@ -18,7 +18,8 @@
     {
       "id": "ly_furniture",
       "name": "Furniture",
-      "picture": "backgrounds/house_inside.layers/ly_furniture.png"
+      "picture": "backgrounds/house_inside.layers/ly_furniture.png",
+      "front": true
     }
   ]
 }

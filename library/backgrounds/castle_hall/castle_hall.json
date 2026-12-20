@@ -18,7 +18,8 @@
     {
       "id": "ly_throne_and_pillars",
       "name": "Throne and pillars",
-      "picture": "backgrounds/castle_hall.layers/ly_throne_and_pillars.png"
+      "picture": "backgrounds/castle_hall.layers/ly_throne_and_pillars.png",
+      "front": true
     }
   ]
 }

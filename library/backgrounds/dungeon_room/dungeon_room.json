@@ -18,7 +18,8 @@
     {
       "id": "ly_torches_and_pillars",
       "name": "Torches and pillars",
-      "picture": "backgrounds/dungeon_room.layers/ly_torches_and_pillars.png"
+      "picture": "backgrounds/dungeon_room.layers/ly_torches_and_pillars.png",
+      "front": true
     }
   ]
 }

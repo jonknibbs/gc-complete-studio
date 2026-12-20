@@ -710,8 +710,9 @@ piece's foot line its bottom. `front: "always"` covers every actor but those who
 is treated so. Hidden layers are left out, and an animated prop with `front` is an error. The
 pixels stay in the background picture; the build cuts each piece out again as a picture with
 see-through pixels (two where it uses all four shades), banks it with a table per scene and
-counts it in the image banks. It fails where more than 16 such pictures could show on the
-screen at once, or past 255 in a scene, naming the scene.
+counts it in the image banks. Pieces with the same foot line are joined where both fit in
+128 pixels each way. It fails where more than 17 such pictures could show on the screen at
+once, or past 255 in a scene, naming the scene.
 
 A stamp on a layer in front can have its own `footLine`, and a picture layer's parts theirs in
 the layer's `pieces` (`{ "x", "y", "footLine" }`, each part named by its top-left). The build

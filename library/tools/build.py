@@ -70,8 +70,8 @@ CATEGORY_DIR = {'character': 'characters', 'enemy': 'enemies', 'object': 'object
 CREDIT = 'Drawn for GC COMplete Studio'
 LICENCE = 'CC0-1.0'
 # An asset's revision, raised whenever it changes (by its id); 1 unless listed. The
-# backgrounds' 2: drawn in layers.
-REVISIONS = {**{f'backgrounds/{b}': 2 for b in ('grass_field', 'forest_path', 'village', 'house_inside', 'dungeon_room', 'cave', 'castle_hall', 'starfield')}, 'stamps/outdoors': 7, 'stamps/indoors': 3, 'stamps/dungeon': 3, 'stamps/cave': 5, 'stamps/castle': 3}  # 2: their walls; 3: variants; 4: terrains; 5: their walls; 6 (outdoors): trees, a bush, a boulder, pebbles; 7 (outdoors), 3 (indoors, dungeon, castle): more terrains
+# backgrounds' 2: drawn in layers; 3 (the walk-around ones): their scenery stands in front.
+REVISIONS = {**{f'backgrounds/{b}': 2 for b in ('cave', 'starfield')}, **{f'backgrounds/{b}': 3 for b in ('grass_field', 'forest_path', 'village', 'house_inside', 'dungeon_room', 'castle_hall')}, 'stamps/outdoors': 7, 'stamps/indoors': 3, 'stamps/dungeon': 3, 'stamps/cave': 5, 'stamps/castle': 3}  # 2: their walls; 3: variants; 4: terrains; 5: their walls; 6 (outdoors): trees, a bush, a boulder, pebbles; 7 (outdoors), 3 (indoors, dungeon, castle): more terrains
 
 
 def sprite_rows(a):
@@ -313,13 +313,18 @@ def write_backgrounds():
             grey_png(b['pixels'], os.path.join(folder, sl + '.flat.png'), transparent=False)
             files = {sl + '.flat.png': f'backgrounds/{sl}.flat.png'}
             layers = []
-            for name, g in b['layers']:
+            for i, (name, g) in enumerate(b['layers']):
                 lid = 'ly_' + slug(name)
                 # Beside the others in the asset's folder; in a project, in the layers' folder.
                 to = f'backgrounds/{sl}.layers/{lid}.png'
                 grey_png(g, os.path.join(folder, f'{sl}.{lid}.png'), transparent=False)
                 files[f'{sl}.{lid}.png'] = to
-                layers.append({'id': lid, 'name': name, 'picture': to})
+                layer = {'id': lid, 'name': name, 'picture': to}
+                # A walk-around background's scenery (its trees, furniture, pillars) stands in
+                # front of the characters whose feet are above each piece's bottom (phase 30).
+                if i == 2 and b['scene'] == 'topdown':
+                    layer['front'] = True
+                layers.append(layer)
             v['source'] = f'backgrounds/{sl}.flat.png'
             v['layers'] = layers
         else:
