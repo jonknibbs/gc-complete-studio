@@ -705,7 +705,6 @@ fn canvas(
 
     // Triggers, actors and the start, remembered for hit testing (topmost last).
     let triggers: Vec<(String, Value)> = scene["triggers"].as_object().map_or(vec![], |o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
-    let actors: Vec<(String, Value)> = scene["actors"].as_object().map_or(vec![], |o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
     // Areas lie under everything else.
     let mut hits: Vec<(Sel, Box4)> = area_hits;
     for (id, t) in &triggers {
@@ -765,28 +764,36 @@ fn canvas(
         }
         hits.push((sel, b));
     };
-    for (id, a) in &actors {
-        let (b, tex) = place(ui, p, images, sprites, a["sprite"].as_str().unwrap_or(""), a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0), a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
-        draw(Sel::Actor(id.clone()), b, tex);
-    }
-    // Objects that start here, named over them: they stay where the player leaves them.
+    // The player at the start, the actors, collectables and the objects that start here, in
+    // the order the engine draws them (crate::depth).
     let objects = crate::objects::in_scene(p, &st.scene);
-    for (id, o) in &objects {
-        let (b, tex) = place(ui, p, images, sprites, o["sprite"].as_str().unwrap_or(""), o["x"].as_i64().unwrap_or(0), o["y"].as_i64().unwrap_or(0), "down", None);
-        draw(Sel::Object(id.clone()), b, tex);
-        tag(&labels, to_screen(b.0, b.1) - vec2(0.0, 1.0), true, o["name"].as_str().unwrap_or(id), Color32::from_rgb(255, 214, 110));
-    }
-    // Collectables, each with its kind's sprite.
-    let placed = crate::collectables::placed(scene);
-    for (id, c) in &placed {
-        let sprite = crate::collectables::kind(p, c["kind"].as_str().unwrap_or("")).and_then(|k| k["sprite"].as_str().map(str::to_owned)).unwrap_or_default();
-        let (b, tex) = place(ui, p, images, sprites, &sprite, c["x"].as_i64().unwrap_or(0), c["y"].as_i64().unwrap_or(0), "down", None);
-        draw(Sel::Collectable(id.clone()), b, tex);
-    }
-    if is_start && scene["type"] != "pointclick" {
-        let (b, tex) = place(ui, p, images, sprites, pj["player"]["sprite"].as_str().unwrap_or(""), pj["start"]["x"].as_i64().unwrap_or(0), pj["start"]["y"].as_i64().unwrap_or(0), pj["start"]["direction"].as_str().unwrap_or("down"), None);
-        draw(Sel::Start, b, tex);
-        tag(&labels, to_screen(b.0, b.1) - vec2(0.0, 1.0), true, "start", Color32::WHITE);
+    for item in crate::depth::order(p, &st.scene, scene, is_start) {
+        match item {
+            crate::depth::Drawn::Start => {
+                let (b, tex) = place(ui, p, images, sprites, pj["player"]["sprite"].as_str().unwrap_or(""), pj["start"]["x"].as_i64().unwrap_or(0), pj["start"]["y"].as_i64().unwrap_or(0), pj["start"]["direction"].as_str().unwrap_or("down"), None);
+                draw(Sel::Start, b, tex);
+                tag(&labels, to_screen(b.0, b.1) - vec2(0.0, 1.0), true, "start", Color32::WHITE);
+            }
+            crate::depth::Drawn::Actor(id) => {
+                let a = &scene["actors"][&id];
+                let (b, tex) = place(ui, p, images, sprites, a["sprite"].as_str().unwrap_or(""), a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0), a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
+                draw(Sel::Actor(id), b, tex);
+            }
+            // Collectables, each with its kind's sprite.
+            crate::depth::Drawn::Collectable(id) => {
+                let c = &scene["collectables"][&id];
+                let sprite = crate::collectables::kind(p, c["kind"].as_str().unwrap_or("")).and_then(|k| k["sprite"].as_str().map(str::to_owned)).unwrap_or_default();
+                let (b, tex) = place(ui, p, images, sprites, &sprite, c["x"].as_i64().unwrap_or(0), c["y"].as_i64().unwrap_or(0), "down", None);
+                draw(Sel::Collectable(id), b, tex);
+            }
+            // Objects, named over them: they stay where the player leaves them.
+            crate::depth::Drawn::Object(id) => {
+                let o = crate::objects::get(p, &id).unwrap_or_default();
+                let (b, tex) = place(ui, p, images, sprites, o["sprite"].as_str().unwrap_or(""), o["x"].as_i64().unwrap_or(0), o["y"].as_i64().unwrap_or(0), "down", None);
+                draw(Sel::Object(id.clone()), b, tex);
+                tag(&labels, to_screen(b.0, b.1) - vec2(0.0, 1.0), true, o["name"].as_str().unwrap_or(&id), Color32::from_rgb(255, 214, 110));
+            }
+        }
     }
     // Where levels begin here: the player, labelled with the level.
     let level_marks: Vec<(usize, i64, i64)> = if scene["type"] == "pointclick" {

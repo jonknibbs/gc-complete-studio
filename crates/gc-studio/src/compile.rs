@@ -447,6 +447,7 @@ struct ActorRec {
     y: i32,
     dir: Dir,
     talk: Option<String>,
+    depth: project::Depth,
 }
 
 /// The sprite tables, the sprites scripts launch, and each scene's actor records.
@@ -516,6 +517,7 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
             y,
             dir: p.start_dir,
             talk: None,
+            depth: project::Depth::Feet,
         });
         for a in &s.actors {
             let idle = a.animation.as_deref().unwrap_or("idle");
@@ -537,12 +539,12 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
                 }
             }
             let talk = a.interact.as_ref().map(|_| format!("g_talk_{}", a.id));
-            recs.push(ActorRec { flags, sprite: v, x: a.x + hx, y: a.y + hy, dir, talk });
+            recs.push(ActorRec { flags, sprite: v, x: a.x + hx, y: a.y + hy, dir, talk, depth: a.depth });
         }
         for a in &s.areas {
             let Some(v) = variant(r, &s.file, &a.sprite, &a.animation) else { continue };
             let (hx, hy, ..) = hitbox_of(&a.sprite);
-            recs.push(ActorRec { flags: "F_ACTIVE | F_VISIBLE".into(), sprite: v, x: a.x + hx, y: a.y + hy, dir: Dir::Down, talk: None });
+            recs.push(ActorRec { flags: "F_ACTIVE | F_VISIBLE".into(), sprite: v, x: a.x + hx, y: a.y + hy, dir: Dir::Down, talk: None, depth: a.depth });
         }
         let (sw, sh) = scene_size[scene_actors.len()];
         for (i, a) in recs.iter().enumerate() {
@@ -1551,6 +1553,7 @@ fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<St
         db(&mut l, &mut n, 4, format!(".dw {}, {}", a.x, a.y));
         db(&mut l, &mut n, 1, format!(".db {}", a.dir as u8));
         db(&mut l, &mut n, 2, format!(".dw {}", a.talk.as_deref().unwrap_or("0")));
+        db(&mut l, &mut n, 1, format!(".db {}", a.depth as u8));
     }
     // Touch: the scene's scripts for a tap and a let-go outside the regions, then the regions
     // (each with its tap and let-go scripts).

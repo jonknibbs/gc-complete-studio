@@ -75,7 +75,8 @@ Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.s
 |---|---|
 | the player | actor 0 in every scene, moved by the D-pad at `player.speed` |
 | scene actors | actors 1-15, in file order |
-| animated areas | actors after them (a background's areas first, in every scene using it, then the scene's own): visible, not solid, playing their animation |
+| animated areas | actors after them (a background's areas first, in every scene using it, then the scene's own): visible, not solid, playing their animation, behind every other actor unless their `depth` says otherwise |
+| actor and area `depth` | the order they are drawn in (Depth, phase 30, below) |
 | actor `interact` | its talk script: locks the player, which is unlocked when the script ends |
 | actor `init`, `update`; scene `update` | threads the scene's init script starts (`update` runs its events, waits a tick and repeats) |
 | actor `palette`, `animationEnd` | set by the scene's init script (APAL, AEND) |
@@ -482,7 +483,8 @@ Lighter and Darker (each pen one shade along, held between 0 and 3) and a choice
 Dithering is part of the picture and is drawn as it is; nothing is blended.
 
 A prop must lie at least partly on the scene; one wholly off it is an error. A prop is
-always under every actor and area, since it is part of the background.
+always under every actor and area, since it is part of the background, until phase 30's
+**Stands in front** (Depth, below).
 
 ## HUD (phase 27)
 
@@ -677,6 +679,38 @@ same flattening, so the editor shows what the cart will.
   layer's item taking its walls with it when moved is milestone 3's.
 - The terrain brush and the pattern brush draw on picture layers. A stamp layer holds
   ordinary stamps and their variants.
+
+## Depth (phase 30)
+
+Decided on 2026-12-20 (phase 30, milestone 0; `docs/engine.md`, Depth, has the engine's side
+and the measurements). Milestone 1 is built: actors' and areas' `depth`. The rest is the plan.
+
+**`depth`** on a scene's actor or animated area (`schemas/scene.schema.json`): `feet`,
+`behind` or `front`. An actor's default is `feet`: in top-down and point-and-click scenes the
+one whose hitbox's bottom is lower on the screen is drawn in front, whatever their order in
+the file; in platformers and shoot-'em-ups they keep the file's order (the player first, then
+the actors, collectables and animated areas, and the objects in the slots left from the
+top). An animated area's default is `behind`, as it is part of the background. `behind` draws
+it under every other actor, `front` over every other actor; two of the same kind keep the
+file's order. The player, objects, collectables and projectiles are by their feet. The
+compiler writes the depth into each actor's record in the scene's data (a byte); a scene with
+no actor behind or in front in a platformer or shmup costs nothing more at run time.
+
+The editor's scene canvas draws the start, actors, collectables and objects in the same order
+(`crates/gc-editor/src/depth.rs`). Animated areas are drawn under them all, as before; one
+given `feet` or `front` is drawn in place on the console but not yet on the canvas
+(milestone 3).
+
+**Planned (milestones 2-4).** A prop, a stamp layer's item and a picture layer gain
+**Stands in front** (`front: true`) and a foot line (`footLine`, the y in the scene, or in the
+background for a layer's piece, where it meets the ground; its picture's bottom when left
+out). A layer's pieces are found from its see-through pixels, each joined part a piece; a
+piece's foot line can be set on its own (`pieces`, by the piece's top-left). A layer marked
+**Always in front** (`front: "always"`) covers every actor but those in front, for side-view
+scenes. The build cuts each piece out as a picture with see-through pixels and banks it with
+a table per scene (`docs/engine.md`, Depth), and counts them in the budget. The library's
+tall pieces (trees, houses, fences, tables, pillars) get foot lines and **Stands in front**
+in a new revision.
 
 ## Tests
 

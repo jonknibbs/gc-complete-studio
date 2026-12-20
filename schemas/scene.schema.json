@@ -164,6 +164,11 @@
         "solid": { "description": "Blocks the player and other actors.", "type": "boolean", "default": true },
         "stompable": { "description": "Platformers: the player landing on its top stomps it (its stomped script, else it is removed) and bounces off, higher with A held; that touch isn't a hit.", "type": "boolean", "default": false },
         "visible": { "type": "boolean", "default": true },
+        "depth": {
+          "description": "Where it is drawn among the other actors: by its feet (in top-down and point-and-click scenes the one lower on the screen is in front; in platformers and shoot-'em-ups, in the order they are listed), always behind them (a rug, a shadow) or always in front (a bird, a cloud).",
+          "enum": ["feet", "behind", "front"],
+          "default": "feet"
+        },
         "palette": { "$ref": "common.schema.json#/$defs/paletteEffect" },
         "variables": {
           "description": "Actor variables, keyed by id. At most 4.",
@@ -259,7 +264,12 @@
         "x": { "$ref": "common.schema.json#/$defs/int16" },
         "y": { "$ref": "common.schema.json#/$defs/int16" },
         "sprite": { "$ref": "common.schema.json#/$defs/id" },
-        "animation": { "$ref": "common.schema.json#/$defs/identifier" }
+        "animation": { "$ref": "common.schema.json#/$defs/identifier" },
+        "depth": {
+          "description": "Where it is drawn among the actors: behind them all, as part of the background, unless it says otherwise (feet: by its feet, as an actor's; front: over them all).",
+          "enum": ["feet", "behind", "front"],
+          "default": "behind"
+        }
       },
       "required": ["name", "x", "y", "sprite", "animation"],
       "additionalProperties": false

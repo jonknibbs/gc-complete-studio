@@ -123,6 +123,30 @@ pub fn dir(n: &N) -> Result<Dir, String> {
     }
 }
 
+/// Where an actor or an animated area is drawn among the others (`depth`; engine/ram.s
+/// `DEPTH_*`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Depth {
+    /// By its feet: in top-down and point-and-click scenes the one lower on the screen is in
+    /// front; in the others, by slot.
+    Feet = 0,
+    /// Under every other actor: a rug, a shadow, a pressure plate.
+    Behind = 1,
+    /// Over every other actor: a bird, a cloud.
+    Front = 2,
+}
+
+/// An actor's or area's `depth`, `default` when it's left out.
+pub fn depth(n: Option<N<'_>>, default: Depth) -> Result<Depth, String> {
+    let Some(n) = n else { return Ok(default) };
+    match n.str()? {
+        "feet" => Ok(Depth::Feet),
+        "behind" => Ok(Depth::Behind),
+        "front" => Ok(Depth::Front),
+        s => Err(n.err(format!("\"{s}\" is not a depth (feet, behind or front)"))),
+    }
+}
+
 /// A script: a list of events, kept as JSON until compiled.
 #[derive(Clone)]
 pub struct Script {
@@ -499,6 +523,7 @@ pub struct Actor {
     pub animation: Option<String>,
     pub solid: bool,
     pub visible: bool,
+    pub depth: Depth,
     pub vars: Vec<(String, i32)>,
     /// DMPL and flash ticks to draw it with, when not 1:1 (`palette`).
     pub palette: Option<(u8, u8)>,
@@ -539,6 +564,8 @@ pub struct Area {
     pub animation: String,
     /// Drawn on the scene's background (and so in every scene using it), not the scene's own.
     pub shared: bool,
+    /// Behind every actor unless it says otherwise: it's part of the background.
+    pub depth: Depth,
 }
 
 /// A scene's or background's `animatedAreas`.
@@ -553,6 +580,7 @@ fn areas(n: &N) -> Result<Vec<Area>, String> {
                 sprite: a.req("sprite")?.str()?.to_owned(),
                 animation: a.req("animation")?.str()?.to_owned(),
                 shared: false,
+                depth: depth(a.get("depth"), Depth::Behind)?,
             });
         }
     }
@@ -760,6 +788,7 @@ fn expand_collectables(p: &mut Project, r: &mut Report) -> BTreeMap<String, Kind
                 animation: None,
                 solid: false,
                 visible: true,
+                depth: Depth::Feet,
                 vars: vec![],
                 palette: None,
                 init: None,
@@ -1140,7 +1169,7 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
                 r.error(&s.file, format!("prop \"{}\" is animated: it plays as its sprite is drawn, so flip, facing and shades are for still props (give it a frame)", prop.id));
                 continue;
             }
-            s.areas.push(Area { id: prop.id.clone(), x: prop.x, y: prop.y, sprite: prop.sprite.clone(), animation: anim.name.clone(), shared: false });
+            s.areas.push(Area { id: prop.id.clone(), x: prop.x, y: prop.y, sprite: prop.sprite.clone(), animation: anim.name.clone(), shared: false, depth: Depth::Behind });
             kept.push((prop, false));
         }
         s.props = kept;
@@ -1495,6 +1524,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                 // A moving platform is stood on: always solid.
                 solid: a.opt_bool("solid", true)? || movement == MoveKind::Platform,
                 visible: a.opt_bool("visible", true)?,
+                depth: depth(a.get("depth"), Depth::Feet)?,
                 vars: local_vars(&a, 4)?,
                 palette: a.get("palette").map(|p| palette(&p)).transpose()?.filter(|&p| p != (dmpl([0, 1, 2, 3]), 0)),
                 init: slot("init"),

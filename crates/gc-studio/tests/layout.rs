@@ -34,7 +34,7 @@ fn ram_blocks_stay_apart_and_inside_extended_ram() {
     let order = [
         ("e000_end", "actors"),
         ("actors_end", "threads"),
-        ("threads_end", "cur_level"),
+        ("depth_end", "cur_level"),
         ("ram_end", "actor_ext"),
         ("actor_ext_end", "scene_ram"),
         ("scene_ram_end", "pt_cells"),
@@ -87,6 +87,9 @@ fn the_compilers_copies_match_the_engine() {
     let consts = [
         ("ACTOR_SIZE", ram::ACTOR_SIZE as i64),
         ("MAX_ACTORS", ram::MAX_ACTORS as i64),
+        ("DEPTH_FEET", gc_studio::project::Depth::Feet as i64),
+        ("DEPTH_BEHIND", gc_studio::project::Depth::Behind as i64),
+        ("DEPTH_FRONT", gc_studio::project::Depth::Front as i64),
         ("MAX_VARS", ram::MAX_VARS as i64),
         ("MAX_FLAGS", ram::MAX_FLAGS as i64),
         ("MAX_THREADS", ram::MAX_THREADS as i64),

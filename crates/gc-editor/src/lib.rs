@@ -11,6 +11,7 @@ pub mod audio;
 pub mod cart_icon;
 pub mod collectables;
 pub mod config;
+pub mod depth;
 pub mod duplicate;
 pub mod events;
 pub mod expr;

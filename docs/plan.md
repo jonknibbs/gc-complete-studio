@@ -5,7 +5,7 @@ scenes, placing actors and wiring up events, then press Play to run it in an
 embedded emulator and Export to get a `.tgc` that runs in emulators and, through
 a flash cart, on real hardware.
 
-## Status (2026-12-18)
+## Status (2026-12-20)
 
 Phases 0-4 and 6 are done in the emulator. Phase 5 needs one more check by a person.
 Phase 7 is done in the emulator (scrolling waits on hardware DMA numbers). Phase 8 is done but
@@ -33,7 +33,8 @@ background while it's drawn). 0.2.0 was released on 2026-12-19, with phase 23. N
 this order (decided 2026-12-19): phase 29 (background layers), phase 16 (adventures: items
 and puzzles across a world) and phase 27 (a HUD). All three are done: phase 29 on
 2026-12-19, phases 16 and 27 on 2026-12-20. Phase 30, depth (walking behind trees,
-tables and each other), is planned (2026-12-20), and so
+tables and each other), is planned (2026-12-20) and under way: its design and actors drawn
+in order of their feet are done (milestones 0 and 1, 2026-12-20). So
 are phase 31, guessing a scene's walls from its background, to explore, and phase 32, a
 headless mode so AI agents can make and test games for people (2026-12-20).
 
@@ -1234,8 +1235,8 @@ the cost is measured with the emulator's DMA timing on.
 
 | # | What | State |
 |---|---|---|
-| 0 | The design, written into `docs/engine.md` and `docs/studio.md`: where a foot line comes from (a prop's or stamp's own, defaulting to its picture's bottom; a layer's pieces, found from its see-through pixels); how the build cuts the front pieces (an image bank of see-through pictures, a table of rectangles and foot lines a scene); the engine's draw order (actors sorted by the bottom of their hitbox each frame, or by a fixed priority; front pieces drawn after the actors they cover, or the actors and pieces merged in one order); what an actor's restore must now put back (the pieces over it); the RAM and bank space it takes; the worst case measured in the emulator (`hud_cost.rs`'s way) with many actors under a tree, so a budget can say what a scene costs | Planned |
-| 1 | Actors in depth order: in top-down and point-and-click scenes each visible actor is drawn in order of its feet (the player among them), each frame, cheaply for 16 slots; an actor's **Depth** setting: by its feet (the default), always behind (a rug, a shadow, a pressure plate) or always in front (a bird, a cloud); platformer and shoot-'em-up scenes keep slot order with the same two overrides; the editor's canvas and walking preview draw in the same order | Planned |
+| 0 | The design, written into `docs/engine.md` and `docs/studio.md`: where a foot line comes from (a prop's or stamp's own, defaulting to its picture's bottom; a layer's pieces, found from its see-through pixels); how the build cuts the front pieces (an image bank of see-through pictures, a table of rectangles and foot lines a scene); the engine's draw order (actors sorted by the bottom of their hitbox each frame, or by a fixed priority; front pieces drawn after the actors they cover, or the actors and pieces merged in one order); what an actor's restore must now put back (the pieces over it); the RAM and bank space it takes; the worst case measured in the emulator (`hud_cost.rs`'s way) with many actors under a tree, so a budget can say what a scene costs | Done (2026-12-20): `docs/engine.md` and `docs/studio.md`, Depth. The worst case of front pieces is measured with milestone 2, which builds them |
+| 1 | Actors in depth order: in top-down and point-and-click scenes each visible actor is drawn in order of its feet (the player among them), each frame, cheaply for 16 slots; an actor's **Depth** setting: by its feet (the default), always behind (a rug, a shadow, a pressure plate) or always in front (a bird, a cloud); platformer and shoot-'em-up scenes keep slot order with the same two overrides; the editor's canvas and walking preview draw in the same order | Done (2026-12-20): `depth_sort` (897 cycles with the player alone, 6,690 with 16 actors; slot-order scenes skip it), `depth` in the schema and the compiler, the canvas in the engine's order (`gc_editor::depth`), `crates/gc-studio/tests/depth.rs` and `tests/editor/depth.rs`. The walking preview and the inspector's Depth are milestone 3's |
 | 2 | Scenery in front of characters: a prop's, a stamp item's and a background layer's **Stands in front** choice with its foot line; the build cuts those pieces out and banks them; the engine draws each again over the actors it covers that stand above its foot line, on both pages, and restores them with the background; a layer marked **Always in front** for side-view scenes (no foot line); the HUD, the text box and menus stay over everything | Planned |
 | 3 | The editor: the foot line drawn on the canvas for the selected prop, stamp or piece and dragged to set it; a **Show depth** view that tints what stands in front; the walking preview drawn as the cart will; the budget's meter counting the front pieces and their worst cost; actors' Depth in the inspector; a warning when a front piece covers so much that a scene would drop frames | Planned |
 | 4 | The library and the example: the library's trees, houses, fences, tables, pillars and other tall pieces given foot lines and **Stands in front** (a library revision, so games can update); the scene templates rebuilt with them (Home's table, the Forest's trees, the Village's houses); `examples/adventure` and the starter games using them | Planned |
