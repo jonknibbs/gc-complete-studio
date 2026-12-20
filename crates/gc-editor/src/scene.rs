@@ -48,8 +48,6 @@ pub enum Sel {
 enum Drag {
     Move { sel: Sel, dx: i64, dy: i64 },
     Resize(String),
-    /// Painting this cell (model::WALL, ONE_WAY, LADDER or OPEN to rub out).
-    Walls(u8),
     Trigger(i64, i64),
     /// A touch region being drawn, from this cell.
     Touch(i64, i64),
@@ -68,8 +66,8 @@ pub struct SceneUi {
     show_walls: bool,
     /// Scenery in front tinted, with every foot line (phase 30).
     show_depth: bool,
-    /// The cell the Walls tool paints: a wall, or in platformers a one-way cell or a ladder.
-    brush: u8,
+    /// The Walls tool: the kind of cell, the shape, the cells selected or held (phase 28).
+    pub walls: crate::walls::WallTool,
     drag: Option<Drag>,
     strokes: u32,
     preview: Option<(i64, i64, i64, i64)>,
@@ -101,7 +99,7 @@ impl SceneUi {
             pinch: 1.0,
             show_walls: true,
             show_depth: false,
-            brush: model::WALL,
+            walls: Default::default(),
             drag: None,
             strokes: 0,
             preview: None,
@@ -138,7 +136,8 @@ impl SceneUi {
 
     /// Whether something that Delete removes is selected.
     pub fn can_remove(&self) -> bool {
-        matches!(self.sel, Some(Sel::Actor(_) | Sel::Trigger(_) | Sel::Touch(_) | Sel::Area(_) | Sel::Prop(_) | Sel::Object(_) | Sel::Collectable(_)))
+        (self.tool == Tool::Walls && self.walls.sel.is_some())
+            || matches!(self.sel, Some(Sel::Actor(_) | Sel::Trigger(_) | Sel::Touch(_) | Sel::Area(_) | Sel::Prop(_) | Sel::Object(_) | Sel::Collectable(_)))
     }
 }
 
@@ -262,6 +261,16 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
                     choose_tool(st, t);
                 }
             }
+            // The Walls tool's shapes, Esc, and copy, cut and paste: a paste goes under the
+            // pointer when it's over the scene.
+            if st.tool == Tool::Walls {
+                let (sw, sh) = model::scene_size(&p, &scene);
+                let hover = st.canvas.and_then(|(r, z)| {
+                    let at = ui.input(|i| i.pointer.latest_pos()).filter(|at| r.contains(*at))?;
+                    Some((((at.x - r.min.x) / z / 8.0).floor() as i64, ((at.y - r.min.y) / z / 8.0).floor() as i64))
+                });
+                crate::walls::keys(ui, &mut st.walls, h, &sid, &scene, sw / 8, sh / 8, hover);
+            }
         }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
@@ -331,17 +340,12 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
                 }
             }
             let platformer = scene["type"] == "platformer";
-            if !platformer {
-                st.brush = model::WALL;
-            } else if st.tool == Tool::Walls {
+            if st.tool == Tool::Walls {
                 ui.add_space(6.0);
                 ui.separator();
                 ui.add_space(6.0);
-                for (b, name, tip, glyph) in BRUSHES {
-                    if crate::theme::icon_toggle(ui, st.brush == b, glyph, name, &format!("{name}: {tip}")).clicked() {
-                        st.brush = b;
-                    }
-                }
+                let (sw, sh) = model::scene_size(&p, &scene);
+                crate::walls::toolbar(ui, &mut st.walls, h, &sid, sw / 8, sh / 8, platformer);
             }
             // The view, at the right (on a row of its own when there's no room): the walls shown
             // or not, and the zoom.
@@ -386,7 +390,8 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
         let (sw, sh) = model::scene_size(&p, &scene);
         let fit = (room.x / sw as f32).min(room.y / sh as f32).floor().clamp(1.0, 6.0);
         let z = st.zoom.unwrap_or(fit);
-        let tip = if st.tool == Tool::Walls && scene["type"] == "platformer" { PLATFORM_WALLS_HELP } else { help(st.tool) };
+        let walls_help = st.walls.help(scene["type"] == "platformer");
+        let tip = if st.tool == Tool::Walls { walls_help.as_str() } else { help(st.tool) };
         let top = ui.cursor().min;
         // The HUD it shows: a band above or below the scene (the world isn't drawn in it), or
         // over its first screen.
@@ -440,26 +445,16 @@ pub const TOOLS: [(Tool, &str, &str, egui::Key); 6] = [
     (Tool::PlayHere, "Play here", crate::icons::MAP_PIN, egui::Key::P),
 ];
 
-/// The Walls tool's cells in a platformer scene.
-const BRUSHES: [(u8, &str, &str, &str); 3] = [
-    (model::WALL, "Wall", "Solid: nothing passes through", crate::icons::WALL),
-    (model::ONE_WAY, "One-way", "A platform the player jumps up through and stands on", crate::icons::ARROW_UP),
-    (model::LADDER, "Ladder", "Climbed with Up and Down; the player can stand on its top", crate::icons::LADDER),
-];
+use crate::walls::{LADDER_LINE, ONE_WAY_EDGE, ONE_WAY_FILL, WALL_FILL};
 
-/// The walls' colours on the canvas.
-const WALL_FILL: Color32 = Color32::from_rgba_unmultiplied_const(220, 40, 40, 90);
-const ONE_WAY_EDGE: Color32 = Color32::from_rgb(240, 160, 30);
-const ONE_WAY_FILL: Color32 = Color32::from_rgba_unmultiplied_const(240, 160, 30, 40);
-const LADDER_LINE: Color32 = Color32::from_rgb(60, 200, 90);
-
-/// The kinds of wall cell the scene has (or, painting walls, can have): `BRUSHES`' order.
+/// The kinds of wall cell the scene has (or, painting walls, can have): `walls::KINDS`' order.
 fn wall_kinds(scene: &Value, painting: bool) -> Vec<u8> {
     let platformer = scene["type"] == "platformer";
     let rows: String = scene["collision"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    BRUSHES
+    crate::walls::KINDS
         .iter()
         .map(|b| b.0)
+        .filter(|&b| b != model::OPEN)
         .filter(|&b| (painting && (platformer || b == model::WALL)) || rows.as_bytes().contains(&b))
         .collect()
 }
@@ -473,7 +468,7 @@ fn wall_legend(ui: &mut Ui, scene: &Value, painting: bool) {
     let weak = crate::theme::palette(ui).weak;
     ui.horizontal(|ui| {
         for b in kinds {
-            let (_, name, tip, _) = BRUSHES.iter().find(|x| x.0 == b).unwrap();
+            let (_, name, tip, _) = crate::walls::KINDS.iter().find(|x| x.0 == b).unwrap();
             let (rect, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
             let p = ui.painter();
             match b {
@@ -511,12 +506,13 @@ const MOVES: [(&str, &str); 7] = [
     ("platform", "Moving platform: back and forth, carrying the player"),
 ];
 
-const PLATFORM_WALLS_HELP: &str = "Pick Wall, One-way or Ladder above, then click or drag to paint cells; on a cell of that kind, it rubs them out. A jumps, B talks.";
-
 /// Choose a tool. Props drops a selection that isn't a prop, so its pictures show beside.
 fn choose_tool(st: &mut SceneUi, t: Tool) {
     if t == Tool::Props && !matches!(st.sel, Some(Sel::Prop(_))) {
         st.sel = None;
+    }
+    if t != Tool::Walls {
+        st.walls.float = None;
     }
     st.tool = t;
 }
@@ -536,6 +532,14 @@ fn help(t: Tool) -> &'static str {
 /// Remove the selection (Delete, `keys::Cmd::Delete`).
 pub fn remove_selected(h: &mut History, st: &mut SceneUi) {
     let p = h.present.clone();
+    if st.tool == Tool::Walls
+        && let Some(s) = model::scene_by_id(&p, &st.scene)
+    {
+        let (sw, sh) = model::scene_size(&p, &s.scene);
+        if crate::walls::delete(&mut st.walls, h, &st.scene, sw / 8, sh / 8) {
+            return;
+        }
+    }
     match st.sel.take() {
         Some(Sel::Actor(id)) => h.apply(model::remove(&p, &st.scene, "actors", &id), None),
         Some(Sel::Trigger(id)) => h.apply(model::remove(&p, &st.scene, "triggers", &id), None),
@@ -1094,6 +1098,11 @@ fn canvas(
         let spot = if st.props.snap { crate::props::snap((x, y)) } else { (x, y) };
         place_prop(h, p, st, &pick, spot);
     }
+    if st.tool == Tool::Walls {
+        let cell_at = |pos: Pos2| (((pos.x - o.x) / z / 8.0).floor() as i64, ((pos.y - o.y) / z / 8.0).floor() as i64);
+        let cell_rect = |r: crate::walls::CellRect| Rect::from_min_size(o + vec2(r.0 as f32 * 8.0 * z, r.1 as f32 * 8.0 * z), vec2(r.2 as f32 * 8.0 * z, r.3 as f32 * 8.0 * z));
+        crate::walls::canvas(ui, &resp, &painter, &mut st.walls, h, &sid, scene, cols, rows, panning, &cell_at, &cell_rect);
+    }
     let pressed = !panning && (resp.drag_started() || (resp.clicked() && st.drag.is_none()));
     // A drag is reported once the pointer has moved a little: hit-test and measure the grab
     // from where the button went down.
@@ -1103,15 +1112,8 @@ fn canvas(
         st.strokes += 1;
         st.problem = None;
         match st.tool {
-            Tool::Walls => {
-                let (cx, cy) = (x as usize / 8, y as usize / 8);
-                let paint = if model::cell(scene, cx, cy) == st.brush { model::OPEN } else { st.brush };
-                h.apply(model::update_scene(p, &sid, |s| {
-                    model::fit_collision(s, cols, rows);
-                    model::set_cell_to(s, cx, cy, paint)
-                }), Some(&format!("walls:{}", st.strokes)));
-                st.drag = Some(Drag::Walls(paint));
-            }
+            // The Walls tool's own (walls::canvas, above).
+            Tool::Walls => {}
             Tool::Trigger => {
                 st.drag = Some(Drag::Trigger(x, y));
                 st.preview = Some((x, y, 1, 1));
@@ -1189,17 +1191,6 @@ fn canvas(
         let (x, y) = at(pos);
         let tag = format!("drag:{}", st.strokes);
         match d {
-            Drag::Walls(paint) => {
-                let (cx, cy) = (x as usize / 8, y as usize / 8);
-                // Rubbing out takes only the brush's kind of cell.
-                let cur = model::cell(scene, cx, cy);
-                if cur != *paint && (*paint != model::OPEN || cur == st.brush) {
-                    h.apply(model::update_scene(p, &sid, |s| {
-                        model::fit_collision(s, cols, rows);
-                        model::set_cell_to(s, cx, cy, *paint)
-                    }), Some(&format!("walls:{}", st.strokes)));
-                }
-            }
             Drag::Trigger(x0, y0) => st.preview = Some(((*x0).min(x), (*y0).min(y), (x - x0).abs() + 1, (y - y0).abs() + 1)),
             Drag::Touch(c0, r0) => {
                 let (c1, r1) = model::touch_cell(x, y);

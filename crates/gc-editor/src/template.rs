@@ -931,8 +931,33 @@ pub fn add_pause_menu(p: &Project, id: &str) -> Project {
 /// A copy of actor `aid` in scene `id`, 16 pixels right of it: its scripts with fresh event
 /// ids, its variables with fresh ids and names. Returns the copy's id.
 pub fn duplicate_actor(p: &Project, id: &str, aid: &str) -> Option<(Project, String)> {
+    let a = crate::model::scene_by_id(p, id)?.scene["actors"].get(aid)?.clone();
+    let at = (a["x"].as_i64().unwrap_or(0) + 16, a["y"].as_i64().unwrap_or(0));
+    paste_actor(p, id, &a, at)
+}
+
+/// Events (in any nested scripts) given fresh ids.
+pub fn fresh_events(p: &Project, scripts: &mut Value) {
+    fn blank(v: &mut Value) {
+        match v {
+            Value::Object(o) => {
+                if o.get("type").is_some() && o.contains_key("id") {
+                    o.insert("id".into(), "".into());
+                }
+                o.values_mut().for_each(blank);
+            }
+            Value::Array(a) => a.iter_mut().for_each(blank),
+            _ => {}
+        }
+    }
+    blank(scripts);
+    number(p, scripts);
+}
+
+/// A copy of actor `a` put in scene `id` at `at`: its scripts with fresh event ids, its
+/// variables with fresh ids and names, and a name of its own. Returns the copy's id.
+pub fn paste_actor(p: &Project, id: &str, a: &Value, at: (i64, i64)) -> Option<(Project, String)> {
     let scene = crate::model::scene_by_id(p, id)?;
-    let a = scene.scene["actors"].get(aid)?.clone();
     let new = crate::model::new_id(p, "a");
     // Its variables: fresh ids (wherever its scripts name them) and names.
     let mut text = a.to_string();
@@ -953,22 +978,9 @@ pub fn duplicate_actor(p: &Project, id: &str, aid: &str) -> Option<(Project, Str
     for (id2, named) in &names {
         copy["variables"][id2]["name"] = named.clone().into();
     }
-    // Fresh event ids.
-    fn blank(v: &mut Value) {
-        match v {
-            Value::Object(o) => {
-                if o.get("type").is_some() && o.contains_key("id") {
-                    o.insert("id".into(), "".into());
-                }
-                o.values_mut().for_each(blank);
-            }
-            Value::Array(a) => a.iter_mut().for_each(blank),
-            _ => {}
-        }
-    }
-    blank(&mut copy["scripts"]);
-    number(p, &mut copy["scripts"]);
-    copy["x"] = (a["x"].as_i64().unwrap_or(0) + 16).into();
+    fresh_events(p, &mut copy["scripts"]);
+    copy["x"] = at.0.into();
+    copy["y"] = at.1.into();
     let name = a["name"].as_str().unwrap_or("Actor");
     let base = name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end();
     let taken: Vec<String> = scene.scene["actors"].as_object().map(|o| o.values().filter_map(|x| x["name"].as_str().map(str::to_owned)).collect()).unwrap_or_default();
