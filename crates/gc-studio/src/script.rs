@@ -98,6 +98,9 @@ pub struct Gen<'a> {
     /// faced or 1 a trigger stood in, and which; None: anywhere), the custom script it calls
     /// (its id), and then whether the object goes, and what is carried in its place.
     pub use_tables: HashMap<String, Vec<UseRow>>,
+    /// Some printed text or menu is in a panel (`"box": true`): the build adds the panel
+    /// sheet (engine::panel_sheet).
+    pub panels: bool,
     /// Said when using an object fits none of its Use table.
     pub use_text: String,
     /// Each kind of collectable's numbers (project.rs, expand_collectables).
@@ -154,6 +157,7 @@ impl<'a> Gen<'a> {
             inventory_menu: [0, 0, 1, 0],
             no_room_text: String::new(),
             use_tables: HashMap::new(),
+            panels: false,
             use_text: String::new(),
             collectables: BTreeMap::new(),
             hud_ids: HashMap::new(),
@@ -746,13 +750,16 @@ impl Sc<'_, '_, '_> {
                     Some("light") => 1,
                     Some(other) => return Err(e.err(format!("ink \"{other}\" is dark or light"))),
                 };
-                check_print(s, column).map_err(|m| tn.err(m))?;
+                // In a panel (ink bit 1): the engine puts its edges round the text.
+                let boxed = e.opt_bool("box", false)?;
+                check_print_boxed(s, column, boxed).map_err(|m| tn.err(m))?;
                 let (label, values) = self.text_in(&tn, s, &[], 1, usize::MAX)?;
+                self.g.panels |= boxed;
                 self.op("PRINT", -values);
                 self.w(label);
                 self.b(column.map_or("$FF".into(), |c| c.to_string()));
                 self.b(row.to_string());
-                self.b(ink.to_string());
+                self.b((ink | if boxed { 2 } else { 0 }).to_string());
             }
             "hud.show" | "hud.hide" => {
                 let id = match e.get("element") {
@@ -1328,6 +1335,7 @@ impl Sc<'_, '_, '_> {
             conds.push(c);
         }
         let layout = menu_layout(e, &texts.iter().map(|(_, s)| *s).collect::<Vec<_>>())?;
+        let boxed = e.opt_bool("box", false)?;
         let n = opts.len() as i64;
         let start = e.opt_int_in("start", 0, n - 1)?.unwrap_or(0);
         let cancel = e.opt_int_in("cancel", 0, n - 1)?;
@@ -1349,8 +1357,13 @@ impl Sc<'_, '_, '_> {
         if layout.step == 2 {
             flags |= 16;
         }
+        if boxed {
+            flags |= MN_BOX;
+            self.g.panels = true;
+        }
         let (actor, dx, dy) = match e.get("cursor") {
             None => ("0", 0, 0),
+            Some(c) if boxed => return Err(c.err("a menu in a box has the > cursor: a cursor actor would be under the box")),
             Some(c) => {
                 flags |= 8;
                 let a = self.actor(&c)?;
@@ -1877,6 +1890,30 @@ pub fn menu_place(texts: &[&str], column: Option<usize>, row: usize, two: bool, 
     Ok(MenuLayout { column, column2: column + widest + 4, row, two, step })
 }
 
+/// MENU's flag for a menu in a panel (engine/menu.s, `mn_panel_on`).
+pub const MN_BOX: u8 = 64;
+
+/// As `menu_place`, `boxed` in a panel: a cell more each side, for its edges, so from column
+/// 1 at least and to column 31 at most.
+pub fn menu_place_boxed(texts: &[&str], column: Option<usize>, row: usize, two: bool, step: usize, boxed: bool) -> Result<MenuLayout, String> {
+    if !boxed {
+        return menu_place(texts, column, row, two, step);
+    }
+    let widest = texts.iter().map(|t| t.len()).max().unwrap_or(0);
+    let width = if two { 2 * widest + 6 } else { widest + 2 };
+    if width + 2 > PT_COLS {
+        return Err(format!("the menu in its box is {} columns wide (its edges, a cursor, a space and the widest option{}); {PT_COLS} fit", width + 2, if two { ", twice, and two spaces" } else { "" }));
+    }
+    let column = column.unwrap_or((PT_COLS - width - 2) / 2 + 1);
+    if column == 0 {
+        return Err("in a box the menu starts at column 1 at least: its box's left edge is in the column before".into());
+    }
+    if column + width + 1 > PT_COLS {
+        return Err(format!("the menu in its box is {} columns wide: from column {column} its right edge goes past column {}", width + 2, PT_COLS - 1));
+    }
+    menu_place(texts, Some(column), row, two, step)
+}
+
 fn menu_layout(e: &N, texts: &[&str]) -> Result<MenuLayout, String> {
     let row = e.req("row")?.int_in(0, PT_ROWS as i64 - 1)? as usize;
     let column = match e.get("column") {
@@ -1886,7 +1923,7 @@ fn menu_layout(e: &N, texts: &[&str]) -> Result<MenuLayout, String> {
     };
     let two = e.opt_int_in("columns", 1, 2)?.unwrap_or(1) == 2;
     let step = e.opt_int_in("spacing", 1, 2)?.unwrap_or(1) as usize;
-    menu_place(texts, column, row, two, step).map_err(|m| e.err(m))
+    menu_place_boxed(texts, column, row, two, step, e.opt_bool("box", false)?).map_err(|m| e.err(m))
 }
 
 /// Whether `text.print` text fits: one line the font has, as wide as the cells from `column`
@@ -1899,6 +1936,21 @@ pub fn check_print(s: &str, column: Option<usize>) -> Result<(), String> {
     if width > room {
         let from = column.map_or(String::new(), |c| format!(" from column {c}"));
         return Err(format!("the text takes {width} columns (a value counts as {VALUE_WIDTH}); {room} fit{from}"));
+    }
+    Ok(())
+}
+
+/// As `check_print`, `boxed` in a panel: its two edges take a cell each.
+pub fn check_print_boxed(s: &str, column: Option<usize>, boxed: bool) -> Result<(), String> {
+    if !boxed {
+        return check_print(s, column);
+    }
+    let (body, ids) = layout_width(s, 1, usize::MAX).map_err(|m| m.replace("text takes 2 lines; 1 fit", "printed text is one line"))?;
+    let width = body.len() + ids.len() * (VALUE_WIDTH - 1) + 2;
+    let room = PT_COLS - column.unwrap_or(0);
+    if width > room {
+        let from = column.map_or(String::new(), |c| format!(" from column {c}"));
+        return Err(format!("the text in its box takes {width} columns (its edges, and a value counts as {VALUE_WIDTH}); {room} fit{from}"));
     }
     Ok(())
 }

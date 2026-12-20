@@ -8,7 +8,8 @@
 //! Shelved things stay in their lists, marked, with Add to game in their menu. The
 //! libraries are offered by each kind's +: its New dialog has their cards under its form
 //! (`carousel::grid`), and the Actors heading's + places one of the libraries' actors in the
-//! scene open (Actors has no list of its own).
+//! scene open (Actors has no list of its own). Collectables lists each kind (a click opens its
+//! settings, shared by every one placed), with the scene open's ones under it.
 
 use std::path::Path;
 
@@ -70,6 +71,12 @@ enum Ask {
     Actor(String, String),
     /// Select an object: its scene opened, the object chosen.
     Object(String, String),
+    /// A kind of collectable: Game settings opened at its settings.
+    Kind(String),
+    /// Select a collectable: its scene opened, it chosen.
+    Collectable(String, String),
+    /// A new kind of collectable, then Game settings opened at it to name it.
+    NewKind(crate::collectables::NewKind),
 }
 
 impl App {
@@ -134,6 +141,13 @@ impl App {
                 items: vec![],
                 folder: "objects",
             },
+            Kind_ {
+                title: "Collectables",
+                glyph: icons::COIN,
+                add: Some(("New collectable", "A coin, a gem or a star to collect, counted across the world: placed in the scene open")),
+                items: vec![],
+                folder: "collectables",
+            },
             Kind_ { title: "Scripts", glyph: icons::SCRIPT, add: Some(("New script", "A script any other script can call")), items: scripts, folder: "scripts" },
             Kind_ { title: "Music", glyph: icons::MUSIC, add: Some(("New music", "A tune: rows of notes on up to three channels")), items: sounds(true), folder: "music" },
             Kind_ { title: "Sounds", glyph: icons::SPEAKER, add: Some(("New sound", "A sound effect: notes on one channel, or a recording")), items: sounds(false), folder: "sounds" },
@@ -154,13 +168,25 @@ impl App {
         let mut ask = None;
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
+            let lib = self.is_my_library();
             for (v, name, glyph) in [(View::Settings, "Game settings", icons::SLIDERS), (View::World, "World", icons::MAP), (View::Variables, "Variables", icons::VARIABLES), (View::Hud(None), "HUD", icons::HEART), (View::Library, "Library", icons::BOOKS)] {
+                // A My library window has no game to set up: only the library.
+                if lib && v != View::Library {
+                    continue;
+                }
                 let on = self.view == v && self.console.is_none();
                 if row(ui, glyph, name, name, on, None).clicked() {
                     ask = Some(Ask::Go(v));
                 }
             }
-            let kinds = self.kinds();
+            let mut kinds = self.kinds();
+            if lib {
+                // Its sprites, backgrounds, songs and sounds, not the scratch game's own.
+                kinds.retain(|k| matches!(k.folder, "sprites" | "backgrounds" | "music" | "sounds"));
+                for k in &mut kinds {
+                    k.items.retain(|i| view_id(&i.view).is_none_or(|id| self.my_library_shows(id)));
+                }
+            }
             let total: usize = kinds.iter().map(|k| k.items.len()).sum();
             // The box stays while a filter is typed, so it can always be cleared.
             if total >= FILTER_FROM || !self.sidebar.filter.is_empty() {
@@ -200,7 +226,22 @@ impl App {
                     vec![]
                 };
                 let listed = k.folder == "objects";
-                if !filter.is_empty() && ((items.is_empty() && !listed) || actors || (listed && objects.is_empty())) {
+                // Collectables list their kinds: (id, name, how many placed).
+                let coll = k.folder == "collectables";
+                let kinds_: Vec<(String, String, usize)> = if coll {
+                    let p = self.project();
+                    crate::collectables::kinds(p)
+                        .into_iter()
+                        .map(|(id, v)| {
+                            let n = crate::collectables::total(p, &id);
+                            (id.clone(), v["name"].as_str().unwrap_or(&id).to_owned(), n)
+                        })
+                        .filter(|c| filter.is_empty() || c.1.to_lowercase().contains(&filter))
+                        .collect()
+                } else {
+                    vec![]
+                };
+                if !filter.is_empty() && ((items.is_empty() && !listed && !coll) || actors || (listed && objects.is_empty()) || (coll && kinds_.is_empty())) {
                     continue;
                 }
                 let id = ui.make_persistent_id(("sidebar", k.title));
@@ -211,7 +252,13 @@ impl App {
                         theme::group_label(ui, k.title);
                         if let Some(add) = k.add {
                             if !actors {
-                                let n = if listed { objects.len() } else { k.items.len() };
+                                let n = if listed {
+                                    objects.len()
+                                } else if coll {
+                                    kinds_.iter().map(|c| c.2).sum()
+                                } else {
+                                    k.items.len()
+                                };
                                 ui.label(RichText::new(n.to_string()).size(theme::size::SMALL).color(pal.weak));
                             }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -239,6 +286,46 @@ impl App {
                                     ask = Some(Ask::Actor(sid.clone(), id));
                                 }
                             }
+                            return;
+                        }
+                        if coll {
+                            if kinds_.is_empty() {
+                                ui.label(RichText::new("None yet: + puts one in the scene open.").size(theme::size::SMALL).color(pal.weak));
+                            }
+                            let p = self.project();
+                            let sel = open.as_ref().and_then(|o| o.2.clone()).filter(|_| matches!(self.view, View::Scene(_)) && self.console.is_none());
+                            for (id, name, n) in &kinds_ {
+                                // The kind: a click opens its settings, shared by every one.
+                                let label = format!("Every {name}");
+                                let tip = format!("Every {name}: {}. Click to change what they all look like and do.", crate::collectables::where_line(p, id));
+                                let r = row(ui, k.glyph, &label, &format!("{label}, {n} placed"), false, None);
+                                let end = r.rect.right_center() - egui::vec2(theme::space::S, 0.0);
+                                ui.painter().text(end, egui::Align2::RIGHT_CENTER, n.to_string(), egui::FontId::proportional(theme::size::SMALL), pal.weak);
+                                if r.on_hover_text(tip).clicked() {
+                                    ask = Some(Ask::Kind(id.clone()));
+                                }
+                                // Under it, the scene open's ones, each selected on the canvas.
+                                if let Some((sid, scene_name, _, scene)) = &open {
+                                    let here: Vec<(String, serde_json::Value)> = crate::collectables::placed(scene).into_iter().filter(|(_, c)| c["kind"] == id.as_str()).collect();
+                                    ui.indent(("coll-here", id), |ui| {
+                                        for (i, (cid, c)) in here.iter().enumerate() {
+                                            let on = matches!(&sel, Some(crate::scene::Sel::Collectable(a)) if a == cid);
+                                            let one = format!("{name} {}", i + 1);
+                                            let at = format!("{one}, in {scene_name} at {}, {}", c["x"].as_i64().unwrap_or(0), c["y"].as_i64().unwrap_or(0));
+                                            if row(ui, icons::CIRCLE, &one, &at, on, None).on_hover_text(format!("In {scene_name}: click to select this one only")).clicked() {
+                                                ask = Some(Ask::Collectable(sid.clone(), cid.clone()));
+                                            }
+                                        }
+                                    });
+                                }
+                            }
+                            // A new kind: the library's, or one of the game's sprites.
+                            let m = ui.menu_button(RichText::new("+ New kind").size(theme::size::SMALL), |ui| {
+                                if let Some(from) = crate::collectables::new_kind_menu(ui, p) {
+                                    ask = Some(Ask::NewKind(from));
+                                }
+                            });
+                            m.response.on_hover_text("A new kind of collectable, such as a feather or a key fragment: from the library's, or with one of your own sprites");
                             return;
                         }
                         if listed {
@@ -286,7 +373,24 @@ impl App {
                     st.sel = Some(crate::scene::Sel::Object(id));
                 }
             }
+            Some(Ask::Kind(id)) => {
+                crate::collectables::focus_kind(ui.ctx(), &id);
+                self.go(View::Settings);
+            }
+            Some(Ask::NewKind(from)) => {
+                let (q, id) = crate::collectables::make_kind(self.project(), &from);
+                self.history.apply(q, None);
+                crate::collectables::focus_kind(ui.ctx(), &id);
+                self.go(View::Settings);
+            }
+            Some(Ask::Collectable(sc, id)) => {
+                self.go(View::Scene(sc));
+                if let Some(st) = &mut self.scene_ui {
+                    st.sel = Some(crate::scene::Sel::Collectable(id));
+                }
+            }
             Some(Ask::New("New object")) => self.new_object(),
+            Some(Ask::New("New collectable")) => self.new_collectable(),
             Some(Ask::New(what)) => self.new_thing(what),
             Some(Ask::StartRename(v, name)) => {
                 self.sidebar.renaming = Some((v, name));
@@ -467,7 +571,28 @@ impl App {
         }
     }
 
+    /// Collectables' +: a new one in the scene open (else the start), selected there.
+    fn new_collectable(&mut self) {
+        let p = self.project().clone();
+        let open = self.scene_ui.as_ref().map(|s| s.scene.clone()).filter(|_| matches!(self.view, View::Scene(_)));
+        let start = model::project_json(&p)["start"]["scene"].as_str().map(str::to_owned);
+        let Some(sc) = open.or(start).or_else(|| model::scenes(&p).first().map(|s| s.id().to_owned())) else {
+            self.say_error("Make a scene first: a collectable is placed in one.".to_owned());
+            return;
+        };
+        let (q, id) = crate::collectables::place_new(&p, &sc);
+        self.history.apply(q, None);
+        self.go(View::Scene(sc));
+        if let Some(st) = &mut self.scene_ui {
+            st.sel = Some(crate::scene::Sel::Collectable(id));
+        }
+    }
+
     /// The + of a kind: its New dialog.
+    pub(super) fn new_thing_dialog(&mut self, what: &str) {
+        self.new_thing(what);
+    }
+
     fn new_thing(&mut self, what: &str) {
         let p = self.project();
         self.dialog = Some(match what {
@@ -476,11 +601,12 @@ impl App {
             "New music" => Dialog::NewSound(true, format!("Music {}", music::all(p, true).len() + 1), 0),
             "New sound" => Dialog::NewSound(false, format!("Sound {}", music::all(p, false).len() + 1), 0),
             "New sprite" => {
-                let n = assets::all(p, Kind::Sprite).iter().filter(|a| !crate::areas::is_area(&a.v)).count() + 1;
+                // (A My library window counts its own, not its scratch game's.)
+                let n = assets::all(p, Kind::Sprite).iter().filter(|a| !crate::areas::is_area(&a.v) && self.my_library_shows(a.id())).count() + 1;
                 Dialog::NewSprite(NewSprite::new(&format!("Sprite {n}")))
             }
             "Place an actor" => Dialog::PlaceActor,
-            _ => Dialog::NewBackground(format!("Background {}", assets::all(p, Kind::Background).len() + 1), 1, 1, 0),
+            _ => Dialog::NewBackground(format!("Background {}", assets::all(p, Kind::Background).iter().filter(|a| self.my_library_shows(a.id())).count() + 1), 1, 1, 0),
         });
     }
 

@@ -174,7 +174,8 @@
         "useText": { "description": "Shown when an object is used and none of its uses fits.", "$ref": "common.schema.json#/$defs/text", "default": "That doesn't help." },
         "row": { "description": "The inventory menu's first row.", "type": "integer", "minimum": 0, "maximum": 12, "default": 1 },
         "column": { "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 32 }, { "const": "center" }], "default": "center" },
-        "columns": { "type": "integer", "minimum": 1, "maximum": 2, "default": 1 }
+        "columns": { "type": "integer", "minimum": 1, "maximum": 2, "default": 1 },
+        "box": { "description": "The menu in a panel, so it reads over any scene.", "type": "boolean", "default": true }
       },
       "additionalProperties": false
     },

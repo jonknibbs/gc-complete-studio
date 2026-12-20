@@ -17,6 +17,11 @@ impl App {
             Some(crate::library_ui::Action::Audition(key)) => self.audition_library(&key),
             Some(crate::library_ui::Action::Stop) => self.stop_preview(),
             Some(crate::library_ui::Action::ChooseFolder) => self.choose_my_library(),
+            // In a My library window, here; otherwise in a window of its own.
+            Some(crate::library_ui::Action::New(what)) if self.is_my_library() => self.new_thing_dialog(what),
+            Some(crate::library_ui::Action::New(what)) => self.open_my_library_window(crate::app::LibEdit::New(what.to_owned())),
+            Some(crate::library_ui::Action::Edit(key)) if self.is_my_library() => self.edit_here(&key),
+            Some(crate::library_ui::Action::Edit(key)) => self.open_my_library_window(crate::app::LibEdit::Edit(key)),
             Some(crate::library_ui::Action::OpenFolder) => {
                 if let Some(dir) = crate::library::my_library_dir() {
                     let _ = std::fs::create_dir_all(&dir);

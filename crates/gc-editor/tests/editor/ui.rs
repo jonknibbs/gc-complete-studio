@@ -1058,6 +1058,11 @@ fn text_is_printed_and_cleared_and_the_scene_shows_it() {
     press_label(&mut h, "Ink");
     press_label(&mut h, "Light (for a dark background)");
     assert_eq!(talk_script(&h)[n]["ink"], "light");
+    // In a box, and out of it again.
+    press_label(&mut h, "In a box");
+    assert_eq!(talk_script(&h)[n]["box"], true);
+    press_label(&mut h, "In a box");
+    assert!(talk_script(&h)[n].get("box").is_none(), "unticked, the key goes");
     // Too wide for where it starts: the build's message.
     let wide = "W".repeat(34);
     // The field scrolls as it's typed in: let it settle (retype's run wouldn't).
@@ -1140,6 +1145,8 @@ fn a_menu_is_made_and_shown_on_the_scene() {
     press_label(&mut h, "1 (Options)");
     let m = &talk_script(&h)[n];
     assert_eq!((m["columns"].clone(), m["spacing"].clone(), m["wrap"].clone(), m["cancel"].clone()), (json!(2), json!(2), json!(true), json!(1)));
+    press_label(&mut h, "In a box");
+    assert_eq!(talk_script(&h)[n]["box"], true);
     shot(&mut h, "20-menu-two-columns");
     let files = gc_studio::MemFiles(h.state().project().files.iter().map(|(k, v)| (k.clone(), v.to_vec())).collect());
     if let Err(f) = gc_studio::build(&files) {
@@ -1420,6 +1427,7 @@ fn an_adventure_room_gets_hazards_energy_and_its_name() {
     h.get_by_label("Show its name at the bottom").click();
     h.run();
     assert_eq!(room(&h)["showName"], true);
+    shot(&mut h, "room-name");
     h.get_by_label("Show its name at the bottom").click();
     h.run();
     assert!(room(&h).get("showName").is_none(), "left out again");

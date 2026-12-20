@@ -178,8 +178,9 @@ Change how much a hit takes in **Lose energy** itself. A pit or a hazard calls i
 
 **Show its name at the bottom**, in the scene's inspector, prints the scene's name centred on
 the screen's bottom row as the scene starts, before **On entering the scene** runs: the room's
-name in an adventure. It changes when you rename the scene, and must fit on one line (33
-characters).
+name in an adventure. It is on a panel with a border, so it reads over any background. It
+changes when you rename the scene, and must fit on one line (31 characters, with the panel's
+edges).
 
 ## Coins
 

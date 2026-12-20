@@ -3,7 +3,9 @@
 //! kind's + (the New dialog's cards), a copy added from it, saved again and the copy updated, and a song auditioned
 //! from its card and from the Library view before it's added. Scripts, actors and scenes
 //! (milestone 3c): a library actor placed through the variables dialog, and a scene and an
-//! actor of the game's saved and brought back. My library is a temp folder of each test's own (the
+//! actor of the game's saved and brought back. Made without a game: the Library view's + New and
+//! Edit in My library open a My library window, which saves to My library and changes no game.
+//! My library is a temp folder of each test's own (the
 //! process has one, so the tests take turns). Pictures go to the temp folder.
 
 use std::path::PathBuf;
@@ -269,4 +271,98 @@ fn the_library_view_places_an_actor() {
     button(&mut h, "Add"); // the dialog: keys made new
     let scene = gc_editor::model::scene_by_id(h.state().project(), "sc_room").unwrap();
     assert!(scene.scene["actors"].as_object().unwrap().values().any(|a| a["name"] == "Locked door"));
+}
+
+/// A My library window started with `arg`, as `gcstudio --my-library=...` starts one.
+fn library_window(arg: &str, mine: &std::path::Path) -> Harness<'static, App> {
+    let e = gc_editor::app::LibEdit::parse(arg).unwrap_or_else(|| panic!("{arg}"));
+    let mine = mine.to_owned();
+    let mut h = Harness::builder().with_size((1280.0, 900.0)).with_max_steps(16).wgpu().build_eframe(move |_| {
+        let mut a = App::new(None);
+        a.without_speakers();
+        a.use_my_library(mine);
+        a.start_my_library(e);
+        a
+    });
+    h.run();
+    h
+}
+
+/// The Library view's New and Edit in My library: made and changed without a game. The game's window asks
+/// for a My library window (another gcstudio, here a recorder); that window makes a sprite
+/// and saves it to My library, which the first window then shows; Edit in My library opens
+/// it again, changed and saved as its next revision. The game is never touched.
+#[test]
+fn my_library_makes_and_changes_assets_without_a_game() {
+    let (mut h, mine) = start("window");
+    let asked = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+    let rec = asked.clone();
+    h.state_mut().launcher = Box::new(move |l| {
+        rec.lock().unwrap().push(l.file.to_string_lossy().into_owned());
+        Ok(())
+    });
+    let game = h.state().project().clone();
+    h.get_by_label("Library").click();
+    h.run();
+    h.get_by_label("New for My library").click();
+    h.run();
+    h.get_by_label("Sprite").click();
+    h.run();
+    let arg = asked.lock().unwrap().pop().expect("a window asked for");
+    assert_eq!(arg, "--my-library=new:New sprite");
+    assert!(h.state().project().same(&game), "the game is unchanged");
+
+    // The My library window: the New sprite dialog, then the sprite, saved.
+    let mut w = library_window(&arg, &mine.dir);
+    assert!(w.state().is_my_library());
+    assert!(w.query_by_label_contains("saved to My library, for every game of yours").is_some(), "the banner");
+    shot(&mut w, "window-new");
+    assert!(w.query_by_label("Game settings").is_none(), "no game to set up");
+    w.get_by_label("Name").focus();
+    w.run();
+    w.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    w.get_by_label("Name").type_text("Frog");
+    w.run();
+    w.get_all_by_role_and_label(Role::Button, "Create").last().unwrap().click();
+    w.run();
+    assert_eq!(w.state().my_library_work().len(), 1, "the frog");
+    shot(&mut w, "window");
+    w.get_by_label("Save to My library").click();
+    w.run();
+    let asset = mine.dir.join("sprites/frog/asset.json");
+    assert!(asset.is_file(), "written to My library");
+    let rev = |p: &std::path::Path| serde_json::from_slice::<serde_json::Value>(&std::fs::read(p).unwrap()).unwrap()["revision"].as_u64();
+    let first = rev(&asset);
+    assert!(!w.state().unsaved_work(), "saved");
+
+    // The game's window shows it; Edit in My library asks for a window to change it.
+    library::reload_my_library();
+    h.get_by_role_and_label(Role::Button, "My library").click();
+    h.run();
+    h.get_all_by_role_and_label(Role::Button, "Frog").last().unwrap().click();
+    h.run();
+    h.get_by_label("Edit in My library").click();
+    h.run();
+    let arg = asked.lock().unwrap().pop().expect("a window asked for");
+    assert_eq!(arg, "--my-library=edit:mine:sprites/frog");
+    assert!(h.state().project().same(&game), "still unchanged");
+
+    // Changed there and saved: the same asset, its next revision.
+    let mut w = library_window(&arg, &mine.dir);
+    let ids = w.state().my_library_work();
+    assert_eq!(ids.len(), 1);
+    assert!(w.state().view().starts_with("sprite"), "the sprite opened: {}", w.state().view());
+    let p = w.state().project().clone();
+    let item = gc_editor::shelf::item(&p, &ids[0]).unwrap();
+    let mut v = p.read_json(&item.path).unwrap();
+    v["name"] = "Tree frog".into();
+    let q = p.with_json(&item.path, &v);
+    w.state_mut().apply(q);
+    w.run();
+    assert!(w.state().unsaved_work());
+    w.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::S);
+    w.run();
+    assert!(!w.state().unsaved_work(), "Ctrl+S saved it to My library");
+    assert!(rev(&asset) > first, "its next revision, in the same folder");
+    assert!(!mine.dir.join("sprites/tree_frog").exists());
 }

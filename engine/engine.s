@@ -882,6 +882,10 @@ scene_start:
         mov pt_used, r4
         mov pt_live, r4
         mov pt_live+1, r4
+        movw rr0, #pt_box       ; and the panels
+.clrb:  mov (rr0)+, r4
+        cmpw rr0, #pt_bbot + 2
+        br nz, .clrb
         mov cam_x, r4           ; the camera at the scene's top-left, with no HUD (hud_set
         mov cam_x+1, r4         ;   sets the view and moves it)
         mov cam_y, r4
@@ -2503,15 +2507,15 @@ pt_restore:
         movw @rr8, rr0
         clr r12                 ; the row's first screen row, 12 n
 .row:   bbc r11, #0, .next
-        mov r1, r12
-        mov r4, #8
+        mov r1, r12             ; (all of its 12 rows: a panel fills them)
+        mov r4, #PT_ROW_H
         call under_box
         cmp r4, #0
         br nz, .next
         clr r0
         mov r1, r12
         mov r2, #SCREEN_W
-        mov r3, #8
+        mov r3, #PT_ROW_H
         call pt_mark
         call bg_view
 .next:  srl r10

@@ -1,6 +1,7 @@
 //! GC COMplete Studio: the editor. `gcstudio [PROJECT]`: the game in that folder (or with that
 //! project.json), or the start screen. A game already open in another window brings that
-//! window forward instead.
+//! window forward instead. `gcstudio --my-library=...` is a My library window, which the
+//! Library view's + New and Edit in My library open (`app/my_library.rs`).
 
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
@@ -9,7 +10,9 @@ use gc_editor::{config, instance, recovery};
 
 fn main() -> eframe::Result {
     recovery::install_panic_hook();
-    let open = std::env::args_os().nth(1).map(std::path::PathBuf::from);
+    let first = std::env::args_os().nth(1);
+    let lib = first.as_ref().and_then(|a| a.to_str()).and_then(gc_editor::app::LibEdit::parse);
+    let open = first.filter(|_| lib.is_none()).map(std::path::PathBuf::from);
     // One window a project: that window comes forward, and this one never opens.
     let instances = instance::default_root();
     if let (Some(root), Some(o)) = (&instances, &open)
@@ -33,6 +36,11 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             let mut app = App::new(open);
             app.enable_preferences();
+            // A My library window: no game, so not among the games' windows or recovered.
+            if let Some(e) = lib {
+                app.start_my_library(e);
+                return Ok(Box::new(app));
+            }
             if let Some(root) = &instances {
                 app.enable_instance(root, std::process::id(), Some(cc.egui_ctx.clone()));
             }

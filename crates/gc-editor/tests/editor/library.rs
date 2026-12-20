@@ -228,6 +228,7 @@ fn place_an_actor_offers_kits_actors_and_characters() {
     }
     assert!(h.query_by_label("Slime that patrols, in the library").is_some(), "names in full");
     assert!(h.query_by_label("Hero, in the library").is_none(), "not the player's sprites");
+    assert!(h.query_by_label("Coin").is_none(), "a coin is a collectable, under the sidebar's Collectables");
     shot(&mut h, "place-actor-all");
 
     // A character from the library: its sprite added, saying Hello!.

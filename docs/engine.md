@@ -856,6 +856,18 @@ The screen is drawn from the cells, after the actors, so text is always on top:
   on both pages, so the text under it comes back. This is not a full redraw: the next box
   may open at once, and a full redraw with the box open loses an actor that stands half
   under it.
+- **Panels** (`box`; a scene's `showName` and the inventory by default). PRINT's ink bit 1
+  puts the text in a panel: `pt_caps` puts a left edge cell (`PANEL_LEFT`, 2) before it and a
+  right one (`PANEL_RIGHT`, 3) after it, so a panel takes two cells more than its text, and
+  `pt_setbox` keeps the row's style in `pt_box`, `pt_btop` and `pt_bbot` (bit n: row n; in a
+  panel, with its top edge, with its bottom edge), wiping the row when it changes. CLEARTXT
+  clears the style. A row in a panel is drawn 6 x 12 a cell, opaque within the panel, from a
+  second sheet the compiler adds only when the game uses a panel (`PANEL_BANK`, `PANEL_X`,
+  `PANEL_Y`; `gc_studio::engine::panel_sheet`): four 36-row blocks, one a style, each with
+  the 64 characters and the two edges, the corners rounded. The pen map gives dark ink on the
+  lightest paper, or light ink on black (`PANEL_DARK`, `PANEL_LIGHT`), through the screen
+  effect. Rows in a panel are wiped and restored 12 pixel rows high rather than 8. Panels in
+  rows next to each other join into one.
 
 `crates/gc-studio/tests/cards.rs` checks all of this on the screen, on both pages: both inks,
 centring, a value, a full row, text over a moving actor, clearing a row and then all rows,
@@ -881,6 +893,14 @@ menu at a time; its state is in RAM at `F0DF`.
   The cursor is a `>` in the cursor's cell. With `MN_SPRITE` it is an actor instead: its
   hitbox is put at 6 x column + dx and 12 x row + dy, from the camera, where the compiler
   works out dx and dy to centre the hitbox on the cell (5 across, 4 down).
+- **In a panel** (`MN_BOX`, flag bit 6, the event's `box`). `mn_panel_on` marks the rows
+  from the first option's to the last's as in a panel, the first with the top edge and the
+  last with the bottom, and writes the edges a cell left of the cursor's column and a cell
+  right of the widest option (`mn_pan`: their columns and the last row); the empty cells
+  between are spaces, so the panel is whole, and the cursor's cell shows a space rather than
+  being emptied. `mn_panel_off` clears it all when the menu closes. A panel's cursor is the
+  `>`: the compiler refuses a cursor actor, which would be under it. The panel needs a column
+  each side, so the compiler checks the menu fits from column 1 to 31.
 - **Input.** Up and Down move a line, and Left and Right move across two columns. With
   `MN_WRAP`, going past the last line goes round to the same column's first, and back. A
   picks; B picks `mn_cancel` unless it is `$FF`. A tap picks the slot under the touched cell:

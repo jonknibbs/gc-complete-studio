@@ -159,6 +159,9 @@ msg_no:    .db "AS YOU WISH.", 0
 PT_FONT_BANK = 0                ; no printed text here (text.s, print_draw)
 PT_FONT_X = 0
 PT_FONT_Y = 0
+PANEL_BANK = 0                  ; nor panels (text.s, pt_panel)
+PANEL_X = 0
+PANEL_Y = 0
 
 ; ---------------------------------------------------------------- the motion bank
         .bank $2B               ; run at 6000 through MMU3 (engine.s, move_actor)

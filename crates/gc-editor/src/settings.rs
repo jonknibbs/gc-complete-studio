@@ -14,7 +14,13 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, su: &mut crate::s
     egui::ScrollArea::vertical().show(ui, |ui| {
         ui.set_max_width(640.0);
         settings(ui, h, images);
-        section(ui, "Collectables", |ui| crate::collectables::settings(ui, h, su));
+        // Opened when the sidebar asks for one of its kinds.
+        let open = crate::collectables::focused(ui.ctx()).is_some().then_some(true);
+        egui::CollapsingHeader::new(egui::RichText::new("Collectables").family(egui::FontFamily::Name(crate::theme::SEMIBOLD.into()))).default_open(true).open(open).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            crate::collectables::settings(ui, h, su);
+            ui.add_space(6.0);
+        });
         section(ui, "Levels", |ui| levels(ui, h));
     });
 }
@@ -264,6 +270,10 @@ fn inventory(ui: &mut Ui, h: &mut History, p: &crate::project::Project, j: &serd
     let mut two = iv["columns"] == 2;
     if ui.checkbox(&mut two, "Two columns").changed() {
         set(h, "columns", two.then(|| json!(2)));
+    }
+    let mut boxed = iv["box"] != false;
+    if ui.checkbox(&mut boxed, "In a box").on_hover_text("The menu in a panel, so the names read over any scene").changed() {
+        set(h, "box", (!boxed).then(|| json!(false)));
     }
 }
 

@@ -16,13 +16,40 @@ likes in its scenes. Each kind has:
 | **Comes back each time its scene starts** | Ticked, it's like a coin: collected again on every visit, and not kept in the save. Unticked, each one stays collected for good: across scenes, after a Game over, and in the save |
 | **On collect** | A script that runs each time one is collected, after it's counted: play a sound, add to a score, give a life |
 
-**New collectable**, among the tools above a scene's canvas, places one in a free spot: of
-the kind last placed in that scene, or a new Coin in a game that has none yet. Drag it where
-you want it. Its inspector picks its **Kind**, or makes a new kind from the library's; below
-that are its kind's settings, shared by every one of that kind.
+**New collectable**, among the tools above a scene's canvas, or the **+** beside
+**Collectables** in the sidebar, places one in a free spot in the scene open: of the kind last
+placed in that scene, or a new Coin in a game that has none yet. Drag it where you want it.
 
-Game settings lists the kinds under **Collectables**, each with how many are placed. **+ Kind**
-makes another from the library's. Deleting a kind deletes every one placed.
+A collectable's inspector has two parts:
+
+- **This coin only**: its **Kind** (or a new kind from the library's) and where it is.
+- **Every Coin**: its kind's settings. A change here changes every coin in the game, and any
+  placed later; the inspector says how many that is, and in which scenes. So to give ten coins
+  a new sprite or a sound when collected, change one of them.
+
+The sidebar's **Collectables** lists each kind as **Every Coin**, with how many are placed.
+Click it to change what they all look like and do. Under it are the ones in the scene open:
+click one to select it on the canvas.
+
+Game settings lists the kinds under **Collectables** too, each with how many are placed.
+Deleting a kind deletes every one placed.
+
+## A kind of your own
+
+A kind is just a name and a picture, so anything can be one: a feather, a key fragment, a
+letter of a word. **+ New kind**, at the end of the sidebar's **Collectables**, and **+ Kind**
+in Game settings both offer:
+
+- **From the library**: Coin, Gem, Star, Heart, Potion, Power-up and Extra life, each with
+  its picture (added to the game's sprites).
+- **From your sprites**: any sprite of the game. The kind is named after the sprite.
+
+The new kind opens in Game settings: rename it there, and set whether it comes back and what
+**On collect** does. A collectable's **Kind** list offers the same, to make a new kind and
+switch that one to it.
+
+A coin is a collectable, not an actor, so it isn't under **Actors**. The scene's **Add to the
+scene**, **Coin**, places one and also counts coins in the game's HUD.
 
 The scene list shows a coin and a number beside each scene that has collectables. Hover over it
 to see what they are. The world view writes the same under each scene: *3 Gems, 1 Coin*.

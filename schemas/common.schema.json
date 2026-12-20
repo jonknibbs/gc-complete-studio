@@ -625,7 +625,8 @@
         "text": { "$ref": "#/$defs/text" },
         "row": { "type": "integer", "minimum": 0, "maximum": 12 },
         "column": { "description": "The first cell, or center.", "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 32 }, { "const": "center" }], "default": "center" },
-        "ink": { "description": "dark draws the letters black, light white.", "enum": ["dark", "light"], "default": "dark" }
+        "ink": { "description": "dark draws the letters black, light white.", "enum": ["dark", "light"], "default": "dark" },
+        "box": { "description": "In a panel: a box with rounded corners behind the text, its edges a cell each side, so it reads over any picture. Dark ink is on a light panel, light ink on a black one.", "type": "boolean", "default": false }
       },
       "required": ["text", "row"]
     },
@@ -748,6 +749,7 @@
         "wrap": { "description": "The cursor goes round from the last option to the first, and back.", "type": "boolean", "default": false },
         "pause": { "description": "The game holds still while the menu is open: actors, their animations, waits and other scripts, hits and buttons. Pause, as B, picks the cancel option.", "type": "boolean", "default": false },
         "ink": { "enum": ["dark", "light"], "default": "dark" },
+        "box": { "description": "In a panel round the options, from the cell before the cursors to the one after the widest option, so it reads over any picture (with the > cursor, not a cursor actor).", "type": "boolean", "default": false },
         "cursor": { "description": "An actor to use as the cursor, moved beside the option. Left out: a > glyph.", "$ref": "#/$defs/actorRef" },
         "var": { "$ref": "#/$defs/id" }
       },

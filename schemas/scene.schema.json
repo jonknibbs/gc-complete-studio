@@ -24,10 +24,10 @@
       "oneOf": [{ "enum": ["game", "none"] }, { "$ref": "common.schema.json#/$defs/hud" }]
     },
     "showName": {
-      "description": "Print the scene's name, centred, as it starts (before its init): a room's name. true: on the bottom row (12) in dark ink. It must fit one line (33 characters).",
+      "description": "Print the scene's name, centred, as it starts (before its init): a room's name. true: on the bottom row (12) in dark ink, in a panel. It must fit one line (31 characters in a panel, 33 without).",
       "oneOf": [
         { "type": "boolean" },
-        { "type": "object", "properties": { "row": { "type": "integer", "minimum": 0, "maximum": 12, "default": 12 }, "ink": { "enum": ["dark", "light"], "default": "dark" } }, "additionalProperties": false }
+        { "type": "object", "properties": { "row": { "type": "integer", "minimum": 0, "maximum": 12, "default": 12 }, "ink": { "enum": ["dark", "light"], "default": "dark" }, "box": { "description": "In a panel, so it reads over any picture.", "type": "boolean", "default": true } }, "additionalProperties": false }
       ],
       "default": false
     },
