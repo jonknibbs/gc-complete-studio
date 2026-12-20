@@ -35,6 +35,8 @@ green until your game fills most of what's left.
 | Signals | 255 |
 | A recording | about 26 seconds |
 | A background | 2040 by 2040 pixels |
+| Scenery in front of characters on the screen at once ([Depth](depth.md)) | 17 pictures |
+| Scenery in front of characters in a scene | 255 pictures |
 | Text | 3 lines of 31 characters a box; 2 with a question's answers, 1 with 3 or 4 answers |
 | Numbers | -32768 to 32767, whole |
 

@@ -65,14 +65,26 @@ pub(super) fn walking(ui: &mut Ui, p: &Project, images: &mut Images, s: &Value, 
     });
     let over = st.walk_over.clone().unwrap_or(Over::Plain);
     // The background's pens, and the world: its size, and a scene's walls and kind.
-    let bg = over.background(p).and_then(|id| assets::find(p, Kind::Background, &id)).and_then(|b| {
+    // A scene: its picture with its still props drawn in, and its scenery in front (phase 30).
+    let scene_v = match &over {
+        Over::Scene(id) => crate::model::scene_by_id(p, id).map(|s| s.scene.clone()),
+        _ => None,
+    };
+    let baked = scene_v.as_ref().filter(|sc| !crate::props::list(sc).is_empty()).and_then(|sc| {
+        let pens = crate::props::baked(p, sc)?;
+        let key = format!("walk-baked:{}", sc["id"]);
+        let t = images.texture(ui.ctx(), &key, crate::props::baked_version(p, sc), || crate::images::color_image(&pens, (0, 0, pens.w, pens.h), false, false));
+        Some((t, pens.w as i32, pens.h as i32))
+    });
+    let front = scene_v.as_ref().map(|sc| crate::front::of_scene(p, sc));
+    let bg = baked.or_else(|| over.background(p).and_then(|id| assets::find(p, Kind::Background, &id)).and_then(|b| {
         let path = b.v["source"].as_str().unwrap_or("").to_owned();
         let pic = images.picture(p, &path, &b.v);
         let pens = pic.as_ref().as_ref().ok()?.pens.clone();
         let key = format!("walk-bg:{path}:{}", b.v["import"]);
         let t = images.texture(ui.ctx(), &key, version(p, &path), || crate::images::color_image(&pens, (0, 0, pens.w, pens.h), false, false));
         Some((t, pens.w as i32, pens.h as i32))
-    });
+    }));
     let world = over.world(p, bg.as_ref().map_or(200, |b| b.1), bg.as_ref().map_or(160, |b| b.2));
     let scene = (world.w, world.h);
     let g = |k: &str| s["hitbox"][k].as_i64().unwrap_or(0) as i32;
@@ -127,7 +139,22 @@ pub(super) fn walking(ui: &mut Ui, p: &Project, images: &mut Images, s: &Value, 
         let (fx, fy) = origin(f);
         let x0 = if sh.mirror { fx - rc.2 as i64 } else { -fx };
         let o = area.min + vec2((ox - cam.0) as f32, (oy - cam.1) as f32);
-        painter.image(t.id(), Rect::from_min_size(o + vec2(x0 as f32, -fy as f32), vec2(rc.2 as f32, rc.3 as f32)), uv(), Color32::WHITE);
+        let drawn = Rect::from_min_size(o + vec2(x0 as f32, -fy as f32), vec2(rc.2 as f32, rc.3 as f32));
+        painter.image(t.id(), drawn, uv(), Color32::WHITE);
+        // The scenery standing in front of it drawn again over it, where they overlap, as the
+        // engine does: the player's key is its feet (its hitbox's bottom) in slot 0.
+        if let Some(f) = &front {
+            let key = crate::depth::key(crate::depth::Depth::Feet, f.by_feet, (w.y + hh) as i64, 0);
+            let ver = std::sync::Arc::as_ptr(f) as usize;
+            for (i, pc) in f.pieces.iter().enumerate().filter(|(_, pc)| pc.key > key) {
+                let at = Rect::from_min_size(area.min + vec2((pc.x - cam.0) as f32, (pc.y - cam.1) as f32), vec2(pc.w as f32, pc.h as f32));
+                let clip = drawn.intersect(at).intersect(area);
+                if clip.is_positive() {
+                    let t = images.texture(ui.ctx(), &format!("walk-front:{}:{i}", st.sprite), ver, || crate::front::piece_image(pc));
+                    painter.with_clip_rect(clip).image(t.id(), at, uv(), Color32::WHITE);
+                }
+            }
+        }
     }
     if focused {
         painter.rect_stroke(area, 0.0, Stroke::new(1.5, ui.visuals().selection.stroke.color), StrokeKind::Inside);

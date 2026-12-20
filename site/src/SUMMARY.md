@@ -18,6 +18,7 @@
 - [The editor](guide/editor.md)
 - [Scenes](guide/scenes.md)
 - [Characters](guide/actors.md)
+- [Depth](guide/depth.md)
 - [Events](guide/events.md)
 - [Variables and expressions](guide/variables.md)
 - [Objects and puzzles](guide/objects.md)

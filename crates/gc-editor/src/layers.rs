@@ -35,6 +35,8 @@ pub struct Placed {
     pub y: i64,
     pub flip: bool,
     pub variant: usize,
+    /// With the layer's `front`: the y where it meets the ground (its bottom unless given).
+    pub foot_line: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -46,6 +48,18 @@ pub enum Content {
     Stamps(Vec<Placed>),
 }
 
+/// Whether a layer stands in front of characters (phase 30, `front`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Front {
+    /// Part of the background only.
+    #[default]
+    No,
+    /// Each piece over the actors whose feet are above its foot line.
+    Feet,
+    /// Over every actor not itself in front.
+    Always,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layer {
     pub id: String,
@@ -53,6 +67,16 @@ pub struct Layer {
     pub hidden: bool,
     pub locked: bool,
     pub content: Content,
+    pub front: Front,
+    /// A picture layer's parts' own foot lines: each part's top-left and its foot line.
+    pub pieces: Vec<(i64, i64, i64)>,
+}
+
+impl Placed {
+    /// It moved by (dx, dy), its foot line with it.
+    pub fn moved(&self, dx: i64, dy: i64) -> Placed {
+        Placed { x: self.x + dx, y: self.y + dy, foot_line: self.foot_line.map(|f| f + dy), ..self.clone() }
+    }
 }
 
 impl Layer {
@@ -97,6 +121,8 @@ pub fn list(bg: &Value) -> Vec<Layer> {
             hidden: false,
             locked: false,
             content: Content::Picture { path: bg["source"].as_str().unwrap_or("").to_owned(), import: bg["import"].clone() },
+            front: Front::No,
+            pieces: vec![],
         }],
     }
 }
@@ -113,6 +139,7 @@ fn parse(v: &Value) -> Option<Layer> {
                         y: s["y"].as_i64()?,
                         flip: s["flip"].as_bool().unwrap_or(false),
                         variant: s["variant"].as_u64().unwrap_or(0) as usize,
+                        foot_line: s["footLine"].as_i64(),
                     })
                 })
                 .collect(),
@@ -126,6 +153,12 @@ fn parse(v: &Value) -> Option<Layer> {
         hidden: v["hidden"].as_bool().unwrap_or(false),
         locked: v["locked"].as_bool().unwrap_or(false),
         content,
+        front: match &v["front"] {
+            Value::Bool(true) => Front::Feet,
+            Value::String(s) if s == "always" => Front::Always,
+            _ => Front::No,
+        },
+        pieces: v["pieces"].as_array().into_iter().flatten().filter_map(|pc| Some((pc["x"].as_i64()?, pc["y"].as_i64()?, pc["footLine"].as_i64()?))).collect(),
     })
 }
 
@@ -138,6 +171,19 @@ fn to_value(l: &Layer) -> Value {
     }
     if l.locked {
         o.insert("locked".into(), true.into());
+    }
+    match l.front {
+        Front::No => {}
+        Front::Feet => {
+            o.insert("front".into(), true.into());
+        }
+        Front::Always => {
+            o.insert("front".into(), "always".into());
+        }
+    }
+    if !l.pieces.is_empty() && l.front != Front::No {
+        let ps: Vec<Value> = l.pieces.iter().map(|&(x, y, f)| serde_json::json!({ "x": x, "y": y, "footLine": f })).collect();
+        o.insert("pieces".into(), ps.into());
     }
     match &l.content {
         Content::Picture { path, import } => {
@@ -159,6 +205,9 @@ fn to_value(l: &Layer) -> Value {
                     }
                     if s.variant > 0 {
                         i.insert("variant".into(), s.variant.into());
+                    }
+                    if let Some(f) = s.foot_line {
+                        i.insert("footLine".into(), f.into());
                     }
                     Value::Object(i)
                 })
@@ -406,7 +455,7 @@ pub fn add(p: &Project, bg: &str, over: Option<&str>, stamps: bool) -> Result<(P
         Content::Picture { path, import: Value::Null }
     };
     let at = over.and_then(|o| layers.iter().position(|l| l.id == o)).map_or(layers.len(), |k| k + 1);
-    layers.insert(at, Layer { id: id.clone(), name, hidden: false, locked: false, content });
+    layers.insert(at, Layer { id: id.clone(), name, hidden: false, locked: false, content, front: Front::No, pieces: vec![] });
     Ok((put(p, &q, &a, &layers), id))
 }
 
@@ -425,7 +474,7 @@ pub fn add_imported(p: &Project, bg: &str, over: Option<&str>, file: &str, data:
     picture_pens(&q, &path, settings)?;
     let name = fresh_name(&layers, &assets::name_from_file(file));
     let at = over.and_then(|o| layers.iter().position(|l| l.id == o)).map_or(layers.len(), |k| k + 1);
-    layers.insert(at, Layer { id: id.clone(), name, hidden: false, locked: false, content: Content::Picture { path, import: settings.clone() } });
+    layers.insert(at, Layer { id: id.clone(), name, hidden: false, locked: false, content: Content::Picture { path, import: settings.clone() }, front: Front::No, pieces: vec![] });
     Ok((put(p, &q, &a, &layers), id))
 }
 
@@ -621,7 +670,7 @@ pub fn nudge(p: &Project, bg: &str, id: &str, dx: i64, dy: i64) -> Result<Projec
     let a = background(p, bg)?;
     let l = list(&a.v).into_iter().find(|l| l.id == id).ok_or("That layer is gone.")?;
     match &l.content {
-        Content::Stamps(items) => set_items(p, bg, id, items.iter().map(|s| Placed { x: s.x + dx, y: s.y + dy, ..s.clone() }).collect()),
+        Content::Stamps(items) => set_items(p, bg, id, items.iter().map(|s| s.moved(dx, dy)).collect()),
         Content::Picture { .. } => {
             let (w, h) = size(p, &a.v)?;
             let pens = layer_pens(p, &l, w, h)?;
@@ -634,7 +683,9 @@ pub fn nudge(p: &Project, bg: &str, id: &str, dx: i64, dy: i64) -> Result<Projec
                     }
                 }
             }
-            save_pens(p, bg, id, &out)
+            let q = save_pens(p, bg, id, &out)?;
+            // Its parts' own foot lines move with them (they're named by their top-left).
+            if l.pieces.is_empty() { Ok(q) } else { update(&q, bg, id, |l| l.pieces.iter_mut().for_each(|pc| *pc = (pc.0 + dx, pc.1 + dy, pc.2 + dy))) }
         }
     }
 }
@@ -843,7 +894,7 @@ pub fn keep_source(p: &Project, bg: &str) -> Result<(Project, String), String> {
     let path = layer_path(&a, &id);
     let q = p.with_file(&path, Some(encode(&pens)));
     let name = fresh_name(&layers, "Changed elsewhere");
-    layers.push(Layer { id: id.clone(), name, hidden: false, locked: false, content: Content::Picture { path, import: Value::Null } });
+    layers.push(Layer { id: id.clone(), name, hidden: false, locked: false, content: Content::Picture { path, import: Value::Null }, front: Front::No, pieces: vec![] });
     Ok((put(p, &q, &a, &layers), id))
 }
 
@@ -967,7 +1018,7 @@ mod tests {
     fn stamp_layers_draw_their_stamps_and_follow_a_stamp_changed() {
         let (p, id) = game();
         let (p, s) = add(&p, &id, None, true).unwrap();
-        let items = vec![Placed { stamp: "stamps/tree.png".into(), x: 10, y: 10, flip: false, variant: 0 }, Placed { stamp: "stamps/tree.png".into(), x: 100, y: 50, flip: true, variant: 0 }];
+        let items = vec![Placed { stamp: "stamps/tree.png".into(), x: 10, y: 10, flip: false, variant: 0, foot_line: None }, Placed { stamp: "stamps/tree.png".into(), x: 100, y: 50, flip: true, variant: 0, foot_line: None }];
         let mut h = History::new(p);
         h.apply(set_items(&h.present, &id, &s, items).unwrap(), None);
         let flat = source_pens(&h.present, &id);
@@ -1042,7 +1093,7 @@ mod tests {
         }
         let p = save_pens(&p, &id, &l, &pens).unwrap();
         let (p, s) = add(&p, &id, None, true).unwrap();
-        let p = set_items(&p, &id, &s, vec![Placed { stamp: "stamps/tree.png".into(), x: 50, y: 50, flip: false, variant: 0 }]).unwrap();
+        let p = set_items(&p, &id, &s, vec![Placed { stamp: "stamps/tree.png".into(), x: 50, y: 50, flip: false, variant: 0, foot_line: None }]).unwrap();
         (settle(&Project::default(), &p), id)
     }
 

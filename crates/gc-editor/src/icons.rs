@@ -90,6 +90,7 @@ pub const LIGHTNING: &str = "\u{E2DE}";
 pub const TEXT: &str = "\u{E48A}";
 pub const EYE: &str = "\u{E220}";
 pub const EYE_SLASH: &str = "\u{E224}";
+pub const STACK: &str = "\u{E466}"; // Show depth
 pub const LOCK_OPEN: &str = "\u{E306}";
 pub const BOUNDING_BOX: &str = "\u{E6CE}";
 pub const SPARKLE: &str = "\u{E6A2}";

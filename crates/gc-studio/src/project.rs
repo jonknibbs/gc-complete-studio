@@ -123,6 +123,30 @@ pub fn dir(n: &N) -> Result<Dir, String> {
     }
 }
 
+/// Where an actor or an animated area is drawn among the others (`depth`; engine/ram.s
+/// `DEPTH_*`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Depth {
+    /// By its feet: in top-down and point-and-click scenes the one lower on the screen is in
+    /// front; in the others, by slot.
+    Feet = 0,
+    /// Under every other actor: a rug, a shadow, a pressure plate.
+    Behind = 1,
+    /// Over every other actor: a bird, a cloud.
+    Front = 2,
+}
+
+/// An actor's or area's `depth`, `default` when it's left out.
+pub fn depth(n: Option<N<'_>>, default: Depth) -> Result<Depth, String> {
+    let Some(n) = n else { return Ok(default) };
+    match n.str()? {
+        "feet" => Ok(Depth::Feet),
+        "behind" => Ok(Depth::Behind),
+        "front" => Ok(Depth::Front),
+        s => Err(n.err(format!("\"{s}\" is not a depth (feet, behind or front)"))),
+    }
+}
+
 /// A script: a list of events, kept as JSON until compiled.
 #[derive(Clone)]
 pub struct Script {
@@ -499,6 +523,7 @@ pub struct Actor {
     pub animation: Option<String>,
     pub solid: bool,
     pub visible: bool,
+    pub depth: Depth,
     pub vars: Vec<(String, i32)>,
     /// DMPL and flash ticks to draw it with, when not 1:1 (`palette`).
     pub palette: Option<(u8, u8)>,
@@ -539,6 +564,8 @@ pub struct Area {
     pub animation: String,
     /// Drawn on the scene's background (and so in every scene using it), not the scene's own.
     pub shared: bool,
+    /// Behind every actor unless it says otherwise: it's part of the background.
+    pub depth: Depth,
 }
 
 /// A scene's or background's `animatedAreas`.
@@ -553,6 +580,7 @@ fn areas(n: &N) -> Result<Vec<Area>, String> {
                 sprite: a.req("sprite")?.str()?.to_owned(),
                 animation: a.req("animation")?.str()?.to_owned(),
                 shared: false,
+                depth: depth(a.get("depth"), Depth::Behind)?,
             });
         }
     }
@@ -660,6 +688,83 @@ pub struct Background {
     pub import: Import,
     /// Animated areas drawn on it: every scene using it shows them, before its own.
     pub areas: Vec<Area>,
+    /// Its shown layers that stand in front of characters (phase 30), bottom first.
+    pub front_layers: Vec<FrontLayer>,
+}
+
+/// A background layer marked `front`: its pieces stand in front of characters whose feet
+/// are above their foot lines, or, `always`, in front of every actor not itself in front.
+pub struct FrontLayer {
+    pub id: String,
+    pub always: bool,
+    pub what: LayerKind,
+    /// A picture layer's parts' own foot lines (`pieces`): each part's top-left (x, y) and
+    /// its foot line.
+    pub feet: Vec<(i32, i32, i32)>,
+}
+
+pub enum LayerKind {
+    /// A picture the background's size: each part joined by painted pixels is a piece.
+    Picture { path: String, import: Import },
+    /// Stamps placed as items: each is a piece.
+    Stamps(Vec<PlacedStamp>),
+}
+
+pub struct PlacedStamp {
+    pub stamp: String,
+    pub x: i32,
+    pub y: i32,
+    pub flip: bool,
+    pub variant: usize,
+    /// Its foot line (`footLine`), the stamp's bottom unless given.
+    pub foot_line: Option<i32>,
+}
+
+/// A background's shown layers marked `front`.
+fn front_layers(n: &N) -> Result<Vec<FrontLayer>, String> {
+    let mut out = vec![];
+    let Some(layers) = n.get("layers") else { return Ok(out) };
+    for l in layers.arr()? {
+        let always = match l.get("front") {
+            None => continue,
+            Some(f) => match f.str() {
+                Ok("always") => true,
+                Ok(s) => return Err(f.err(format!("front is true, false or \"always\", not \"{s}\""))),
+                Err(_) if f.bool()? => false,
+                Err(_) => continue,
+            },
+        };
+        if l.opt_bool("hidden", false)? {
+            continue;
+        }
+        let what = match l.get("stamps") {
+            Some(st) => LayerKind::Stamps(
+                st.arr()?
+                    .iter()
+                    .map(|s| {
+                        Ok(PlacedStamp {
+                            stamp: s.req("stamp")?.str()?.to_owned(),
+                            x: s.req("x")?.int_in(-32768, 32767)? as i32,
+                            y: s.req("y")?.int_in(-32768, 32767)? as i32,
+                            flip: s.opt_bool("flip", false)?,
+                            variant: s.opt_int_in("variant", 0, 255)?.unwrap_or(0) as usize,
+                            foot_line: s.opt_int_in("footLine", -32768, 32767)?.map(|y| y as i32),
+                        })
+                    })
+                    .collect::<Result<_, String>>()?,
+            ),
+            None => LayerKind::Picture { path: l.req("picture")?.str()?.to_owned(), import: import(&l)? },
+        };
+        let mut feet = vec![];
+        if let Some(ps) = l.get("pieces") {
+            for pc in ps.arr()? {
+                let g = |k: &str| -> Result<i32, String> { Ok(pc.req(k)?.int_in(-32768, 32767)? as i32) };
+                feet.push((g("x")?, g("y")?, g("footLine")?));
+            }
+        }
+        out.push(FrontLayer { id: l.req("id")?.str()?.to_owned(), always, what, feet });
+    }
+    Ok(out)
 }
 
 /// A kind of collectable (`collectables` in project.json; docs/studio.md, Collectables): a
@@ -760,6 +865,7 @@ fn expand_collectables(p: &mut Project, r: &mut Report) -> BTreeMap<String, Kind
                 animation: None,
                 solid: false,
                 visible: true,
+                depth: Depth::Feet,
                 vars: vec![],
                 palette: None,
                 init: None,
@@ -1077,6 +1183,7 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
                 source: n.req("source")?.str()?.to_owned(),
                 import: import(&n)?,
                 areas: areas(&n)?.into_iter().map(|a| Area { shared: true, ..a }).collect(),
+                front_layers: front_layers(&n)?,
             })
         })();
         match bg {
@@ -1140,7 +1247,11 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
                 r.error(&s.file, format!("prop \"{}\" is animated: it plays as its sprite is drawn, so flip, facing and shades are for still props (give it a frame)", prop.id));
                 continue;
             }
-            s.areas.push(Area { id: prop.id.clone(), x: prop.x, y: prop.y, sprite: prop.sprite.clone(), animation: anim.name.clone(), shared: false });
+            if prop.front {
+                r.error(&s.file, format!("prop \"{}\" is animated: an animated prop is drawn as an animated area, behind the actors (front is for still props; give it a frame)", prop.id));
+                continue;
+            }
+            s.areas.push(Area { id: prop.id.clone(), x: prop.x, y: prop.y, sprite: prop.sprite.clone(), animation: anim.name.clone(), shared: false, depth: Depth::Behind });
             kept.push((prop, false));
         }
         s.props = kept;
@@ -1495,6 +1606,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                 // A moving platform is stood on: always solid.
                 solid: a.opt_bool("solid", true)? || movement == MoveKind::Platform,
                 visible: a.opt_bool("visible", true)?,
+                depth: depth(a.get("depth"), Depth::Feet)?,
                 vars: local_vars(&a, 4)?,
                 palette: a.get("palette").map(|p| palette(&p)).transpose()?.filter(|&p| p != (dmpl([0, 1, 2, 3]), 0)),
                 init: slot("init"),

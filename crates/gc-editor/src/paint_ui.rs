@@ -1064,7 +1064,7 @@ fn items_canvas(h: &mut History, ps: &mut PaintUi, stamp: Option<&crate::stamps:
             };
             let at = crate::stamps::place(px, st.size(), ps.stamp_snap);
             let variant = ps.stamp_variant.unwrap_or_else(|| crate::stamps::variant_at(at, st.variants)).min(st.variants.max(1) - 1);
-            let placed = crate::layers::Placed { stamp: st.path.clone(), x: at.0, y: at.1, flip: ps.stamp_flip && !st.terrain, variant };
+            let placed = crate::layers::Placed { stamp: st.path.clone(), x: at.0, y: at.1, flip: ps.stamp_flip && !st.terrain, variant, foot_line: None };
             let mut list = items.to_vec();
             list.push(placed.clone());
             let base = crate::stamps::bring(&p, st);
@@ -1096,8 +1096,7 @@ fn items_canvas(h: &mut History, ps: &mut PaintUi, stamp: Option<&crate::stamps:
     } else if down && let Some(Drag::Item { from, k }) = ps.drag {
         let (dx, dy) = item_offset(&items[k], from, px, ps.stamp_snap);
         let mut moved = items.to_vec();
-        moved[k].x += dx;
-        moved[k].y += dy;
+        moved[k] = moved[k].moved(dx, dy);
         ps.work = Some(crate::layers::stamps_pens(&p, &moved, area.2 as usize, area.3 as usize));
     }
     if released && !down {
@@ -1105,8 +1104,7 @@ fn items_canvas(h: &mut History, ps: &mut PaintUi, stamp: Option<&crate::stamps:
             let (dx, dy) = item_offset(&items[k], from, px, ps.stamp_snap);
             if (dx, dy) != (0, 0) {
                 let mut moved = items.to_vec();
-                moved[k].x += dx;
-                moved[k].y += dy;
+                moved[k] = moved[k].moved(dx, dy);
                 if let Ok(q) = crate::layers::set_items(&p, &bg, &lid, moved) {
                     h.apply(move_item_walls(q, ps, &items[k], Some((dx, dy))), None);
                 }
@@ -1155,7 +1153,7 @@ fn item_options(ui: &mut Ui, h: &mut History, ps: &mut PaintUi) {
     }
     if ui.button("Copy").on_hover_text("Another of it beside this one").clicked() {
         let mut l = items.clone();
-        l.push(crate::layers::Placed { x: s.x + 8, y: s.y + 8, ..s.clone() });
+        l.push(s.moved(8, 8));
         set(h, ps, l, None, Some(items.len()));
     }
     let keys = crate::theme::keys_free(ui.ctx());
@@ -1170,8 +1168,7 @@ fn item_options(ui: &mut Ui, h: &mut History, ps: &mut PaintUi) {
         set(h, ps, l, Some((i64::MIN, i64::MIN)), None);
     } else if keys && let Some((dx, dy)) = nudge {
         let mut l = items.clone();
-        l[k].x += dx;
-        l[k].y += dy;
+        l[k] = l[k].moved(dx, dy);
         set(h, ps, l, Some((dx, dy)), Some(k));
     }
 }

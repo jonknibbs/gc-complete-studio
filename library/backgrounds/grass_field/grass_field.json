@@ -18,7 +18,8 @@
     {
       "id": "ly_trees_and_rocks",
       "name": "Trees and rocks",
-      "picture": "backgrounds/grass_field.layers/ly_trees_and_rocks.png"
+      "picture": "backgrounds/grass_field.layers/ly_trees_and_rocks.png",
+      "front": true
     }
   ]
 }

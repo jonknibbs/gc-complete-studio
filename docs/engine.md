@@ -56,7 +56,8 @@ they swap. All drawing is DMA from ROM image banks.
   x in it the low byte, the same down, so a screen takes at most four blits) and what the
   actors drew there is forgotten; else every rectangle an actor covered the last time this
   page was drawn (two frames ago) is restored, with an opaque blit. Then every visible actor
-  is drawn with a transparent blit (pen 0 is transparent), **cut at the screen's edges** (a
+  is drawn with a transparent blit (pen 0 is transparent), in slot order or, since phase 30,
+  in **depth order** (Depth, below), **cut at the screen's edges** (a
   mirrored frame's source is cut from its far end). Each actor keeps its last drawn
   rectangle per page. While the camera moves, every frame redraws the screen:
   `tests/scrolling.rs` draws 300 pictures in 300 frames scrolling a 2040-pixel scene with
@@ -142,9 +143,11 @@ battery RAM kept and loads the save; `layout.rs` checks every block is inside `E
 | `E004-E0FD` | engine globals (`engine/ram.s`) |
 | `E100-E2FF` | 16 actors x 32 bytes |
 | `E300-E44F` | 8 script threads x 42 bytes (the last two: the bank its script is in) |
+| `E450-E48E` | depth (phase 30): each actor's depth, the drawn actors' sort keys in drawing order, their count and which slots aren't drawn, `d_feet`, `d_sort`; then scenery in front's table (far pointer), the camera it was culled for, `fr_n` and the drawn actor's key (`d_cur`), up to `fr_end` (Depth, below) |
 | `E4FE-E4FF` | `cur_level`, the level playing (Levels, below): just below the variables, so a save or password reaches it as variable `$FFFF` |
 | `E500-E6FF` | 256 global variables (words) |
 | `E700-E77F` | 1024 flags |
+| `E850-E8F9` | scenery in front (phase 30): `fr_vis`, the pieces on the screen, `FR_VIS` (17) x 10 bytes (Depth, below) |
 | `E900-EAFF` | the actors' other fields: 16 x 32 bytes, `A_EXT` (`$800`) on from each actor's record |
 | `EB00-EEFF` | the scene's data, copied from its bank as the scene starts (at most `SCENE_MAX`, 1024 bytes) |
 | `EF00-F0DE` | printed text: 13 x 33 cells (`pt_cells`), then the rows to draw again and to wipe on each page, the rows holding text and the line being written (Printed text, below) |
@@ -289,7 +292,7 @@ them any value), and `SHOT_SPRITE`, `SHOT_DIR`, `SHOT_SPEED`, `SHOT_GROUP`, `SHO
   (byte), then their image banks (DMBR) row by row; collision grid (far pointer); init script
   (word, 0: none); HUD (word: the address of its table's far pointer, 0: none; HUD, below); triggers (count, at most 16, then 12 bytes each: x, y, w, h (words), enter
   script word, leave script word, 0: none); actors (count, then flags, sprite, x and y (words),
-  facing and talk script word each); then touch: the scene's touch and let-go scripts (words, 0: none) and touch regions (count, at
+  facing, talk script word and depth (`DEPTH_*`, phase 30) each); then touch: the scene's touch and let-go scripts (words, 0: none) and touch regions (count, at
 most 32, then 8 bytes each: column, row, columns, rows, tap script word, let-go script word); then the far
 pointers of its own scripts, which those words (and its scripts) point at in `scene_ram`. Actor 0 is the
 player; a point-and-click scene's player record is inactive (flags 0), so nothing moves,
@@ -1529,6 +1532,108 @@ one-screen scene now moves 8 pixels up and down with the ship; sweeping from sid
 draws a picture every 2.57 vblanks (2.59 with no HUD, 2.95 with the same line printed over
 the scene: `hud_cost.rs`, `a_hud_over_a_busy_screen`), and the logic still keeps up
 (`tests/shmup.rs`).
+
+## Depth (phase 30, milestone 0: the design, 2026-12-20)
+
+Before phase 30 every actor was drawn over the background in slot order, and props and
+stamps were part of the background picture: a character walking up past a tree was drawn
+over its leaves, and the one in the later slot was drawn over the other wherever they stood.
+In a top-down scene what stands lower on the screen should be in front (`docs/plan.md`, phase
+30). This is how it's built; milestones 1 (actors in depth order) and 2 (scenery in front)
+are built (below), and the rest is the plan for milestones 3-4.
+
+**A foot line.** Everything that can cover a character has one: the y where it meets the
+ground. An actor's is its hitbox's bottom (its y + the hitbox's height), so it moves with it.
+A prop's or a stamp's is its own, given in the editor (milestone 3), and defaults to its
+picture's bottom. A background layer marked to stand in front is cut into **pieces**, each a
+part of it joined by painted pixels (its see-through pixels part them), each with its own
+foot line, defaulting to its bottom.
+
+**Actors in depth order (milestone 1, built).** Each actor has a depth (`d_depth`, set from
+the scene's records: `depth` in a scene's actor or animated area): **by its feet** (the
+default for actors), **behind** (under every other actor: a rug, a shadow, a pressure plate;
+the default for animated areas, which are part of the background, as the canvas always drew
+them) or **in front** (over all of them: a bird, a cloud). In top-down and point-and-click
+scenes (`d_feet`: the player isn't a platformer's or a shmup's) by-feet actors are sorted by
+their feet each frame, the lower in front; in platformers and shmups they keep slot order,
+with the same two overrides.
+- The order is a list of sort keys (`d_key`, words), one for each actor drawn (active and
+  visible), the lowest drawn first. A key's low 4 bits are its slot, so keys are unique and
+  ties go to the lower slot; above the slot, 0 behind, `$FFF` in front, the feet (1-4094) in
+  a by-feet scene and `$800` in the others. So the order depends only on where they stand,
+  and the editor works out the same one (`crates/gc-editor/src/depth.rs`), whatever happened
+  in the frames before.
+- `depth_sort`, before the actors are drawn: the flags of the 16 slots, as a mask of those
+  not drawn (`d_dead`); only when it changes is the list made again, in slot order (`d_n`
+  entries). Then, one pass of an insertion sort: each entry's key worked out again where its
+  actor stands, then put among those before it. The list is nearly in order from the last
+  frame, so an entry rarely moves. A scene that can only draw in slot order (`d_sort` clear:
+  not by feet, and no actor behind or in front) skips all of it: `render` draws its slots in
+  order as before, and costs what it did (the scroller, a platformer: 13,781 cycles a
+  picture against 13,795).
+- **Restoring** needs nothing new: every rectangle drawn two frames ago is restored before
+  any actor is drawn, so the order they're drawn in changes nothing there.
+- **Cost** (`crates/gc-studio/tests/depth.rs`, `what_the_sort_costs`, DMA timing off so the
+  CPU isn't paying for the restores' blits meanwhile): 897 cycles a frame with the player
+  alone (the 16 slots' flags), 6,690 with 16 actors drawn, about 360 an actor more: 7% of a
+  vblank at most, about two of an actor's own blits (3,300 each, `hud_cost.rs`). A first
+  version that sorted all 16 slots each frame, empty ones too, cost 4,000 with the player
+  alone, and its draw loop pushed the scroller from a picture every 1.18 vblanks to 1.55.
+- The engine and its tables grow by about 400 bytes (10,407 to 10,808 of 16,352 for the
+  adventure), and each actor's record in a scene's data by a byte, its depth. RAM:
+  `E450-E484`, from the 174 bytes free after the threads.
+
+**Scenery in front (milestone 2, built).** The background stays one picture, with the
+pieces in it, so restoring an actor's rectangle puts back what was there, pieces and all, and
+a scene with no such piece costs exactly what it did.
+- **What stands in front:** a still prop with `front` (its frame's painted pixels; its foot
+  line `footLine`, else its picture's bottom), and a background layer with `front`: a stamp
+  layer's stamps each (its variant's pixels, flipped if it is), a picture layer's parts
+  joined by pixels of alpha 128 or more (8-connected), each with its bottom as its foot line.
+  A layer's `front` of `"always"`, and every piece in a scene that isn't sorted by feet (a
+  platformer, a shmup), stands in front of every actor (foot line `FOOT_ALWAYS`, `$FFE`: past
+  any actor's feet, below an actor `in front`). Hidden layers are left out; an animated prop
+  with `front` is an error.
+- **The build** (`crates/gc-studio/src/front.rs`, `compile.rs`'s `front_pieces`) cuts each
+  shape into pieces of at most 128 pixels each way, takes their pixels from the scene's
+  flattened picture (pen 0 where the shape has none, so see-through) and puts them in the
+  image banks. A transparent blit skips pen 0 before the pen map, so a piece shows three
+  shades in one picture: one using all four is two pictures, the second with only its pen-0
+  shade, as pen 1 mapped to it. Its key is its foot line times 16, as an actor's, so it is in
+  front of an actor exactly when its key is higher. The scene's data names its table
+  (`.dw` after the HUD's, 0: none) with a far pointer: a count byte, then 12 bytes a picture
+  (`x`, `y` words, `w`, `h`, the key word, its image bank, its place in it and its pen map).
+  Pieces with the same key are joined where both fit in 128 pixels each way (a layer's
+  always-in-front parts, a row of treetops cut by the scene's bottom edge), so fewer show at
+  once. The build fails past 255 pictures in a scene, or where more than 17 could show on
+  the screen at once, naming the scene.
+- **The engine:** `scene_start` keeps the table's bank and address (`fr_bank` 0: none) and
+  makes `d_sort` set, so the scene draws in key order. `fr_cull`, after `depth_sort` and only
+  when the camera has moved since it last looked (one-screen scenes once), keeps the pictures
+  on the screen in `fr_vis` (at most 17, cut at its edges: their screen rectangles, where to
+  read them from, bank, pen map and key). `draw_actor` ends in `fr_over`: each picture in
+  `fr_vis` whose key is higher than the actor's just drawn (`d_cur`) is blitted again,
+  transparent, over the part of the actor's rectangle it covers. That is the painter's
+  algorithm a piece at a time: what an actor drawn later covers of a piece is in front of it,
+  and the piece is drawn over each actor behind it after that actor. (The plan merged the
+  pieces into the actors' order; drawing over each actor, only where they overlap, needs no
+  list of the actors drawn so far and draws each overlap once.) The HUD, printed text, the
+  text box and menus are drawn after, over everything.
+- **Cost** (`depth.rs`, `what_scenery_in_front_costs`, DMA timing on so the blits count):
+  16 actors and a tree with the player walking under it, 382 cycles a `fr_over` on average
+  (most stand above the tree's foot line, so their rectangles are compared with its), 1,146
+  at worst (the tree blitted over the player): about 6,100 a frame, 6.6% of a vblank. A scene
+  with no scenery in front: 70 an actor. `fr_cull` while scrolling: 477 a frame for one tree.
+  The engine is 10,233 bytes of its 10,240 budget (`layout.rs`); the adventure, which has no
+  scenery in front yet, builds to 11,234 of 16,352. RAM: `fr_vis` at `E850-E8F9`, from the
+  bytes free after `ram_end`; the other 10 bytes after `depth_end` (`E485-E48E`, moved
+  there with milestone 4, which raised `FR_VIS` from 16 to 17 for the Forest's trees).
+
+**The editor (milestone 3)** draws the canvas in the engine's order (built with milestone 1:
+`gc_editor::depth::order`, checked against the engine's own list in
+`crates/gc-editor/tests/editor/depth.rs`), the walking preview with the pieces as the cart
+will, the foot line on the selected prop, stamp or piece, dragged to set it, and actors'
+Depth in the inspector.
 
 ## Milestone 1 (2026-11-30)
 

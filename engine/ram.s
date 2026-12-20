@@ -93,6 +93,16 @@ F_GRAVITY = 32                  ; falls (and the player jumps and climbs): platf
 F_SHMUP = 64                    ; a shmup's player: flies eight ways facing one way, A fires
 F_COLLIDE = 128                 ; the scripted walk stops at solid cells and actors (AMOVEV)
 
+; An actor's depth (d_depth): where it is drawn among the others (render, depth_sort)
+DEPTH_FEET = 0                  ; by its feet (its hitbox's bottom) in top-down and point-and-
+                                ; click scenes, the lower in front; by slot in the others
+DEPTH_BEHIND = 1                ; under every other actor (a rug, a shadow, an animated area)
+DEPTH_FRONT = 2                 ; over every other actor (a bird, a cloud)
+FR_VIS = 17                     ; the most pieces of scenery in front on the screen at once
+FR_SIZE = 10                    ; fr_vis's entries
+FR_ENTRY = 12                   ; a table's entries: x, y (words), w, h, key (word), image
+                                ;   bank, x, y in it, pen map
+
 ; Collision grid cells
 CELL_SOLID = 1
 CELL_ONEWAY = 2                 ; platformers: stood on from above, passed through otherwise
@@ -270,6 +280,24 @@ actors_end:
         .org $E300
 threads:    .ds THREAD_SIZE * MAX_THREADS
 threads_end:
+d_depth:    .ds MAX_ACTORS      ; each actor's DEPTH_* (cleared by scene_start and remove_actor)
+d_key:      .ds 2 * MAX_ACTORS  ; the actors drawn, in the order they are drawn, each as its
+                                ;   sort key (words; the slot in the low 4 bits: depth_sort)
+d_n:        .ds 1               ; how many: d_key's entries in use
+d_dead:     .ds 2               ; bit n: slot n wasn't drawn when d_key was made (depth_sort)
+d_feet:     .ds 1               ; non-zero: by-feet actors are sorted by their feet
+d_sort:     .ds 1               ; non-zero: the keys are sorted (by feet, or a depth not by
+                                ;   feet), else d_key is in slot order
+depth_end:
+; Scenery in front (phase 30; engine.s, fr_cull and fr_over; docs/engine.md, Depth): its
+; bytes but fr_vis, which is below, before ram_end.
+fr_bank:    .ds 1               ; the scene's table of pieces in front: its memory bank
+fr_tab:     .ds 2               ;   and address (0: none)
+fr_cx:      .ds 2               ; the camera fr_vis was made for ($FFFF: not yet)
+fr_cy:      .ds 2
+fr_n:       .ds 1               ; pieces in fr_vis
+d_cur:      .ds 2               ; render: the key of the actor being drawn
+fr_end:
         .org $E4FE
 cur_level:  .ds 2               ; the level playing (ENGINE_LEVEL): just below vars, so a save
                                 ; or password reaches it as variable $FFFF
@@ -306,6 +334,11 @@ pt_btop:    .ds 2               ;   of those, the ones with its top edge
 pt_bbot:    .ds 2               ;   and its bottom edge
 mn_pan:     .ds 3               ; the open menu's panel (menu.s, MN_BOX): its left and right
                                 ;   edges' columns, and its last row
+; Scenery in front (phase 30; engine.s, fr_cull and fr_over; docs/engine.md, Depth)
+; (its other bytes are after depth_end)
+fr_vis:     .ds FR_VIS * FR_SIZE ; the pieces the screen shows: x0, x1, y0, y1 (on the screen,
+                                ;   ends excluded), the source line and row less x0 and y0,
+                                ;   image bank, pen map, key (word)
 ram_end:
         .org $E100 + A_EXT
 actor_ext:  .ds ACTOR_SIZE * MAX_ACTORS ; the A_EXT fields (cleared by scene_start)

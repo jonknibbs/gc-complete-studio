@@ -62,18 +62,21 @@ scene_room:
         farptr room_grid
         .dw fp_room_init
         .dw 0                   ; no HUD
+        .dw 0                   ; no scenery in front
         .db 1                   ; triggers: x, y, w, h (words), enter script, leave script
         .dw 196, 64, 4, 32
         .dw fp_to_garden, 0
-        .db 2                   ; actors: flags, sprite, x, y (words), facing, talk script
-        .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO
+        .db 2                   ; actors: flags, sprite, x, y (words), facing, talk script,
+        .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO ;   depth
         .dw 40, 80
         .db DIR_DOWN
         .dw 0
+        .db DEPTH_FEET
         .db F_ACTIVE | F_VISIBLE | F_SOLID, SPR_MAN
         .dw 140, 60
         .db DIR_DOWN
         .dw fp_man_talk
+        .db DEPTH_FEET
         .dw 0, 0                ; touch: no script for a tap or a let-go, no touch regions
         .db 0
 scene_room_end:
@@ -86,6 +89,7 @@ scene_garden:
         farptr garden_grid
         .dw 0
         .dw 0                   ; no HUD
+        .dw 0                   ; no scenery in front
         .db 1
         .dw 0, 64, 4, 32
         .dw fp_to_room, 0
@@ -94,6 +98,7 @@ scene_garden:
         .dw 100, 130
         .db DIR_DOWN
         .dw 0
+        .db DEPTH_FEET
         .dw 0
         .db 0
 scene_garden_end:

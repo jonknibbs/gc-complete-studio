@@ -24,6 +24,11 @@ pub struct Prop {
     pub walls: bool,
     /// The pens drawn for its pens 1, 2 and 3.
     pub shades: [u8; 3],
+    /// Stands in front of characters whose feet are above its foot line (phase 30).
+    pub front: bool,
+    /// Its foot line: the scene's y where it meets the ground (its picture's bottom unless
+    /// given).
+    pub foot_line: Option<i32>,
 }
 
 /// The pens a prop's pens 1-3 are drawn with unless `shades` says.
@@ -59,6 +64,8 @@ pub fn parse(n: &N) -> Result<Vec<Prop>, String> {
             flip: p.opt_bool("flip", false)?,
             walls: p.opt_bool("walls", false)?,
             shades,
+            front: p.opt_bool("front", false)?,
+            foot_line: p.opt_int_in("footLine", -32768, 32767)?.map(|y| y as i32),
         });
     }
     Ok(out)

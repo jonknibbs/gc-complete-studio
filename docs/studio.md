@@ -75,7 +75,8 @@ Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.s
 |---|---|
 | the player | actor 0 in every scene, moved by the D-pad at `player.speed` |
 | scene actors | actors 1-15, in file order |
-| animated areas | actors after them (a background's areas first, in every scene using it, then the scene's own): visible, not solid, playing their animation |
+| animated areas | actors after them (a background's areas first, in every scene using it, then the scene's own): visible, not solid, playing their animation, behind every other actor unless their `depth` says otherwise |
+| actor and area `depth` | the order they are drawn in (Depth, phase 30, below) |
 | actor `interact` | its talk script: locks the player, which is unlocked when the script ends |
 | actor `init`, `update`; scene `update` | threads the scene's init script starts (`update` runs its events, waits a tick and repeats) |
 | actor `palette`, `animationEnd` | set by the scene's init script (APAL, AEND) |
@@ -482,7 +483,8 @@ Lighter and Darker (each pen one shade along, held between 0 and 3) and a choice
 Dithering is part of the picture and is drawn as it is; nothing is blended.
 
 A prop must lie at least partly on the scene; one wholly off it is an error. A prop is
-always under every actor and area, since it is part of the background.
+always under every actor and area, since it is part of the background, until phase 30's
+**Stands in front** (Depth, below).
 
 ## HUD (phase 27)
 
@@ -677,6 +679,52 @@ same flattening, so the editor shows what the cart will.
   layer's item taking its walls with it when moved is milestone 3's.
 - The terrain brush and the pattern brush draw on picture layers. A stamp layer holds
   ordinary stamps and their variants.
+
+## Depth (phase 30)
+
+Decided on 2026-12-20 (phase 30, milestone 0; `docs/engine.md`, Depth, has the engine's side
+and the measurements). Milestones 1 (actors' and areas' `depth`), 2 (scenery in front) and 3
+(the editor) are built. The rest is the plan.
+
+**`depth`** on a scene's actor or animated area (`schemas/scene.schema.json`): `feet`,
+`behind` or `front`. An actor's default is `feet`: in top-down and point-and-click scenes the
+one whose hitbox's bottom is lower on the screen is drawn in front, whatever their order in
+the file; in platformers and shoot-'em-ups they keep the file's order (the player first, then
+the actors, collectables and animated areas, and the objects in the slots left from the
+top). An animated area's default is `behind`, as it is part of the background. `behind` draws
+it under every other actor, `front` over every other actor; two of the same kind keep the
+file's order. The player, objects, collectables and projectiles are by their feet. The
+compiler writes the depth into each actor's record in the scene's data (a byte); a scene with
+no actor behind or in front in a platformer or shmup costs nothing more at run time.
+
+The editor's scene canvas draws the start, actors, collectables, objects and animated areas in
+the same order (`crates/gc-editor/src/depth.rs`).
+
+**Scenery in front (milestone 2).** A still prop with **`front: true`**
+(`schemas/scene.schema.json`) stands in front of the characters whose feet are above its foot
+line: `footLine`, the y in the scene where it meets the ground, its picture's bottom when left
+out. A background layer with `front` (`schemas/background.schema.json`) does the same piece by
+piece: a stamp layer's stamps each, a picture layer's parts joined by painted pixels each, a
+piece's foot line its bottom. `front: "always"` covers every actor but those whose `depth` is
+`front`, whatever their feet: for side-view scenes, and every piece in a platformer or shmup
+is treated so. Hidden layers are left out, and an animated prop with `front` is an error. The
+pixels stay in the background picture; the build cuts each piece out again as a picture with
+see-through pixels (two where it uses all four shades), banks it with a table per scene and
+counts it in the image banks. Pieces with the same foot line are joined where both fit in
+128 pixels each way. It fails where more than 17 such pictures could show on the screen at
+once, or past 255 in a scene, naming the scene.
+
+A stamp on a layer in front can have its own `footLine`, and a picture layer's parts theirs in
+the layer's `pieces` (`{ "x", "y", "footLine" }`, each part named by its top-left). The build
+reports the most pictures of scenery in front any scene shows at once and an estimate of the
+most of a frame drawing them can take (`Usage`, `front::worst_cycles`), and warns where that
+passes 30%.
+
+**The editor (milestone 3, built)** draws all of it as the cart will and edits it:
+`docs/editor.md`, Depth.
+
+**Planned (milestone 4).** The library's tall pieces (trees, houses, fences, tables, pillars)
+get foot lines and **Stands in front** in a new revision.
 
 ## Tests
 

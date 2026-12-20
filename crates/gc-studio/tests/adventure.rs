@@ -144,6 +144,34 @@ impl Game {
     }
 }
 
+/// Home's table (a piece of the furniture layer, in front of characters; drawn at x 84-115,
+/// y 60-82, solid from y 72-87): the player, round the left of it and walking down onto it
+/// from above, stops with its feet above the table's foot line, so its top is drawn over the
+/// player's legs (phase 30).
+#[test]
+fn the_player_walks_behind_the_table_at_home() {
+    let mut g = Game::start();
+    let pens = |g: &Game| g.sys.framebuffer_rgba().chunks(4).map(|p| p[0]).collect::<Vec<u8>>();
+    let before = pens(&g);
+    g.walk_x(60);
+    g.walk_y(44);
+    g.walk_x(92);
+    g.walk(button::DOWN, 120);
+    let (x, y) = g.player();
+    assert!(y < 72 && y > 44, "stopped by the table, overlapping its top: at {x}, {y}");
+    g.shot("behind-the-table");
+    let after = pens(&g);
+    let at = |v: &[u8], x: i32, y: i32| v[(y * 200 + x) as usize];
+    // The table's top, where the player stands, is as it was.
+    for ty in 61..79 {
+        for tx in 86..114 {
+            assert_eq!(at(&after, tx, ty), at(&before, tx, ty), "the table at {tx}, {ty}, the player at {x}, {y}");
+        }
+    }
+    // Above it, the player shows.
+    assert!((x..x + 16).any(|px| (y.min(60) - 8..60).any(|py| at(&after, px, py) != at(&before, px, py))), "the player above the table");
+}
+
 #[test]
 fn the_adventure_plays_through_with_buttons() {
     let mut g = Game::start();

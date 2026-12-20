@@ -518,6 +518,24 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
             ),
         ));
     }
+    // Scenery in front of characters (phase 30), shown when the game has some: the most
+    // pictures of it a scene shows at once against the engine's room, or the time drawing it
+    // over the actors may take, whichever is fuller.
+    if u.front_pictures > 0 {
+        let frame = u.front_worst_cycles as f32 / gc_studio::engine::FRAME_CYCLES as f32;
+        let warn_at = gc_studio::front::WARN_PERCENT as f32 / 100.0;
+        let full = share(u.front_pictures, u.front_picture_limit).max(frame / warn_at * 0.9);
+        meters.push((
+            "Depth",
+            full.min(1.0),
+            full,
+            format!("{} / {} pictures on the screen, up to {:.0}% of a frame", u.front_pictures, u.front_picture_limit, frame * 100.0),
+            format!(
+                "Scenery that stands in front of characters: the most pictures of it any scene shows at once (each piece of up to 128 pixels each way, two for one in all four shades), and about how much of a frame drawing it over the actors can take in the scene where that's most. Past {}% the game may slow down there.",
+                gc_studio::front::WARN_PERCENT
+            ),
+        ));
+    }
     // Right to left: the last meter first.
     for (name, full, warn, text, about) in meters.into_iter().rev() {
         let colour = if warn >= 0.9 {

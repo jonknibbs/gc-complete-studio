@@ -99,9 +99,22 @@ The tree moved on its own layer, so the grass where it stood is still there: no 
 over. Each layer can be hidden with its eye, or locked so nothing draws on it by mistake. The
 game sees one picture, the layers flattened, so they cost nothing more.
 
-## 8. Play it
+## 8. Walk behind the tree
 
-Press **Play**. Walk up to the road, then right along it and off the edge. You arrive in the
+Press **Play**. Walk down past the tree you moved, then up beside it, so the hero's feet are
+above its trunk: the leaves hide the hero. Walk down again and the hero is in front.
+
+![The hero behind the tree's leaves](../images/library-10-behind-the-tree.png)
+
+The **Trees and rocks** layer **stands in front of characters**: with the layer chosen,
+it's the **Stands** setting under the Layers list. Each tree is drawn over anyone whose feet
+are above its bottom edge, its **foot line**. In the scene, the stack button above the
+picture (**Show depth**) tints whatever stands in front and draws each foot line, which you
+can drag up or down. [Depth](../guide/depth.md) covers the rest. Press **Stop**.
+
+## 9. Play it
+
+Press **Play** again. Walk up to the road, then right along it and off the edge. You arrive in the
 village. Walk on to the shopkeeper, face him and press **Z**.
 
 ![The shopkeeper asks if you want a potion](../images/library-09-talking.png)
@@ -122,6 +135,7 @@ you one. Press **Stop** to go back to editing.
   fit their own edges.
 - A background can be drawn in **layers**: what's drawn on one never touches the others, so
   a tree or a house can be moved with the ground whole under it.
+- A layer that **stands in front of characters** hides the hero walking behind its trees.
 
 [The library](../guide/library.md) covers everything the library holds, and how to keep
 your own pieces in **My library** for every game you make.

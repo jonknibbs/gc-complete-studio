@@ -18,12 +18,13 @@
     {
       "id": "ly_torches_and_pillars",
       "name": "Torches and pillars",
-      "picture": "backgrounds/dungeon_room.layers/ly_torches_and_pillars.png"
+      "picture": "backgrounds/dungeon_room.layers/ly_torches_and_pillars.png",
+      "front": true
     }
   ],
   "from": {
     "library": "studio",
     "asset": "backgrounds/dungeon_room",
-    "revision": 2
+    "revision": 3
   }
 }

@@ -58,16 +58,19 @@ scene:
         farptr room_grid
         .dw fp_init
         .dw 0                   ; no HUD
+        .dw 0                   ; no scenery in front
         .db 0                   ; no triggers
-        .db 2
+        .db 2                   ; actors: flags, sprite, x, y, facing, talk script, depth
         .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO
         .dw 40, 110             ; drawn at y 100-115: under the box's top edge
         .db DIR_DOWN
         .dw 0
+        .db DEPTH_FEET
         .db F_ACTIVE | F_VISIBLE, SPR_MAN
         .dw 100, 20
         .db DIR_DOWN
         .dw 0
+        .db DEPTH_FEET
         .dw 0, 0                ; touch: none
         .db 0
 scene_end:
