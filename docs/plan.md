@@ -32,7 +32,9 @@ a HUD (text, values, bars and icons that keep themselves up to date, 2026-12-18)
 background while it's drawn). 0.2.0 was released on 2026-12-19, with phase 23. Next, in
 this order (decided 2026-12-19): phase 29 (background layers), phase 16 (adventures: items
 and puzzles across a world) and phase 27 (a HUD). Phase 29, background layers, is done (2026-12-19). Phase 30, depth (walking behind trees,
-tables and each other), is planned (2026-12-20).
+tables and each other), is planned (2026-12-20), and so
+are phase 31, guessing a scene's walls from its background, to explore, and phase 32, a
+headless mode so AI agents can make and test games for people (2026-12-20).
 
 | # | Phase | State |
 |---|---|---|
@@ -67,6 +69,8 @@ tables and each other), is planned (2026-12-20).
 | 28 | Drawing walls faster | Planned (2026-12-18; §4): the Walls tool gains shapes (rectangle, line, fill, brush sizes), a selection to copy, cut, paste, move and flip, within a scene and between scenes, and wall stamps (saved shapes, with presets); the background view shows the 8-pixel wall grid and a scene's walls by kind while the picture is drawn, and can paint the walls there |
 | 29 | Background layers | Done (2026-12-19; §4): a background drawn as layers (the ground, then paths, buildings, scenery), each its own picture with see-through pixels, so drawing, stamping, erasing or moving on one never touches the others; layers shown and hidden, locked, reordered, renamed, merged; stamp layers that keep each stamp placed as an item to move or remove later; the build flattens them, so the cart and its cost don't change |
 | 30 | Depth: walking behind things | Planned (2026-12-20; §4): actors drawn in depth order (the one lower on the screen in front), scenery that stands in front of a character above its foot line (a tree's top, a table, a house's roof), set on props, stamps and background layers with a foot line drawn on the canvas, the library's pieces and scene templates given theirs, and the cost measured |
+| 31 | Guessing the walls from the picture | Planned (2026-12-20; §4), to explore: a scene's walls guessed from its background (contrast and edges, enclosed shapes, the layers and stamps it was built from, the scene's kind), measured first against the examples' hand-painted walls, then shown as a ghost to fix and apply |
+| 32 | A headless mode for AI agents | Planned (2026-12-20; §4): everything a person does in the editor done from the command line or by an agent (commands with `--json`, maybe an MCP server): games from starters, scenes, actors, scripts and the library; checks and the budget as JSON; the cart played headless with scripted input, screenshots and the watch; a guide for agents made from the schemas; an open editor reloading an agent's changes as one undo step |
 
 ## 1. What exists today
 
@@ -1238,6 +1242,128 @@ the cost is measured with the emulator's DMA timing on.
 
 It builds on phase 23's props and stamps and phase 29's layers. Phase 24's particles should
 take a foot line too, when they come.
+
+### Phase 31 milestones (planned 2026-12-20): guessing the walls from the picture
+
+Drawing a background goes quickly now (stamps, terrains, layers), but painting the walls of
+the scene that uses it is still a cell at a time, and it's mostly copying what the picture
+already shows: the house, the trees, the edge of the water, the platforms' tops. The editor
+can make a first guess. **Walls from the picture** already exists in the background view,
+but it only knows one shade: a cell is a wall when half its pixels are the shade picked. That
+is right for a picture drawn for it and wrong for most others. This phase explores better
+guesses and is open to change: milestone 0 measures them before any of the rest is built.
+It is editor work only: the guess is painted into the same collision grid, so the engine and
+the cart don't change.
+
+The clues a guess can use, roughly from the surest to the least sure:
+- **What the picture was built from.** Phase 23's stamps carry their walls (milestone 5a),
+  and phase 29's layers say what's what: a layer called Buildings or Scenery is mostly
+  walls, a layer called Ground or Paths mostly isn't. A layer could be marked **Walls**,
+  **Not walls** or **Guess**, and a library background could ship with its marks.
+- **Contrast.** Edges where the shade changes sharply, and areas enclosed by them, are likely
+  to be things you bump into; a large even area (grass, sky, a floor) is likely open. Dark
+  outlines round a shape and a shape's own shading both count.
+- **The scene's kind.** In a platformer, the top edge of a solid shape is a floor, a thin
+  ledge is probably one-way and the sky is open; in a top-down scene, an enclosed shape is
+  solid all through; in a shmup, walls are rare at all.
+- **Patterns.** A tile pattern repeated across the picture (a brick, a fence, water) is all
+  one thing, so if one copy is a wall, every copy probably is.
+- **The screen's edges and the doors.** The rim of a room is often a wall, broken where an
+  exit or a door trigger is.
+
+Done when: on the library's backgrounds and the examples' scenes, whose walls were painted by
+hand, the guess gets most cells right (milestone 0 sets the number), and someone new makes a
+scene's walls by taking the guess and fixing a few cells, faster than painting them, without
+reading any docs.
+
+**Milestone 0 first.**
+- (a) A yardstick: every scene in `examples/` and the library's scene templates, whose walls
+  are already painted, as pairs of picture and walls; a score for a guess (cells right, walls
+  missed, walls added, and how many cells a person would have to fix).
+- (b) Try the clues above, alone and together, against the yardstick: the shade rule that
+  exists today, contrast and edges with a threshold, enclosed areas, layers and stamps, the
+  scene's kind, repeated patterns. Note which pictures fool each one.
+- (c) Whether a small learned model is worth it (trained only on our own pictures and walls,
+  run in the editor with no download), or whether plain rules come close enough.
+- (d) How much the person controls: one slider for how eager the guess is, a choice of what
+  counts (layers, shades, edges), or none.
+
+| # | What | State |
+|---|---|---|
+| 0 | The yardstick and the clues: (a)-(d) above, written in `docs/editor.md` with the scores | Planned |
+| 1 | **Guess the walls**: the best guess from milestone 0, shown as a ghost over the scene (each kind in its own colour) before it's applied, then applied as one undo step; to the whole scene, or only inside a selection (phase 28, milestone 2); cells already painted kept or replaced, as a choice | Planned |
+| 2 | Fixing a guess: the ghost's cells clicked to keep or drop before applying; the eagerness slider and the clues to use, the ghost updating as they move; the guess for a platformer's ledges as one-way, ladders where the picture has rungs | Planned |
+| 3 | Marks that help it: a layer marked Walls, Not walls or Guess (phase 29), stamps' walls used as they are, the library's backgrounds marked; a background's guess kept with it so every scene that uses it starts from the same walls | Planned |
+| 4 | Tests and the book: the yardstick's scores as a test that fails if a change makes them worse (`tests/editor/guess_walls.rs`), the ghost, applying and undoing driven in the window; the book's backgrounds and scenes pages | Planned |
+
+It needs nothing from the other planned phases. It sits beside phase 28 (drawing walls
+faster): the guess shown over the background view goes with phase 28's milestone 4, and
+fixing a guess uses phase 28's shapes and selection if they're there.
+
+### Phase 32 milestones (planned 2026-12-20): a headless mode for AI agents
+
+People increasingly ask an AI agent to make things for them: "make me a platformer with three
+levels and a boss", "add a shop to my game", "why does the door in the cave not work?". An
+agent can't use the editor's window, and today it can only edit the project's JSON by hand,
+run `gcs studio build` and hope. Much of what makes the editor easy lives inside the window
+and not in a form an agent can call: New game's starters, adding a library asset with what it
+needs (the shelf, My library), the kits' templates, flattening a background's layers, the
+problems panel's checks, Play and the live watch. This phase gives the studio a headless mode:
+everything a person does in the editor, done from the command line or by an agent over a
+protocol, with answers a program can read, and the cart played and looked at without a window.
+
+The parts:
+- **Project operations without the window.** Create a game from a starter, add scenes,
+  actors, triggers, scripts and events, add from the library or My library (with their needs
+  and variables), set a HUD, paint walls (and phase 31's guess), import a picture, each one
+  the same code the editor runs, so the result is what a person would have made.
+- **Checks an agent can read.** The schemas, the build's errors and the problems panel's
+  warnings as JSON, each with the file, the path in it and a suggested fix; the budget (ROM,
+  RAM, banks, actor slots) as numbers.
+- **Playing headless.** Build and run the cart in COMplete with no window: N frames, scripted
+  buttons and stylus taps, screenshots, the watch's variables and the actors' places read out,
+  the script trace; "play until this variable is set or N frames pass". So an agent can check
+  that the door opens, the coin counts and the boss can be beaten, and show the person a
+  picture or a short clip.
+- **Description for agents.** What every event, option and kind of scene does, the
+  library's contents with their tags and pictures, and the limits, all in a form an agent can
+  read (the schemas plus a guide), so it doesn't have to guess.
+- **The person stays in charge.** An open editor reloads what an agent changed (it already
+  does for pictures and JSON saved by other programs), and an agent's changes are one undo
+  step there, with a note of what was done; nothing a headless run does is lost or hidden.
+
+Done when: an agent given only the headless mode (no window, no hand-written JSON) makes a
+small two-room game from a one-line request, checks it plays by driving it in the emulator,
+and the person opens it in the editor and finds an ordinary project they can carry on with.
+
+**Milestone 0 first.**
+- (a) The shape: `gcs` commands with `--json` output (`gcs project new`, `gcs project add`,
+  `gcs check`, `gcs play`), an MCP server (`gcs mcp`) giving the same operations as tools,
+  or both, one over the other. What the popular agents (Claude Code and others) use best.
+- (b) What has to move out of `gc-editor` into `gc-studio` (or a new crate both use) for the
+  operations to run without egui: starters, the library and shelf, layers, wall painting, the
+  problems checks, the edit commands and their undo steps. List them and their sizes.
+- (c) Edits as operations or as files: an agent sends operations ("add an actor here") that
+  the tool applies and checks, or edits the JSON and the tool checks after. Probably both,
+  with the operations preferred because they keep ids, names and needs right.
+- (d) Headless play: COMplete's `gc-core` without `gc-host`'s window, input scripts, how
+  screenshots and the watch come back, and how long a few seconds of play take.
+- (e) Safety: an agent's work in a project the person has open, two writers at once, and
+  getting back to before the agent started.
+
+| # | What | State |
+|---|---|---|
+| 0 | The shape, what moves, operations or files, headless play and safety: (a)-(e) above, written in `docs/headless.md` | Planned |
+| 1 | The editor's project operations moved out of the window into a crate both use, the editor unchanged to a person (its tests passing as they are) | Planned |
+| 2 | The commands: a game from a starter, scenes, actors, triggers, scripts and events, the library and My library, the HUD, walls, pictures; `gcs check` and the budget, all with `--json` | Planned |
+| 3 | Headless play: build and run for N frames with scripted input, screenshots, the watch and the trace, "play until"; the open BIOS when no dumps are found | Planned |
+| 4 | The agent interface (milestone 0's choice, an MCP server or commands an agent is pointed at), the guide for agents with the events, scenes, limits and the library's catalogue, made from the schemas so it can't fall behind | Planned |
+| 5 | Living with the editor: an open project reloading an agent's changes as one undo step with a note of what was done; a project kept safe from two writers; a snapshot to go back to | Planned |
+| 6 | Tests and the book: each operation against what the editor makes for the same steps; a scripted agent session that makes the two-room game, plays it headless under both BIOSes and opens it in the editor (`tests/editor/headless.rs`); the book's page on using the studio with an AI agent | Planned |
+
+It needs nothing from the other planned phases, but the more of the editor that lives
+outside the window the easier every later phase is to test, so it's worth doing early.
+Later phases add their own operations as they come (phase 31's guess, phase 24's particles).
 
 ## 5. Testing
 
