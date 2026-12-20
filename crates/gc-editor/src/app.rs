@@ -28,6 +28,8 @@ pub use commands::{Ask, AskKind, Asker};
 mod dialogs;
 mod feedback;
 mod library_view;
+mod my_library;
+pub use my_library::{LibEdit, NEW as MY_LIBRARY_NEW};
 mod look;
 mod panels;
 mod shell;
@@ -285,6 +287,8 @@ pub struct App {
     /// Look for layered backgrounds changed elsewhere (after opening and reloading), once no
     /// dialog is up.
     stale_due: bool,
+    /// A My library window: its scratch game's own assets (`app/my_library.rs`).
+    my_library: Option<my_library::LibMode>,
 }
 
 /// What an import says about where the picture went.
@@ -381,6 +385,7 @@ impl App {
             update_at_start: false,
             update_found: None,
             stale_due: false,
+            my_library: None,
         };
         // A folder, or its project.json (Windows' Open with).
         match open.map(|o| project_dir(&o)) {
@@ -829,6 +834,9 @@ impl App {
 
     /// Save: into the project's folder, or (never saved) a folder the person picks.
     pub fn save(&mut self) {
+        if self.is_my_library() {
+            return self.save_my_library();
+        }
         match self.dir.clone() {
             Some(d) => self.save_into(d, false),
             None => self.save_as(),
@@ -837,6 +845,9 @@ impl App {
 
     /// Save a copy in another folder, which the project then lives in.
     pub fn save_as(&mut self) {
+        if self.is_my_library() {
+            return self.save_my_library();
+        }
         let title = if self.dir.is_some() { "Save the project in another folder" } else { "Save the project in a folder" };
         let Some(chosen) = self.ask(AskKind::Folder, title, None, None) else { return };
         match crate::project::target_folder(&chosen, &self.project().name) {
@@ -1444,6 +1455,13 @@ impl eframe::App for App {
         self.reload_pictures(ui);
         self.stale_check();
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
+        if self.is_my_library() && !self.home {
+            egui::Panel::top("my-library").show(ui, |ui| self.my_library_banner(ui));
+        }
+        // Back in front: My library may have changed in another window.
+        if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) && crate::library::my_library_dir().is_some() {
+            crate::library::reload_my_library();
+        }
         self.track_window(ui);
         if self.home {
             egui::CentralPanel::default().show(ui, |ui| self.home_screen(ui));

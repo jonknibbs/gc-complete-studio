@@ -49,6 +49,10 @@ pub enum Action {
     OpenFolder,
     /// Copy the asset into the project, on the shelf.
     Shelve(String),
+    /// Make a new asset for My library: the New dialog named (`New sprite`...).
+    New(&'static str),
+    /// Change My library's asset (its key) in a My library window.
+    Edit(String),
 }
 
 /// A card's size and its picture's.
@@ -117,6 +121,18 @@ pub fn show(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, place_in: Opti
             if dir.is_some() && theme::quiet(ui, "Open folder").on_hover_text("Show My library's folder in Explorer").clicked() {
                 act = Some(Action::OpenFolder);
             }
+            if dir.is_some() {
+                let m = ui.menu_button((theme::icon(icons::PLUS), "New"), |ui| {
+                    for (what, word) in crate::app::MY_LIBRARY_NEW {
+                        if ui.button(word).on_hover_text(format!("A new {} for My library, made in a window of its own; no game changes", word.to_lowercase())).clicked() {
+                            act = Some(Action::New(what));
+                            ui.close();
+                        }
+                    }
+                });
+                m.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "New for My library"));
+                m.response.on_hover_text("Make a sprite, background, song or sound for My library, without a game: drawn, or imported from a picture");
+            }
             let tip = "Choose the folder My library keeps its assets in: a synced or shared one works too";
             if theme::quiet(ui, "Choose folder...").on_hover_text(tip).clicked() {
                 act = Some(Action::ChooseFolder);
@@ -167,7 +183,7 @@ fn cards(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, shown: &[Asset]) 
     let pal = theme::palette(ui);
     if shown.is_empty() {
         if st.heading == Some("My library") && st.search.is_empty() {
-            theme::empty_state(ui, icons::BOOKS, "My library is empty", "Right-click a sprite, background, song or sound in the sidebar and choose Save to My library: then every game of yours can use it.");
+            theme::empty_state(ui, icons::BOOKS, "My library is empty", "Make something for it with + New above, without a game. Or right-click a sprite, background, song or sound in the sidebar and choose Save to My library. Then every game of yours can use it.");
         } else {
             theme::empty_state(ui, icons::BOOKS, "Nothing matches", "Try other words, another tag or All.");
         }
@@ -247,6 +263,12 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
         }
         if theme::primary_icon(ui, icons::PLUS, "Add to game").on_hover_text("Copy it into the game (Undo takes it out)").clicked() {
             act = Some(Action::Add(a.id.clone()));
+        }
+        if a.mine && matches!(a.kind.as_str(), "sprite" | "background" | "music" | "sound") {
+            let tip = "Change My library's own copy, in a window of its own: games with older copies can update them";
+            if theme::icon_text(ui, icons::PENCIL, "Edit in My library").on_hover_text(tip).clicked() {
+                act = Some(Action::Edit(a.id.clone()));
+            }
         }
         if a.kind == "sprite" {
             let label = place_in.map_or("Add and place".to_owned(), |(_, name)| format!("Add and place in {name}"));

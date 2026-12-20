@@ -160,7 +160,8 @@ impl App {
             self.menus(ui);
             if !self.home {
                 ui.add_space(theme::space::M);
-                let title = format!("{}{}", self.project().name, if self.dirty() { " (unsaved)" } else { "" });
+                let unsaved = if self.is_my_library() { self.unsaved_work() } else { self.dirty() };
+                let title = format!("{}{}", self.project().name, if unsaved { " (unsaved)" } else { "" });
                 ui.weak(title).on_hover_text(format!("The cart's name is {} (in Game settings).", self.project().cart_name()));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

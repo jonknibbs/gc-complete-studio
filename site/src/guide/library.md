@@ -87,6 +87,23 @@ you can hear it first.
 Change it and save it again, and other games that have the older copy mark it: **Update
 from My library** in its menu brings the change in.
 
+### Making things for My library, without a game
+
+To build up a collection of art and sound to use later, make it straight into My library. In
+the Library view, **+ New** (beside the folder) makes a sprite, a background, a song or a
+sound effect. It opens in a window of its own: the **My library** window, with the usual
+editors, and a banner across the top. A New sprite or New background can start from a
+picture, with **Import a picture instead...**.
+
+Draw it, then press **Save to My library** in the banner (or Ctrl+S). It's in My library at
+once, and the game in your first window shows it next time you click there. The game itself
+isn't changed. The banner's **+ New** makes another in the same window, and Save saves them
+all.
+
+To change something already in My library, open its card in the Library view and press
+**Edit in My library**. It opens in a My library window; saving it there makes a new
+version, and games that have the older copy can update it.
+
 Scripts, scenes and actors can be saved too: **Save to My library** in a script's or a
 scene's menu, or the books button at the top of an actor's inspector. What they use is
 saved with them: sprites, sounds, backgrounds and the scripts they call. Adding one to

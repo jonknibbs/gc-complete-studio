@@ -166,13 +166,25 @@ impl App {
         let mut ask = None;
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
+            let lib = self.is_my_library();
             for (v, name, glyph) in [(View::Settings, "Game settings", icons::SLIDERS), (View::World, "World", icons::MAP), (View::Variables, "Variables", icons::VARIABLES), (View::Hud(None), "HUD", icons::HEART), (View::Library, "Library", icons::BOOKS)] {
+                // A My library window has no game to set up: only the library.
+                if lib && v != View::Library {
+                    continue;
+                }
                 let on = self.view == v && self.console.is_none();
                 if row(ui, glyph, name, name, on, None).clicked() {
                     ask = Some(Ask::Go(v));
                 }
             }
-            let kinds = self.kinds();
+            let mut kinds = self.kinds();
+            if lib {
+                // Its sprites, backgrounds, songs and sounds, not the scratch game's own.
+                kinds.retain(|k| matches!(k.folder, "sprites" | "backgrounds" | "music" | "sounds"));
+                for k in &mut kinds {
+                    k.items.retain(|i| view_id(&i.view).is_none_or(|id| self.my_library_shows(id)));
+                }
+            }
             let total: usize = kinds.iter().map(|k| k.items.len()).sum();
             // The box stays while a filter is typed, so it can always be cleared.
             if total >= FILTER_FROM || !self.sidebar.filter.is_empty() {
@@ -562,6 +574,10 @@ impl App {
     }
 
     /// The + of a kind: its New dialog.
+    pub(super) fn new_thing_dialog(&mut self, what: &str) {
+        self.new_thing(what);
+    }
+
     fn new_thing(&mut self, what: &str) {
         let p = self.project();
         self.dialog = Some(match what {
@@ -570,11 +586,12 @@ impl App {
             "New music" => Dialog::NewSound(true, format!("Music {}", music::all(p, true).len() + 1), 0),
             "New sound" => Dialog::NewSound(false, format!("Sound {}", music::all(p, false).len() + 1), 0),
             "New sprite" => {
-                let n = assets::all(p, Kind::Sprite).iter().filter(|a| !crate::areas::is_area(&a.v)).count() + 1;
+                // (A My library window counts its own, not its scratch game's.)
+                let n = assets::all(p, Kind::Sprite).iter().filter(|a| !crate::areas::is_area(&a.v) && self.my_library_shows(a.id())).count() + 1;
                 Dialog::NewSprite(NewSprite::new(&format!("Sprite {n}")))
             }
             "Place an actor" => Dialog::PlaceActor,
-            _ => Dialog::NewBackground(format!("Background {}", assets::all(p, Kind::Background).len() + 1), 1, 1, 0),
+            _ => Dialog::NewBackground(format!("Background {}", assets::all(p, Kind::Background).iter().filter(|a| self.my_library_shows(a.id())).count() + 1), 1, 1, 0),
         });
     }
 
