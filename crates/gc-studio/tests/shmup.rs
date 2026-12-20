@@ -280,8 +280,8 @@ fn the_example_plays() {
     plays(&example());
 }
 
-/// The same with the score printed at the top every half second (text.print over the
-/// action): it still keeps up.
+/// The same with the score printed at the top every half second (text.print, over the
+/// example's HUD band since phase 27): it still keeps up.
 #[test]
 fn the_example_plays_with_its_score_printed() {
     let mut f = example();
@@ -314,7 +314,10 @@ fn plays(files: &gc_studio::MemFiles) {
     // Sweep left and right firing for 20 seconds: saucers are shot, and the logic keeps up
     // with every enemy, bomb and laser moving (a tick of logic per tick of the clock).
     let tick = |c: &Console| u16::from_be_bytes([c.sys.peek(ticks), c.sys.peek(ticks + 1)]);
-    let (t0, f0) = (tick(&c), c.sys.frame());
+    // The clock's ticks (Timer1's count, a byte) added up frame by frame.
+    let clock_at = label(&b, "ticks");
+    let (mut clock, mut last) = (0u64, c.sys.peek(clock_at));
+    let t0 = tick(&c);
     let mut busiest = 0;
     let mut hit = false; // a game over puts the lives back to 3, so watch them as it plays
     let mut best = 0; // and the score back to 0
@@ -322,6 +325,9 @@ fn plays(files: &gc_studio::MemFiles) {
         let way = if (i / 90) % 2 == 0 { button::LEFT } else { button::RIGHT };
         c.sys.input_mut().buttons = button::A | way;
         c.frames(1);
+        let now = c.sys.peek(clock_at);
+        clock += now.wrapping_sub(last) as u64;
+        last = now;
         busiest = busiest.max((1..16).filter(|&a| c.active(a)).count());
         hit |= c.var("v_lives") < 3;
         best = best.max(c.var("v_score"));
@@ -333,11 +339,12 @@ fn plays(files: &gc_studio::MemFiles) {
         }
     }
     c.sys.input_mut().buttons = 0;
-    // The clock ticks a little faster than the LCD's frames (60.3 Hz against 59.73): a game
-    // over's restart adds frames of its own, so compare with the frames that ran.
+    // A tick of logic for each of the clock's: the engine drops ticks only when a picture
+    // takes longer than MAX_CATCH_UP of them (and a game over's fade waits without any). At
+    // its busiest the example drops about one in a hundred (10 or 11 of 1,211 before phase
+    // 27's HUD, 11 or 12 after).
     let elapsed = tick(&c).wrapping_sub(t0) as u64;
-    let frames = c.sys.frame() - f0;
-    assert!((frames..=frames + frames / 40).contains(&elapsed), "the logic kept up: {elapsed} ticks in {frames} frames");
+    assert!(elapsed <= clock && clock - elapsed <= clock / 50, "the logic kept up: {elapsed} ticks of logic in {clock} of the clock");
     assert!(busiest >= 8, "busy: {busiest} actors at once");
     assert!(best >= 100, "saucers and darts were shot: score {best}");
     // Whether a bomb found the ship in that sweep is down to timing; held fire, the saucers

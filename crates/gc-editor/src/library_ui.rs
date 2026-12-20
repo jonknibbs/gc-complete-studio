@@ -1,5 +1,5 @@
 //! The Library view (phase 23, milestone 3): the studio's library (`library.rs`) as cards
-//! under their headings (Characters, Enemies, Objects, Collectables, Effects, Backgrounds,
+//! under their headings (Characters, Enemies, Objects, Collectables, Effects, HUD pictures, Backgrounds,
 //! Stamps, Scene templates), filtered by heading, by tag and by a search; a card plays its
 //! animation while the pointer is on it. A card clicked opens the asset large beside the
 //! cards, every animation playing in each of its facings, with its size, what it costs once
@@ -445,6 +445,7 @@ fn one(heading: &str) -> &str {
         "Objects" => "Object",
         "Collectables" => "Collectable",
         "Effects" => "Effect",
+        "HUD pictures" => "HUD picture",
         "Backgrounds" => "Background",
         "Stamps" => "Stamp set",
         "Scene templates" => "Scene template",

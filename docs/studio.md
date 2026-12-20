@@ -105,7 +105,7 @@ Events: `comment`, `control.if`, `control.loop` (counted or forever), `control.w
 `actor.hide`, `actor.set_animation` (optionally waiting for it to end),
 `actor.release_animation`, `actor.set_palette`, `actor.wait_signal`, `actor.set_speed`,
 `actor.launch`, `actor.remove`, `text.show` (at the bottom or the top), `text.choice` (2-4 options, with an optional B cancel; 3-4 are two to a line, up to 13 characters each),
-`text.number` (a number between `min` and `max`, starting at the variable's value), `text.print` (one line at a `column` 0-32, or centred, on a `row` 0-12, in `dark` or `light` ink; a value counts as 6 characters, and the line must fit from its column), `text.clear` (rows `from` to `to`, all by default), `menu` (2-8 options, each a string or `{ "text", "if" }`, at a `row` and `column` or centred, `columns` 1 or 2, `spacing` 1 or 2, `start`, `cancel`, `wrap`, `ink`, `pause` (the game holds still while it is open; Pause, like B, picks the cancel), a `cursor` actor, and the pick into `var` and `engine.choice`; `engine.saved` in an expression is 1 when there's a save), `level.next` and `level.go` (a `level` expression; both with a `transition`: through `levels` in project.json, its `list` of a `scene` with `x`, `y` and `direction`, `after` (the start when left out), `saved` and `password`; `engine.level` is the level playing, 1 for the first, 0 before any and after the last; text shows it, or any engine value, as `{$engine.level}`), `scene.change` (its `transition`: `none`, the default, `fade` or `flash`), `scene.shake` (it waits while the screen shakes), `input.wait` (buttons), `input.attach` (its script compiled as a thread entry of its own) and `input.detach`, `save.save`, `save.load`, `save.if_saved`,
+`text.number` (a number between `min` and `max`, starting at the variable's value), `text.print` (one line at a `column` 0-32, or centred, on a `row` 0-12, in `dark` or `light` ink; a value counts as 6 characters, and the line must fit from its column), `text.clear` (rows `from` to `to`, all by default), `hud.show` and `hud.hide` (the whole HUD, or an `element` by its id: HUD, below), `menu` (2-8 options, each a string or `{ "text", "if" }`, at a `row` and `column` or centred, `columns` 1 or 2, `spacing` 1 or 2, `start`, `cancel`, `wrap`, `ink`, `pause` (the game holds still while it is open; Pause, like B, picks the cancel), a `cursor` actor, and the pick into `var` and `engine.choice`; `engine.saved` in an expression is 1 when there's a save), `level.next` and `level.go` (a `level` expression; both with a `transition`: through `levels` in project.json, its `list` of a `scene` with `x`, `y` and `direction`, `after` (the start when left out), `saved` and `password`; `engine.level` is the level playing, 1 for the first, 0 before any and after the last; text shows it, or any engine value, as `{$engine.level}`), `scene.change` (its `transition`: `none`, the default, `fade` or `flash`), `scene.shake` (it waits while the screen shakes), `input.wait` (buttons), `input.attach` (its script compiled as a thread entry of its own) and `input.detach`, `save.save`, `save.load`, `save.if_saved`,
 `save.erase`, `object.move`, `object.remove`, `object.reset`, `object.carry`, `object.drop`, `object.use`, `inventory.open`, `inventory.tap`, `collectable.if_all`, `collectable.reset`, `raw.bytecode`. Disabled events are left out.
 
 Objects (phase 16, milestone 1; `docs/engine.md`, Objects): `objects` in project.json, keyed
@@ -307,7 +307,7 @@ placing one copies `actor` into a scene, at the place chosen.
 |---|---|
 | `id` | its folder from the library's root (`sprites/enemies/slime`), never changed |
 | `kind` | `sprite`, `background`, `stamps`, `scene`, `actor`; My library adds `music`, `sound`, `script` |
-| `category` | a sprite's heading in the Library view: `character`, `enemy`, `object`, `collectable`, `effect` |
+| `category` | a sprite's heading in the Library view: `character`, `enemy`, `object`, `collectable`, `effect`, `hud` (HUD pictures: phase 27) |
 | `tags` | kinds of game (`top-down`, `platformer`, `shmup`, `touch`) and places (`forest`, `dungeon`, `town`, `space`) |
 | `credit`, `licence` | who made it, and its SPDX licence (`CC0-1.0` for the studio's) |
 | `revision` | raised when the asset changes, so a copy knows a newer one is there |
@@ -483,6 +483,103 @@ Dithering is part of the picture and is drawn as it is; nothing is blended.
 
 A prop must lie at least partly on the scene; one wholly off it is an error. A prop is
 always under every actor and area, since it is part of the background.
+
+## HUD (phase 27)
+
+Decided on 2026-12-19 (phase 27, milestone 0; `docs/engine.md`, HUD, has the engine's side
+and the measurements). The shape of the files; milestone 3 writes the schema
+(`schemas/common.schema.json`, `hud` and `hudElement`) and the rest of the compiler's errors.
+
+**Built so far** (milestones 1 and 2, `crates/gc-studio/src/hud.rs`): `hud` in project.json
+and in a scene, with `place` (`top` when left out), `height` (16), `paper` (0), `scenes`
+(every type when left out) and elements, each with `id`, `x`, `y` and `shown` (true):
+- `text` and `number`, with `ink` (`dark` or `light`). A number's `digits` are 1-6 (5 when
+  left out) and its `pad` `zero` when left out; a value in a text takes 6 cells, padded after.
+- `bar`: `var`, `max` (a number from 1 to 32767, or a variable), `length` (48) and
+  `thickness` (6), `from` (`left`), `full` (3) and `empty` (1), `border` (true: shade 3 round
+  it) and `segments` (0: a pixel's steps).
+- `icons`: `var`, `max` (1-100), `icon` and `empty` (no `empty`: nothing for the rest), `half`
+  (false) and `gap` (1 pixel); or with `beside: true`, one `icon` then `var` as a number of
+  `digits` (2) padded `pad` (`none`), 2 pixels after it and centred on it.
+- `picture`: `picture`.
+
+A picture (`icon`, `empty`, `picture`) is a sprite's id, its idle animation's (or first
+animation's) first frame, or `{ "sprite", "animation", "frame" }`. Its pen 0 is see-through:
+the band's paper, or the scene, and so is a bar's shade 0. The compiler puts a table in a data
+bank for the game's HUD (`g_hud`, shared) and one for each scene's own (`g_hud_<scene>`), with
+each bar's, icons' or picture's strips in an image bank, and names it in each scene's data. A
+variable in the game's HUD must be global; a scene's own may use the scene's variables. Its
+errors: a variable that isn't there, an element past the screen's right edge or out of the band
+(a text or number is 8 pixels tall from its y), a band not a multiple of 8, a character the font
+hasn't, more segments than the bar has room for, an empty icon of another size than the icon, a
+sprite, animation or frame that isn't there, more than 16 elements (each value in a text, and
+a number beside an icon, counts) or 144 bytes of text and pictures (a character takes 1, a
+picture 7, a bar or icons 13).
+
+Since milestone 3: an element's `when` (a condition, as `control.if` takes it) shows it only
+while the condition holds; it starts hidden. Each scene that shows a HUD with conditions gets
+a script of its own, run each tick (a thread of the 8), that shows and hides them. The
+events `hud.show` and `hud.hide` show and hide the whole HUD, or with `element` the element
+with that id (all its parts), in whichever HUD the scene shows; an element hidden while the
+whole HUD is hidden shows again with it. Two elements over each other are an error, and so
+are two of the same id in a HUD and an `element` no HUD has. `Build::usage` counts the HUD
+with the most elements and bytes against the engine's 16 and 144, and estimates the cycles of
+its worst picture, everything in it that can change changing at once (`hud::worst_cycles`);
+the editor's status bar shows a HUD meter when the game has a HUD, and offers **Show the HUD**
+and **Hide the HUD** (the whole HUD, or an element) among the Text events. The schema has
+`hud`, `hudElement` and `hudPicture` (`schemas/common.schema.json`).
+
+Since milestone 4: the library has **HUD pictures** (`library/sprites/hud/`, category `hud`):
+a heart (`idle` full, `empty`), a coin, a gem, a key, a star, a life and a bolt, 8x8, light
+inside and dark round the edge so they read on a white band and a black one. A picture in a
+HUD is a sprite of the game's like any other; the editor adds a library picture to the game
+when one is picked, and the editor's HUD view (`docs/editor.md`, HUD) edits all of the
+above.
+
+Since milestone 5: the editor's kits and starters make HUD elements instead of `text.print`s
+(lives, energy, coins and keys on the game's HUD; `docs/engine.md`, HUD, Milestone 5), and
+`examples/shmup` shows its score and lives in a band.
+
+```json
+"hud": {
+  "place": "top",
+  "height": 16,
+  "paper": 0,
+  "scenes": ["topdown", "platformer", "shmup"],
+  "elements": [
+    { "id": "score", "kind": "number", "x": 4, "y": 4, "var": "score", "digits": 5, "pad": "zero" },
+    { "id": "hearts", "kind": "icons", "x": 140, "y": 3, "var": "lives", "max": 5,
+      "icon": "heart", "empty": "heart_empty" },
+    { "id": "boss", "kind": "bar", "x": 60, "y": 5, "var": "boss_hp", "max": "boss_hp_max",
+      "length": 64, "thickness": 6, "from": "left", "full": 3, "empty": 1, "border": true,
+      "segments": 0, "when": { "flag": "boss_awake" } }
+  ]
+}
+```
+
+- **project.json's `hud`** is the game's HUD: `place` (`top` or `bottom`, a band the camera
+  never covers, or `over` the scene), the band's `height` (8-32, a multiple of 8) and `paper`
+  (a shade), `scenes` (the scene types that show it), and up to 16 `elements`.
+- **A scene's `hud`**: `"game"` (when left out: the game's, if its type is listed), `"none"`,
+  or a HUD of its own in the same shape.
+- **An element**: an `id` (for the events), a `kind`, `x` and `y` (pixels in the band, or on
+  the screen over the scene), `when` (a condition, as `if` takes: shown only while it holds)
+  and `shown` (false: hidden until **Show element**). By kind:
+  - `text`: `text`, with `{$var}` values as `text.print` takes them; the compiler makes the
+    fixed words one element and each value a number element after them.
+  - `number`: `var`, `digits` (1-5) and `pad` (`zero`, `space`, or `none`: as wide as the
+    value, the rest wiped).
+  - `bar`: `var`, `max` (a number or a variable), `length` and `thickness` in pixels, `from`
+    (`left`, `right` or `bottom`), the `full` and `empty` shades, `border` and `segments`.
+  - `icons`: `var`, `max`, the `icon` and `empty` pictures (a sprite's first frame or a
+    library prop), `half` (a half icon a unit), or `beside` (one picture, then the number:
+    "x 12").
+  - `picture`: a `sprite` and `frame`, or a library prop.
+- **Events**: `hud.show` and `hud.hide` (the whole HUD, or an `element`), compiled to HUDSHOW
+  and HUDHIDE; a scene's init begins with HUDSET (its HUD's table in ROM).
+- **Limits**: 16 elements; the band and elements inside the screen and not over each other;
+  a bar's `length` and an icons element's width (the maximum's icons) inside the HUD sheet;
+  the build counts the sheet's pixels and the elements' RAM in `Build::usage`.
 
 ## Background layers (phase 29)
 

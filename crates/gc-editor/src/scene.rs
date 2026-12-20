@@ -83,6 +83,8 @@ pub struct SceneUi {
     pub props: crate::props_ui::PropsUi,
     /// Set when the object selected moved to another scene: open it there.
     pub follow: Option<(String, String)>,
+    /// Set by Edit the HUD: the HUD view to open, the game's (None) or the scene's own.
+    pub open_hud: Option<Option<String>>,
 }
 
 impl SceneUi {
@@ -105,6 +107,7 @@ impl SceneUi {
             save_actor: None,
             props: Default::default(),
             follow: None,
+            open_hud: None,
         }
     }
 
@@ -381,7 +384,30 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
         let z = st.zoom.unwrap_or(fit);
         let tip = if st.tool == Tool::Walls && scene["type"] == "platformer" { PLATFORM_WALLS_HELP } else { help(st.tool) };
         let top = ui.cursor().min;
-        egui::ScrollArea::both().show(ui, |ui| canvas(ui, h, &p, &scene, &sprites, &pj, is_start, images, st, z, tip));
+        // The HUD it shows: a band above or below the scene (the world isn't drawn in it), or
+        // over its first screen.
+        let shown_hud = crate::hud::of_scene(&p, &scene).map(|(w, hv)| {
+            let pv = crate::hud::preview(&p, &w, &hv);
+            let place = pv.hud.as_ref().map(|x| (x.place, x.height as usize, gc_studio::hud::band_y0(x) as usize));
+            (place, crate::hud::alone(&p, &w, &pv))
+        });
+        egui::ScrollArea::both().show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if let Some((Some((gc_studio::hud::Place::Top, ht, y0)), pens)) = &shown_hud {
+                hud_strip(ui, images, pens, *y0, *ht, z);
+            }
+            canvas(ui, h, &p, &scene, &sprites, &pj, is_start, images, st, z, tip);
+            if let Some((Some((gc_studio::hud::Place::Over, ..)), pens)) = &shown_hud
+                && let Some((r, _)) = st.canvas
+            {
+                let tex = images.texture(ui.ctx(), "scene-hud-over", crate::images::hash_pens(pens), || color_image(pens, (0, 0, 200, 160), false, false));
+                let at = Rect::from_min_size(r.min, vec2(200.0 * z, 160.0 * z));
+                ui.painter_at(r).image(tex.id(), at, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            }
+            if let Some((Some((gc_studio::hud::Place::Bottom, ht, y0)), pens)) = &shown_hud {
+                hud_strip(ui, images, pens, *y0, *ht, z);
+            }
+        });
         // A problem shows over the canvas's top, so the canvas never moves under the pointer.
         if let Some(m) = st.problem.clone() {
             let width = room.x.max(120.0);
@@ -1761,6 +1787,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                         })
                         .response
                 });
+                hud_row(ui, h, p, &sid, scene, st);
                 let count = |k: &str| scene[k].as_object().map_or(0, |o| o.len());
                 // In words a newcomer has: doors apart from other triggers, touch regions only
                 // where there are any (or the scene is point and click).
@@ -1812,6 +1839,46 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
     None
 }
 
+/// A HUD's band (rows `y0` to `y0 + ht` of `pens`), drawn as a strip above or below the scene
+/// canvas: the world is drawn beside the band, never under it.
+fn hud_strip(ui: &mut Ui, images: &mut Images, pens: &gc_studio::image::Pens, y0: usize, ht: usize, z: f32) {
+    let strip = pens.crop(0, y0, 200, ht);
+    let (area, r) = ui.allocate_exact_size(vec2(200.0 * z, ht as f32 * z), Sense::hover());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "The HUD's band"));
+    let tex = images.texture(ui.ctx(), &format!("scene-hud-band:{y0}"), crate::images::hash_pens(&strip), || color_image(&strip, (0, 0, 200, ht), false, false));
+    ui.painter_at(area).image(tex.id(), area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    crate::theme::hint(r, "The HUD's band: the screen's rows the world isn't drawn in (open Edit the HUD beside to change it)");
+}
+
+/// The scene's HUD: the game's, none or its own, and Edit the HUD to open it.
+fn hud_row(ui: &mut Ui, h: &mut History, p: &Project, sid: &str, scene: &Value, st: &mut SceneUi) {
+    use crate::hud::{self, Choice};
+    let c = hud::choice(scene);
+    let names = [(Choice::Game, "The game's"), (Choice::None, "None"), (Choice::Own, "Its own")];
+    crate::theme::row(ui, "HUD", |ui| {
+        ui.horizontal(|ui| {
+            ComboBox::from_id_salt("scene-hud")
+                .selected_text(names.iter().find(|n| n.0 == c).map_or("", |n| n.1))
+                .show_ui(ui, |ui| {
+                    for (k, label) in names {
+                        if ui.selectable_label(k == c, label).clicked() && k != c {
+                            h.apply(hud::set_choice(p, sid, k), None);
+                        }
+                    }
+                })
+                .response
+                .on_hover_text("The game's HUD (if it shows on scenes of this type), none, or a HUD of this scene's own: a room's name, a boss's health");
+            if c != Choice::None && ui.button("Edit the HUD").clicked() {
+                st.open_hud = Some((c == Choice::Own).then(|| sid.to_owned()));
+            }
+        })
+        .response
+    });
+    if c == Choice::Game && hud::of_scene(p, scene).is_none() && model::project_json(p)["hud"].is_object() {
+        ui.weak("The game's HUD isn't shown on scenes of this type (the HUD view's types).");
+    }
+}
+
 /// Scene kinds (scene.schema.json, type), as the inspector names them.
 const KINDS: [(&str, &str); 4] = [
     ("topdown", "Walk around: the player moves with the D-pad"),
@@ -1832,12 +1899,12 @@ pub struct Kit {
 fn kits(kind: &str) -> Vec<Kit> {
     let mut out = vec![
         Kit { name: "Pause menu", glyph: crate::icons::PAUSE_MENU, line: "Pause shows Resume, Restart level and Quit to title", about: "Pause opens a menu over the scene, with everything held still: Resume, Restart level and Quit to title. It goes in On entering the scene." },
-        Kit { name: "Lives", glyph: crate::icons::LIVES, line: "Lives on the screen, lost on a hit, then Game over", about: "LIVES and the number at the top left; a hit calls the script Lose a life, which takes one and flashes the player (nothing takes another for a second), and at none goes to a Game over card, then the start. Makes the lives and the card if the game has none." },
-        Kit { name: "Coin", glyph: crate::icons::COIN, line: "A coin to collect, counted on the screen", about: "A coin to collect: touching it counts it and prints COINS n at the top right, with a life every 100 in a game with lives. Coins come back each time the scene starts; Game settings' Collectables changes what one does. Click again for another; drag each where you want it." },
+        Kit { name: "Lives", glyph: crate::icons::LIVES, line: "Hearts in the HUD, lost on a hit, then Game over", about: "Hearts for the lives in the game's HUD (a band at the top, made if the game has none); a hit calls the script Lose a life, which takes one and flashes the player (nothing takes another for a second), and at none goes to a Game over card, then the start. Makes the lives and the card if the game has none." },
+        Kit { name: "Coin", glyph: crate::icons::COIN, line: "A coin to collect, counted in the HUD", about: "A coin to collect: touching it counts it, shown by a coin and the count at the right of the game's HUD, with a life every 100 in a game with lives. Coins come back each time the scene starts; Game settings' Collectables changes what one does. Click again for another; drag each where you want it." },
         Kit { name: "Checkpoint", glyph: crate::icons::CHECKPOINT, line: "Where the player comes back after a pit or hazard", about: "A trigger: entering it makes that the place the player comes back to after a pit or a hazard. Drag it where you want it." },
     ];
     if kind == "topdown" || kind == "platformer" {
-        out.insert(2, Kit { name: "Energy", glyph: crate::icons::ENERGY, line: "An energy count, lost on a hit, instead of lives", about: "ENERGY and the number at the top left, 100 to start; a hit calls the script Lose energy, which takes 25 and flashes the player (nothing takes more for a second), and at none goes to a Game over card, then the start. A game has lives or energy. Makes the energy and the card if the game has none." });
+        out.insert(2, Kit { name: "Energy", glyph: crate::icons::ENERGY, line: "An energy bar in the HUD, lost on a hit, instead of lives", about: "An energy bar in the game's HUD (a band at the top, made if the game has none), 100 to start; a hit calls the script Lose energy, which takes 25 and flashes the player (nothing takes more for a second), and at none goes to a Game over card, then the start. A game has lives or energy. Makes the energy and the card if the game has none." });
         out.push(Kit { name: "Hazard", glyph: crate::icons::HAZARD, line: "Spikes, fire or water: touching it puts the player back", about: "A trigger to drag and size over something deadly: touching it puts the player back where it came into the scene (or at the last checkpoint), and takes a life, or energy, in a game that counts them." });
     }
     if kind == "topdown" || kind == "platformer" {
@@ -1850,7 +1917,7 @@ fn kits(kind: &str) -> Vec<Kit> {
         out.extend([
             Kit { name: "Sword", glyph: crate::icons::SWORD, line: "B swings a sword that hurts enemies", about: "B swings a sword: the script Swing the sword sends a slash the way the player faces. Enemies are hurt by it; the player is hurt by enemies only." },
             Kit { name: "Enemy", glyph: crate::icons::ENEMY, line: "A wandering slime with 3 health", about: "A slime that wanders, with 3 health: each slash of the sword takes one, and at none it goes. Its touch takes a life (the scene gets lives if it has none). Drag it where you want it." },
-            Kit { name: "Key", glyph: crate::icons::KEY, line: "A key to pick up, for a locked door", about: "A key to pick up: KEYS and the number on the second row. Each opens one locked door. Drag it where you want it." },
+            Kit { name: "Key", glyph: crate::icons::KEY, line: "A key to pick up, for a locked door", about: "A key to pick up, shown by a key and the count in the game's HUD. Each opens one locked door. Drag it where you want it." },
             Kit { name: "Locked door", glyph: crate::icons::LOCK, line: "A door that needs a key", about: "A door that blocks the way until the player walks into it with a key, which it uses. Without one it says it's locked. Drag it where you want it." },
             Kit { name: "Heart", glyph: crate::icons::HEART, line: "Gives back a life", about: "A heart to pick up: it gives back a life, up to as many as the game starts with (the scene gets lives if it has none). Drag it where you want it." },
         ]);

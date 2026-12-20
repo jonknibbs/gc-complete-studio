@@ -66,7 +66,7 @@ def lcd(g, scale, under=0):
 
 
 SETS = ['all', 'down', 'up', 'side', 'left']  # the editor's order (assets::SETS)
-CATEGORY_DIR = {'character': 'characters', 'enemy': 'enemies', 'object': 'objects', 'collectable': 'collectables', 'effect': 'effects'}
+CATEGORY_DIR = {'character': 'characters', 'enemy': 'enemies', 'object': 'objects', 'collectable': 'collectables', 'effect': 'effects', 'hud': 'hud'}
 CREDIT = 'Drawn for GC COMplete Studio'
 LICENCE = 'CC0-1.0'
 # An asset's revision, raised whenever it changes (by its id); 1 unless listed. The
@@ -153,7 +153,7 @@ def write_sprites():
 def sprite_sheet(path, scale=4):
     title, label, small = font(28), font(15), font(12)
     kinds = [('character', 'Characters'), ('enemy', 'Enemies'),
-             ('object', 'Objects'), ('collectable', 'Collectables'), ('effect', 'Effects')]
+             ('object', 'Objects'), ('collectable', 'Collectables'), ('effect', 'Effects'), ('hud', 'HUD pictures')]
     width = 1500
     pad = 16
     # Lay out first to know the height.

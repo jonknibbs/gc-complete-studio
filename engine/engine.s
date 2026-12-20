@@ -135,6 +135,7 @@ frame:  call render
 ; Make both pages draw everything again.
 redraw_all:
         mov r4, #$FF
+        mov hud_all, r4         ; the HUD's band and elements too
         movw rr0, #page_cam
         mov r7, #8
 .pc:    mov (rr0)+, r4
@@ -502,6 +503,16 @@ op_print:
 op_cleartxt:
         farcall print_clear
         jmp vm_next
+; HUDSHOW and HUDHIDE (hud.s, hud_vis): r0 1 to show, 0 to hide, r1 the element's id.
+op_hudshow:
+        mov r0, #1
+        br hud_vis_op
+op_hudhide:
+        clr r0
+hud_vis_op:
+        mov r1, (rr12)+
+        farcall hud_vis
+        jmp vm_next
 ; MENU: its cursor actor here (rr10), then the rest in the text bank; the thread waits.
 op_menu:
         call vm_actor
@@ -513,9 +524,21 @@ tx_menu_tick:
         ret
 tx_print_draw:
         mov r4, pt_used
+        or r4, hud_on
+        br z, .out
+        farcall hud_print_draw  ; the HUD (hud.s), then the printed text
+.out:   ret
+; The HUD (hud.s): a scene's HUD from its far pointer (r4: bank, rr0: address; rr0 0: none),
+; and, before each page is drawn, its values looked at and, over the scene, the background
+; restored under what changed.
+tx_hud_set:
+        farcall hud_set
+        ret
+tx_hud_pre:
+        mov r4, hud_on
         cmp r4, #0
         br z, .out
-        farcall print_draw
+        farcall hud_pre
 .out:   ret
 
 ; The motion bank (motion.s): platformer players and actors that move themselves, run at
@@ -705,7 +728,24 @@ udiv:   movw rr8, #0
 ; bl_page (DMVP), for the camera at cam_x, cam_y. The background is in 256x256 blocks, an
 ; image bank each (bg_blocks, bg_cols across): a block's column is the world x's high byte,
 ; and the x in it the low byte, the same down. So the rectangle goes in up to four pieces.
-; Uses r0-r4 and r7-r9.
+; bg_view copies only its rows in the view, for a rectangle that may reach a HUD's band
+; (hud.s), which is drawn on its own. Uses r0-r4 and r7-r9.
+bg_view:
+        mov r4, r1
+        add r4, r3              ; the rectangle's end row
+        mov r7, view_y0
+        cmp r1, r7
+        br nc, .top
+        mov r1, r7              ; from the view's first row,
+.top:   add r7, view_h
+        cmp r7, r4
+        br nc, .end
+        mov r4, r7              ; to its end
+.end:   cmp r1, r4
+        br c, .rows
+        ret                     ; no row of it is in the view
+.rows:  mov r3, r4
+        sub r3, r1
 bg_blit:
         mov bl_x, r0
         mov bl_w, r2
@@ -842,6 +882,11 @@ scene_start:
         mov pt_used, r4
         mov pt_live, r4
         mov pt_live+1, r4
+        mov cam_x, r4           ; the camera at the scene's top-left, with no HUD (hud_set
+        mov cam_x+1, r4         ;   sets the view and moves it)
+        mov cam_y, r4
+        mov cam_y+1, r4
+        mov view_y0, r4
         mov lock, r4
         mov text_open, r4
         mov menu_open, r4
@@ -893,6 +938,12 @@ scene_start:
         mov r0, (rr2)+
         mov r1, (rr2)+
         movw scene_init, rr0
+        mov r0, (rr2)+          ; its HUD's far pointer's address (0: none)
+        mov r1, (rr2)+
+        pushw rr2
+        call far_at
+        call tx_hud_set
+        popw rr2
         movw scene_trigs, rr2
         mov r1, (rr2)+          ; skip the triggers
         clr r0
@@ -2187,7 +2238,7 @@ render: call camera_follow
         clr r1
         mov r2, #SCREEN_W
         mov r3, #SCREEN_H
-        call bg_blit
+        call bg_view
         movw rr0, cam_x
         push r0
         push r1
@@ -2251,6 +2302,7 @@ shake_rect:
 draw_page:
         call dest_page
         mov bl_page, r4
+        call tx_hud_pre
         movw rr12, #page_cam    ; this page's camera: (x, y) at page_cam + 4 * page
         mov r4, back_page
         sll r4
@@ -2285,19 +2337,22 @@ draw_page:
         call wipe_ptr
         movw rr2, #0
         movw @rr8, rr2
-        clr r0
-        clr r1
+        clr r0                  ; the view (the screen less the HUD's band)
+        mov r1, view_y0
         mov r2, #SCREEN_W
-        mov r3, #SCREEN_H
+        mov r3, view_h
         mov r4, text_open
         cmp r4, #0
         br z, .all
-        mov r3, #BOX_Y          ; the box stays: below it,
-        mov r4, tb_top
+        mov r4, tb_top          ; the box stays:
         cmp r4, #0
-        br nz, .all
-        mov r1, #BOX_H          ; or above it
-        mov r3, #SCREEN_H - BOX_H
+        br z, .top
+        mov r3, #BOX_Y          ; the view above it,
+        sub r3, r1
+        br .all
+.top:   add r3, r1              ; or below it
+        mov r1, #BOX_H
+        sub r3, r1
 .all:   call shake_rect
         call bg_blit
         jmp .draw
@@ -2323,7 +2378,11 @@ draw_page:
         dbnz r5, .r
         call pt_restore
 
-.draw:  movw rr10, #actors
+.draw:  movw rr0, cam_y          ; the world row at the view's top, for the actors
+        add r1, view_y0
+        adc r0, #0
+        movw view_cy, rr0
+        movw rr10, #actors
         mov r5, #MAX_ACTORS
 .d:     mov r0, A_FLAGS(rr10)
         bbc r0, #0, .dnj        ; F_ACTIVE
@@ -2358,13 +2417,14 @@ draw_page:
         mov r1, A_Y(rr10)
         mov r4, 6(rr14)
         call add_signed
-        sub r1, cam_y+1
-        sbc r0, cam_y
+        sub r1, view_cy+1       ; in the view, cut at its top and bottom
+        sbc r0, view_cy
         mov r2, 4(rr14)
-        mov r3, #SCREEN_H
+        mov r3, view_h
         call clip
         cmp r2, #0
         br z, .dnj
+        add r0, view_y0
         mov dr_y, r0
         mov dr_h, r2
         mov r4, 2(rr14)
@@ -2453,7 +2513,7 @@ pt_restore:
         mov r2, #SCREEN_W
         mov r3, #8
         call pt_mark
-        call bg_blit
+        call bg_view
 .next:  srl r10
         rrc r11
         add r12, #PT_ROW_H
@@ -2556,8 +2616,10 @@ clip:   bbc r0, #7, .pos
         ret
 
 ; The camera centres the player's hitbox, kept inside the scene: 0 .. scene_w - SCREEN_W
-; across and 0 .. scene_h - SCREEN_H down. It stays put while the text box is open or there
-; is no player.
+; across and 0 .. scene_h - view_h down, in the view (the screen less a HUD's band). cam_y is
+; the world row at the screen's top, view_y0 rows above the view's, so every conversion
+; between the screen and the world stays a subtraction. It stays put while the text box is
+; open or there is no player.
 camera_follow:
         mov r0, text_open
         cmp r0, #0
@@ -2583,10 +2645,16 @@ camera_follow:
         srl r4
         add r1, r4
         adc r0, #0
-        movw rr8, #SCREEN_H / 2
+        clr r8
+        mov r4, view_h
+        srl r4
+        mov r9, r4
         movw rr2, scene_h
-        subw rr2, #SCREEN_H
+        sub r3, view_h
+        sbc r2, #0
         call cam_clamp
+        sub r1, view_y0
+        sbc r0, #0
         movw cam_y, rr0
 .stay:  ret
 

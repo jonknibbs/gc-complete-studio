@@ -28,6 +28,8 @@ pub const KINDS: &[Kind] = &[
     k("text.print", "Print text", "Text"),
     k("text.clear", "Clear text", "Text"),
     k("menu", "Menu", "Text"),
+    k("hud.show", "Show the HUD", "Text"),
+    k("hud.hide", "Hide the HUD", "Text"),
     k("control.if", "If", "Control"),
     k("control.loop", "Repeat", "Control"),
     k("control.while", "Repeat while", "Control"),
@@ -152,6 +154,7 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
         "text.number" => json!({ "var": number, "prompt": "How many?", "min": 0, "max": 99 }),
         "text.print" => json!({ "text": "PRESS START", "row": 9 }),
         "text.clear" => json!({}),
+        "hud.show" | "hud.hide" => json!({}),
         "menu" => json!({ "options": [{ "text": "Start" }, { "text": "Options" }], "row": 7, "var": number }),
         "scene.change" => {
             let s = model::scenes(p).first().map_or(String::new(), |s| s.id().to_owned());
@@ -324,6 +327,13 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
             let into = if e["var"].is_string() { format!(" into {}", var("var")) } else { String::new() };
             format!("Menu [{}]{into}", opts.join(" / "))
         }
+        "hud.show" | "hud.hide" => {
+            let verb = if ty == "hud.show" { "Show" } else { "Hide" };
+            match e["element"].as_str() {
+                Some(el) => format!("{verb} the HUD's {el}"),
+                None => format!("{verb} the HUD"),
+            }
+        }
         "text.clear" => {
             let (from, to) = (e["from"].as_i64().unwrap_or(0), e["to"].as_i64().unwrap_or(gc_studio::engine::PT_ROWS as i64 - 1));
             if from == 0 && to == gc_studio::engine::PT_ROWS as i64 - 1 {
@@ -486,6 +496,37 @@ fn update_file(p: &Project, file: &str, f: impl FnOnce(&mut Value)) -> Project {
     let Some(mut root) = p.read_json(file) else { return p.clone() };
     f(&mut root);
     p.with_json(file, &root)
+}
+
+/// Show the HUD and Hide the HUD events that name the HUD element `from` made to name `to`,
+/// in every file.
+pub fn rename_hud_element(p: &Project, from: &str, to: &str) -> Project {
+    fn walk(v: &mut Value, from: &str, to: &str) -> bool {
+        match v {
+            Value::Object(o) => {
+                let mut changed = false;
+                if matches!(o.get("type").and_then(Value::as_str), Some("hud.show" | "hud.hide")) && o.get("element").and_then(Value::as_str) == Some(from) {
+                    o.insert("element".into(), to.into());
+                    changed = true;
+                }
+                for x in o.values_mut() {
+                    changed |= walk(x, from, to);
+                }
+                changed
+            }
+            Value::Array(a) => a.iter_mut().fold(false, |c, x| walk(x, from, to) | c),
+            _ => false,
+        }
+    }
+    let mut q = p.clone();
+    for path in p.files.keys().filter(|f| f.ends_with(".json")) {
+        if let Some(mut v) = p.read_json(path)
+            && walk(&mut v, from, to)
+        {
+            q = q.with_json(path, &v);
+        }
+    }
+    q
 }
 
 /// Insert `e` into the list at `list` (made if needed), at `index` or the end.

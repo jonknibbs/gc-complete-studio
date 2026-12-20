@@ -396,3 +396,74 @@ tap_res:    .ds 1               ; TAP: what the tap was on (0 nothing, 1 the pla
 tap_actor:  .ds 1               ; TAP: that actor's slot, for TALK
 tap_d:      .ds 2               ; TAP: how far the nearest actor so far is
 tap_end:
+; The HUD (hud.s; docs/engine.md, HUD): elements kept up to date by the engine, in a band at
+; the top or bottom of the screen that the world isn't drawn in, or over the scene. A scene's
+; data names its HUD's table (hud_set copies it here): the place, the band's height and paper,
+; the element count and the text's length, then EL_SIZE bytes an element, then the text
+; (with each bar's, icons' or picture's X_* bytes among it).
+HUD_MAX = 16                    ; elements
+HUD_TEXT = 144                  ; bytes of the elements' fixed text and X_* bytes
+EL_SIZE = 10
+E_KIND = 0                      ; EK_*
+E_FLAGS = 1                     ; EF_*
+E_X = 2                         ; its first cell's screen x and y (the band's rows are the
+E_Y = 3                         ;   screen's)
+E_VAR = 4                       ; a number's, bar's or icons' variable (an index into vars)
+E_LEN = 5                       ; its cells: a number's digits, or its text's length
+E_STYLE = 6                     ; ES_*
+E_TEXT = 7                      ; its text, or its X_* bytes, from hud_text
+E_LAST = 8                      ; a number's value when last looked at, a bar's or icons'
+                                ;   split (fill_of), a picture's width (word)
+EK_TEXT = 0
+EK_NUMBER = 1
+EK_BAR = 2                      ; a bar: its full strip to the split, its empty strip after
+EK_ICONS = 3                    ; icons: the same, the strips pictures repeated
+EK_PIC = 4                      ; a picture: its full strip, whole
+X_BANK = 0                      ; a bar's, icons' or picture's bytes in hud_text: the image
+X_FX = 1                        ;   bank of its strips, the full strip's place on it,
+X_FY = 2
+X_EX = 3                        ;   the empty strip's,
+X_EY = 4
+X_W = 5                         ;   its size on the screen,
+X_H = 6
+X_N = 7                         ;   the units it is drawn in (fill_of),
+X_STEP = 8                      ;   the pixels a unit, a half unit's (ES_HALF), those before
+X_HW = 9                        ;   the first unit,
+X_OFF = 10
+X_MAX = 11                      ;   and its maximum: a number, or (ES_MAXVAR) a variable's
+                                ;   index in its low byte (word, high byte first)
+EF_SHOWN = 1
+EF_DRAW = 2                     ; << the page: still to be drawn on page 0 (2) or 1 (4)
+EF_WIPE = 8                     ; << the page: over the scene, its background still to be
+                                ;   restored on page 0 (8) or 1 (16)
+ES_PAD = 3                      ; a number's padding: 0 none (the value, then spaces), 1
+ES_ZERO = 1                     ;   zeros before it, 2 spaces before it
+ES_SPACE = 2
+ES_LIGHT = $80                  ; light ink
+ES_FROM = 3                     ; where a bar fills from: the left (0), the right (1) or
+FROM_LEFT = 0                   ;   the bottom (2)
+FROM_RIGHT = 1
+FROM_BOTTOM = 2
+ES_HALF = 4                     ; two units an icon: the second at X_HW
+ES_MAXVAR = 8                   ; the maximum is a variable
+HUD_OVER = 1                    ; hud_on: over the scene
+HUD_TOP = 2                     ;   a band at the top
+HUD_BOTTOM = 3                  ;   at the bottom
+hud_on:     .ds 1               ; 0: no HUD, else HUD_*
+hud_h:      .ds 1               ; the band's height (a multiple of 4)
+hud_paper:  .ds 1               ; its shade (0-3)
+hud_n:      .ds 1               ; elements
+hud_tlen:   .ds 1               ; bytes of text
+hud_y0:     .ds 1               ; the band's first screen row
+hud_all:    .ds 1               ; bit n: page n draws the band and every element again
+hud_dirty:  .ds 1               ; bit n: page n has an element to draw (hud_pre)
+hud_mark:   .ds 2               ; hud_draw: the rows of printed text marked on this page
+hud_pg:     .ds 1               ; hud_draw: not 0 when this page draws it all
+view_y0:    .ds 1               ; the world's part of the screen (the view): its first
+view_h:     .ds 1               ;   row and its height (0 and SCREEN_H without a band)
+view_cy:    .ds 2               ; draw_page: the world row at the view's top (cam_y + view_y0)
+hud_els:    .ds EL_SIZE * HUD_MAX
+hud_text:   .ds HUD_TEXT
+hud_ids:    .ds HUD_MAX         ; each element's id, for HUDSHOW and HUDHIDE (0: none)
+hud_hide:   .ds 1               ; not 0: the whole HUD is hidden (HUDHIDE $FF)
+hud_end:

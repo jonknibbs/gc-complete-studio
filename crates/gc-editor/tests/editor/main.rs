@@ -20,6 +20,7 @@ mod collectables;
 mod events;
 mod feedback;
 mod first_time;
+mod hud;
 mod import;
 mod keys;
 mod layers;

@@ -79,3 +79,46 @@ fn point_and_click_answers_a_tap() {
     shot(&c, "point-and-click-talk");
     assert_ne!(c.sys.peek(open), 0, "the villager talks");
 }
+
+/// The HUD the starter's kits made, on the page the LCD shows, as the editor's preview draws
+/// it (`hud::alone`, each variable at its initial value): every pixel it draws, the band's
+/// paper too.
+fn hud_matches_the_preview(s: Starter) {
+    use gc_editor::hud;
+    let (_, name, _) = STARTERS.iter().find(|(x, ..)| *x == s).unwrap();
+    let p = new_game(name, s);
+    let (_, c) = boot(s);
+    let j = gc_editor::model::project_json(&p);
+    let start = gc_editor::model::scene_by_id(&p, j["start"]["scene"].as_str().unwrap()).unwrap();
+    let (which, h) = hud::of_scene(&p, &start.scene).unwrap_or_else(|| panic!("{name}: no HUD"));
+    let pv = hud::preview(&p, &which, &h);
+    assert!(pv.problem.is_none(), "{name}: {:?}", pv.problem);
+    let want = hud::alone(&p, &which, &pv);
+    let page = (c.sys.peek(gc_core::regs::LCDC) >> 6 & 1) as usize;
+    let vram = c.sys.bus().vram();
+    let pen = |x: usize, y: usize| vram[0x2000 * page + 40 * x + y / 4] >> (6 - 2 * (y % 4)) & 3;
+    let mut drawn = 0;
+    for y in 0..160 {
+        for x in 0..200 {
+            let w = want.px[y * 200 + x];
+            if w == gc_editor::layers::CLEAR {
+                continue;
+            }
+            drawn += 1;
+            if pen(x, y) != w {
+                shot(&c, &format!("{name}-hud"));
+                panic!("{name}: the HUD at {x}, {y} is pen {}, the preview {w}", pen(x, y));
+            }
+        }
+    }
+    assert!(drawn > 0, "{name}: the preview draws something");
+}
+
+/// Phase 27, milestone 5: each starter's lives, energy, coins or keys are on the HUD, and
+/// the console draws it as the editor shows it.
+#[test]
+fn each_starters_hud_is_drawn_as_the_editor_shows_it() {
+    for s in [Starter::TopDown, Starter::Platformer, Starter::Shmup, Starter::PointClick] {
+        hud_matches_the_preview(s);
+    }
+}

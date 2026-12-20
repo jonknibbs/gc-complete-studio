@@ -365,6 +365,7 @@ pub fn heading(a: &Asset) -> &'static str {
         ("sprite", Some("enemy")) => "Enemies",
         ("sprite", Some("collectable")) => "Collectables",
         ("sprite", Some("effect")) => "Effects",
+        ("sprite", Some("hud")) => "HUD pictures",
         ("sprite", _) => "Objects",
         ("background", _) => "Backgrounds",
         ("stamps", _) => "Stamps",
@@ -376,7 +377,7 @@ pub fn heading(a: &Asset) -> &'static str {
 }
 
 /// The headings, in the order the Library view shows them.
-pub const HEADINGS: [&str; 10] = ["My library", "Characters", "Enemies", "Objects", "Collectables", "Effects", "Actors", "Backgrounds", "Stamps", "Scene templates"];
+pub const HEADINGS: [&str; 11] = ["My library", "Characters", "Enemies", "Objects", "Collectables", "Effects", "HUD pictures", "Actors", "Backgrounds", "Stamps", "Scene templates"];
 
 fn json_part(a: &Asset) -> Result<Value, String> {
     let (bytes, _) = part(a, ".json").ok_or_else(|| format!("{} has no JSON file", a.id))?;

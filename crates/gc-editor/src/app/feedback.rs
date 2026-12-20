@@ -478,7 +478,7 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
         kib(u.code_limit.saturating_sub(u.code)),
     );
     let share = |a: usize, b: usize| a as f32 / b.max(1) as f32;
-    let meters = [
+    let mut meters = vec![
         ("Code", share(u.code, u.code_limit), game_share, format!("{} / {} KiB", kib(u.code), kib(u.code_limit)), code_hint),
         (
             "Banks",
@@ -503,6 +503,21 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
             "The variables ticked \"saved\": a flag takes 1 bit, a number 16, or fewer with a range.".to_owned(),
         ),
     ];
+    // The HUD's room in the engine, shown when the game has one: the fuller of its elements
+    // and its bytes, in the HUD that takes the most.
+    if u.hud_elements > 0 {
+        let full = share(u.hud_elements, u.hud_element_limit).max(share(u.hud_bytes, u.hud_byte_limit));
+        let frame = u.hud_worst_cycles as f64 / gc_studio::engine::FRAME_CYCLES as f64 * 100.0;
+        meters.push((
+            "HUD",
+            full,
+            full,
+            format!("{} / {} elements, {} / {} bytes", u.hud_elements, u.hud_element_limit, u.hud_bytes, u.hud_byte_limit),
+            format!(
+                "The HUD with the most in it: its elements (each value in a text, and a number beside an icon, is one more) and the bytes its text and pictures take (a character 1, a picture 7, a bar or icons 13). If everything in it that can change did at once, drawing it again would take about {frame:.0}% of a frame."
+            ),
+        ));
+    }
     // Right to left: the last meter first.
     for (name, full, warn, text, about) in meters.into_iter().rev() {
         let colour = if warn >= 0.9 {

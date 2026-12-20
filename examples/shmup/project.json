@@ -34,5 +34,16 @@
       "initial": 3,
       "description": "Hits the ship can take."
     }
+  },
+  "hud": {
+    "place": "top",
+    "height": 8,
+    "paper": 3,
+    "elements": [
+      { "id": "score_label", "kind": "text", "text": "SCORE", "x": 4, "y": 0, "ink": "light" },
+      { "id": "score", "kind": "number", "var": "v_score", "digits": 5, "x": 38, "y": 0, "ink": "light" },
+      { "id": "lives", "kind": "icons", "var": "v_lives", "max": 3, "icon": { "sprite": "sp_hud_heart" },
+        "empty": { "sprite": "sp_hud_heart", "animation": "empty" }, "gap": 1, "x": 170, "y": 0 }
+    ]
   }
 }

@@ -40,6 +40,7 @@ fn ram_blocks_stay_apart_and_inside_extended_ram() {
         ("scene_ram_end", "pt_cells"),
         ("pt_end", "menu_open"),
         ("mn_end", "cur_room"),
+        ("tap_end", "hud_on"),
     ];
     for (end, next) in order {
         assert!(
@@ -50,7 +51,7 @@ fn ram_blocks_stay_apart_and_inside_extended_ram() {
             l(end) - l(next)
         );
     }
-    assert!(l("objects_end") <= 0xF3FC, "the objects' RAM runs into the BIOS's store's signature at $F3FC");
+    assert!(l("hud_end") <= 0xF3FC, "the HUD's RAM runs into the BIOS's store's signature at $F3FC");
     assert_eq!(l("actor_ext"), l("actors") + constant(&b, "A_EXT"), "actor_ext is A_EXT bytes after actors");
     // A save or password reaches the level as variable $FFFF: the word just below vars.
     assert_eq!(l("cur_level"), l("vars") - 2, "cur_level is the word below vars");

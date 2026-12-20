@@ -15,6 +15,8 @@ pub mod duplicate;
 pub mod events;
 pub mod expr;
 pub mod history;
+pub mod hud;
+pub mod hud_ui;
 pub mod icons;
 pub mod images;
 pub mod instance;

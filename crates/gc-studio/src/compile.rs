@@ -4,6 +4,7 @@
 //! what the later ones need; a stage that finds errors ends the build.
 
 use super::*;
+use crate::hud;
 
 pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     let sy = symbols(p, r)?;
@@ -26,13 +27,22 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
         .filter_map(|(s, key)| backgrounds.iter().find(|(k, _)| k == key).map(|(_, px)| (s.id.clone(), px.clone())))
         .collect();
     let mut spr = sprites(p, &sheets, &scene_size, &names, r)?;
+    let huds = huds(p, &sy, &sheets, &mut spr.t, r);
     let mut ib = image_banks(files, p, &mut spr.t, backgrounds, icon, r)?;
-    let sc = scripts(p, &sy, &sv, &names, spr.launch_sprites.clone(), &scene_size, r)?;
+    let sc = scripts(p, &sy, &sv, &names, spr.launch_sprites.clone(), &scene_size, &huds, r)?;
     let world = World { scene_bg, scene_size, scene_grid, scene_actors: spr.scene_actors };
-    let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, r);
+    let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, &huds, r);
     let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, r)?;
     let mut b = finish(p, s, &sy, &sv, &spr.t, &ib, data, r)?;
     b.baked = baked;
+    for (_, h, recs) in &huds.tables {
+        let u = &mut b.usage;
+        u.hud_elements = u.hud_elements.max(recs.len());
+        u.hud_bytes = u.hud_bytes.max(hud::bytes(recs));
+        u.hud_worst_cycles = u.hud_worst_cycles.max(hud::worst_cycles(h, recs));
+    }
+    b.usage.hud_element_limit = hud::MAX_ELEMENTS;
+    b.usage.hud_byte_limit = hud::MAX_TEXT;
     Some(b)
 }
 
@@ -596,6 +606,106 @@ impl BankAlloc {
     }
 }
 
+/// The HUDs (docs/engine.md, HUD): the game's, shared by the scenes that show it, and each
+/// scene's own, as the engine's records (`tables`: a label, the HUD and its records), and the
+/// table each scene shows, if any.
+struct Huds {
+    tables: Vec<(String, hud::Hud, Vec<hud::Record>)>,
+    scene: Vec<Option<usize>>,
+    /// Each element id's number (1-254, in the order they come), the same in every HUD:
+    /// HUDSHOW's and HUDHIDE's operand, and each record's in hud_ids.
+    ids: HashMap<String, u8>,
+}
+
+/// The HUDs' records, their bars', icons' and pictures' strips added to the images.
+fn huds(p: &Project, sy: &Symbols, sheets: &HashMap<String, SpriteSheet>, t: &mut Tables, r: &mut Report) -> Huds {
+    let syms = &sy.syms;
+    let mut out = Huds { tables: vec![], scene: vec![], ids: HashMap::new() };
+    let mut game: Option<Option<usize>> = None;
+    for sc in &p.scenes {
+        let Some(h) = hud::of_scene(p.hud.as_ref(), &sc.hud, sc.kind) else {
+            out.scene.push(None);
+            continue;
+        };
+        let own = matches!(sc.hud, hud::SceneHud::Own(_));
+        if !own && let Some(done) = game {
+            out.scene.push(done);
+            continue;
+        }
+        let label = if own { format!("g_hud_{}", sc.id) } else { "g_hud".to_owned() };
+        let var = |id: &str| match syms.get(id) {
+            Some(Sym::Global(i)) => Ok(*i),
+            Some(Sym::SceneVar { scene, slot }) if own && *scene == sc.id => Ok(*slot),
+            _ => Err(format!("there is no {}variable \"{id}\"", if own { "" } else { "global " })),
+        };
+        let pic = |pr: &hud::PicRef| {
+            let prop = props::Prop { id: String::new(), sprite: pr.sprite.clone(), animation: pr.animation.clone(), facing: None, frame: Some(pr.frame), x: 0, y: 0, flip: false, walls: false, shades: [1, 2, 3] };
+            prop_frame(sheets, p, &prop).map(|(px, _)| px)
+        };
+        let made = match hud::records(h, &var, &pic) {
+            Ok(mut recs) => {
+                for rec in &mut recs {
+                    if let hud::Cells::Art(a) = &mut rec.cells {
+                        a.image = Some(t.image(a.sheet()));
+                    }
+                }
+                out.tables.push((label, h.clone(), recs));
+                Some(out.tables.len() - 1)
+            }
+            Err(m) => {
+                r.error(if own { &sc.file } else { "project.json" }, format!("hud: {m}"));
+                None
+            }
+        };
+        if !own {
+            game = Some(made);
+        }
+        out.scene.push(made);
+    }
+    for (_, h, _) in &out.tables {
+        for e in &h.elements {
+            let n = out.ids.len() + 1;
+            if n < 255 {
+                out.ids.entry(e.id.clone()).or_insert(n as u8);
+            }
+        }
+    }
+    if out.ids.len() >= 254 {
+        r.error("project.json", "hud: the HUDs' elements have more than 253 different ids".into());
+    }
+    out
+}
+
+/// A scene's HUD's conditions (`when`) as a script run each tick: each such element shown
+/// while its condition holds and hidden while it doesn't (HUDSHOW and HUDHIDE change only what
+/// changes). None when its HUD has none.
+fn hud_conditions(p: &Project, huds: &Huds, si: usize) -> Option<project::Script> {
+    let (_, h, _) = &huds.tables[huds.scene[si]?];
+    let sc = &p.scenes[si];
+    let own = matches!(sc.hud, hud::SceneHud::Own(_));
+    let s = |t: &str| json::Value::Str(t.to_owned());
+    let mut events = vec![];
+    let mut path = String::new();
+    for (k, e) in h.elements.iter().enumerate() {
+        let Some((cond, at)) = &e.when else { continue };
+        if path.is_empty() {
+            path = at.clone();
+        }
+        let vis = |ty: &str, tag: &str| json::Value::Obj(vec![("id".into(), s(&format!("_hud_{}_{k}_{tag}", sc.id))), ("type".into(), s(ty)), ("element".into(), s(&e.id))]);
+        events.push(json::Value::Obj(vec![
+            ("id".into(), s(&format!("_hud_{}_{k}", sc.id))),
+            ("type".into(), s("control.if")),
+            ("condition".into(), cond.clone()),
+            ("then".into(), json::Value::Arr(vec![vis("hud.show", "s")])),
+            ("else".into(), json::Value::Arr(vec![vis("hud.hide", "h")])),
+        ]));
+    }
+    if events.is_empty() {
+        return None;
+    }
+    Some(project::Script { file: if own { sc.file.clone() } else { "project.json".into() }, path, events: json::Value::Arr(events) })
+}
+
 /// The image banks: backgrounds in blocks, sprite frames placed, samples.
 struct ImageBanks {
     alloc: BankAlloc,
@@ -718,10 +828,12 @@ struct Scripts {
     scene_init: Vec<Option<String>>,
 }
 
-fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_sprites: HashMap<String, usize>, scene_size: &[(usize, usize)], r: &mut Report) -> Option<Scripts> {
+#[allow(clippy::too_many_arguments)]
+fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_sprites: HashMap<String, usize>, scene_size: &[(usize, usize)], huds: &Huds, r: &mut Report) -> Option<Scripts> {
     let (syms, nglobal) = (&sy.syms, sy.nglobal);
     let (save, pass, pass_bytes) = (&sv.save, &sv.pass, sv.pass_bytes);
     let mut g = Gen::new(syms);
+    g.hud_ids = huds.ids.clone();
     g.anims = names.anims.clone();
     g.signals = names.signals.clone();
     g.player_sprite = p.player_sprite.clone();
@@ -860,7 +972,8 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
     let mut scene_init: Vec<Option<String>> = vec![];
     let mut owners: Vec<Option<usize>> = vec![];
     for (si, s) in p.scenes.iter().enumerate() {
-        scene_init.push(scene_scripts(&mut g, s, nglobal, &mut bodies, &mut entries, r));
+        let when = hud_conditions(p, huds, si);
+        scene_init.push(scene_scripts(&mut g, s, nglobal, when.as_ref(), &mut bodies, &mut entries, r));
         owners.resize(bodies.len(), Some(si));
     }
     // Scripts compiled inside others (input.attach's) are thread entries of their own, and
@@ -914,7 +1027,7 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
 
 /// One scene's scripts: its actors', triggers', touch regions' and its own, and its init
 /// script, which also sets its variables and starts its threads (its label, if it has one).
-fn scene_scripts(g: &mut Gen, s: &project::Scene, nglobal: usize, bodies: &mut Vec<(String, Body)>, entries: &mut Vec<(String, String)>, r: &mut Report) -> Option<String> {
+fn scene_scripts(g: &mut Gen, s: &project::Scene, nglobal: usize, hud_when: Option<&project::Script>, bodies: &mut Vec<(String, Body)>, entries: &mut Vec<(String, String)>, r: &mut Report) -> Option<String> {
     let fail = |r: &mut Report, e: Diag| r.errors.push(e);
     let mut threads = 1;
     let mut pro: Vec<String> = vec![];
@@ -1027,6 +1140,17 @@ fn scene_scripts(g: &mut Gen, s: &project::Scene, nglobal: usize, bodies: &mut V
         entries.push((s.file.clone(), label));
         threads += 1;
     }
+    if let Some(w) = hud_when {
+        // The HUD's conditions (hud_conditions), a thread of their own.
+        let label = format!("g_hw_{}", s.id);
+        match g.compile(&cx, &label, &[], Some(w), End::EveryTick) {
+            Ok(b) => bodies.push((label.clone(), b)),
+            Err(e) => fail(r, e),
+        }
+        pro.push(format!("OP_START, w:{label}"));
+        entries.push((s.file.clone(), label));
+        threads += 1;
+    }
     for t in &s.triggers {
         for (slot, tag) in [(&t.enter, "te"), (&t.leave, "tl")] {
             if let Some(sc) = slot {
@@ -1115,7 +1239,7 @@ struct Chunk {
 /// The source up to `g_end`: the engine and the tables in its banks ($20-$21), with a far
 /// pointer for each chunk, and the chunks for the data banks.
 #[allow(clippy::too_many_arguments)]
-fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<String, usize>, w: &World, sc: &Scripts, t: &Tables, ib: &ImageBanks, r: &mut Report) -> (String, Vec<Chunk>) {
+fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<String, usize>, w: &World, sc: &Scripts, t: &Tables, ib: &ImageBanks, huds: &Huds, r: &mut Report) -> (String, Vec<Chunk>) {
     let sprite = |id: &str| p.sprites.iter().find(|s| s.id == id);
     let syms = &sy.syms;
     let scene_grid = &w.scene_grid;
@@ -1206,9 +1330,26 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
     // keep a far pointer to each (engine/ram.s, farptr).
     let mut chunks: Vec<Chunk> = vec![];
     let local = scene_local(p, bodies, owners, customs, scene_init, w);
+    // HUDs (docs/engine.md, HUD): a table in a data bank for the game's, shared by the scenes
+    // that show it, and one for each scene's own; a scene's data names its far pointer.
+    for (label, h, recs) in &huds.tables {
+        let (mut lines, size) = hud::table(
+            h,
+            recs,
+            &|i| {
+                let pl = placed[i].as_ref().expect("placed");
+                (pl.bank, pl.x as u8, pl.y as u8)
+            },
+            &|id| huds.ids.get(id).copied().unwrap_or(0),
+        );
+        lines.insert(0, format!("{label}__d:"));
+        line(&format!("{label}: farptr {label}__d"));
+        chunks.push(Chunk { lines, size, what: "a HUD".into() });
+    }
+    let scene_hud: Vec<String> = huds.scene.iter().map(|s| s.map_or_else(|| "0".to_owned(), |i| huds.tables[i].0.clone())).collect();
     for (si, sc) in p.scenes.iter().enumerate() {
         line(&format!("g_sc_{}: farptr g_scd_{}", sc.id, sc.id));
-        chunks.push(scene_chunk(sc, si, w, bg_blocks, &grids, scene_init, &local[si], r));
+        chunks.push(scene_chunk(sc, si, w, bg_blocks, &grids, scene_init, &scene_hud[si], &local[si], r));
     }
     for (i, grid) in grids.iter().enumerate() {
         let mut lines = vec![format!("g_grid_{i}:")];
@@ -1304,7 +1445,7 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
     (s, chunks)
 }
 
-/// A scene's data (engine/ram.s): its size, background blocks, collision, init script,
+/// A scene's data (engine/ram.s): its size, background blocks, collision, init script, HUD,
 /// triggers, actor records and touch regions.
 /// Per scene, the scripts whose far pointers go in its data rather than the engine's banks:
 /// its own, which nothing outside the scene names. The engine copies a scene's data to
@@ -1359,7 +1500,7 @@ fn scene_local(p: &Project, bodies: &[(String, Body)], owners: &[Option<usize>],
 }
 
 #[allow(clippy::too_many_arguments)]
-fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<String, (usize, Vec<u8>)>, grids: &[&Vec<u8>], scene_init: &[Option<String>], local: &[String], r: &mut Report) -> Chunk {
+fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<String, (usize, Vec<u8>)>, grids: &[&Vec<u8>], scene_init: &[Option<String>], hud: &str, local: &[String], r: &mut Report) -> Chunk {
     let (scene_size, scene_grid, scene_actors) = (&w.scene_size, &w.scene_grid, &w.scene_actors);
     let mut l: Vec<String> = vec![];
     let mut n = 0usize;
@@ -1374,6 +1515,7 @@ fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<St
     db(&mut l, &mut n, 1 + blocks.len(), format!(".db {cols}, {}", blocks.iter().map(|b| format!("${b:02X}")).collect::<Vec<_>>().join(", ")));
     db(&mut l, &mut n, 3, format!("farptr g_grid_{}", grids.iter().position(|g| *g == &scene_grid[si]).unwrap()));
     db(&mut l, &mut n, 2, format!(".dw {}", scene_init[si].as_deref().unwrap_or("0")));
+    db(&mut l, &mut n, 2, format!(".dw {hud}"));
     db(&mut l, &mut n, 1, format!(".db {}", sc.triggers.len()));
     for tr in &sc.triggers {
         let (x, y, w, h) = tr.rect;
@@ -1621,6 +1763,7 @@ fn finish(p: &Project, s: String, sy: &Symbols, sv: &SaveLayout, t: &Tables, ib:
         flag_limit: engine::ram::MAX_FLAGS,
         save_bits,
         save_bit_limit: SAVE_BITS,
+        ..Usage::default()
     };
     Some(Build { rom, sym, map, source: s, consts, warnings: vec![], summary, usage, baked: vec![] })
 }

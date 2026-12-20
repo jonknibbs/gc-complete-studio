@@ -143,12 +143,15 @@ scene. The canvas doesn't show it, since it appears only when the game is paused
 In a scene with a player, **Lives** in **Add to the scene** gives the player lives:
 
 - The game gets a **lives** variable, 3 at the start, unless it has one.
-- **On entering the scene** prints LIVES and the number at the top left.
+- The game's **HUD** shows them as hearts, in a band across the top of the screen that the
+  game makes if it has none. **HUD** in the sidebar moves and changes it; a title or another
+  card shows none.
+- **On entering the scene** sets **hurt** to 0, so nothing hurts the player as it arrives.
 - **When the player is hit** calls the custom script **Lose a life** (under Scripts at the
-  left), which takes a life, prints the number again and flashes the player, who can't lose
-  another for a second (the game's **hurt** variable is 1 meanwhile). With none left, the
-  game goes to a **Game over** card, which it makes if the game has none: it puts the lives
-  back to full and goes to the start.
+  left), which takes a life (the HUD loses a heart by itself) and flashes the player, who
+  can't lose another for a second (the game's **hurt** variable is 1 meanwhile). With none
+  left, the game goes to a **Game over** card, which it makes if the game has none: it puts
+  the lives back to full and goes to the start.
 - If the start has no player (a title card or a menu), it puts the lives back too as it
   starts, so a new game always has them all.
 
@@ -164,9 +167,9 @@ does that itself.
 A game has one or the other: once it has energy, **Lives** is greyed, and the other way round.
 
 - The game gets an **energy** variable, 100 at the start, unless it has one.
-- **On entering the scene** prints ENERGY and the number at the top left.
-- **When the player is hit** calls the custom script **Lose energy**, which takes 25, prints
-  the number again and flashes the player, who can't lose more for a second. At none, the
+- The game's **HUD** shows it as a bar, full at 100, in the band across the top of the screen.
+- **When the player is hit** calls the custom script **Lose energy**, which takes 25 and
+  flashes the player, who can't lose more for a second. At none, the
   game goes to the **Game over** card, which puts the energy back to full.
 
 Change how much a hit takes in **Lose energy** itself. A pit or a hazard calls it too.
@@ -183,9 +186,9 @@ characters).
 **Coin**, in **Add to the scene**, places a coin, a [collectable](collectables.md), in a free
 spot. Add it again for another, and drag each where you want it. The first makes the kind
 **Coin**, which comes back each time its scene starts, and the game's **coins** variable.
-Touching a coin adds one to **coins** and prints COINS and the number at the top right; in a
-game with lives, every 100 coins is a life. The scene prints the count as it starts, and a
-start with no player puts it back to 0. Change what a coin does in Game settings'
+Touching a coin adds one to **coins**, which a coin and the count show at the right of the
+game's **HUD**; in a game with lives, every 100 coins is a life. A start with no player puts
+it back to 0. Change what a coin does in Game settings'
 **Collectables**.
 
 ## Swords, enemies, keys and hearts
@@ -204,8 +207,8 @@ A walk-around scene has its own pieces, under the same **Add to the scene**:
 - **Enemy**: a **Slime** that wanders, with its own **health** variable (3). Each slash
   takes one and flashes it, and at none it goes. Its touch takes a life: the scene gets
   lives if it has none.
-- **Key**: a key to pick up. It adds one to the game's **keys** variable and prints KEYS
-  and the number on the second row.
+- **Key**: a key to pick up. It adds one to the game's **keys** variable, which a key and the
+  count show in the game's **HUD**.
 - **Locked door**: a door that blocks the way. Walking into it with a key uses the key and
   opens it; without one, it says it's locked.
 - **Heart**: gives back a life, up to as many as the game starts with.
