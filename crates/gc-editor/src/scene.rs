@@ -304,14 +304,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
                 "New collectable: a coin, a gem, a heart to collect, counted, that stays taken; pick its kind beside",
             );
             if collectable.clicked() {
-                let (x, y) = model::free_spot(&p, &sid);
-                // The kind last placed here, else the game's first, else a new Coin.
-                let last = crate::collectables::placed(&scene).last().and_then(|c| c.1["kind"].as_str().map(str::to_owned));
-                let (q, kind) = match last.or(crate::collectables::kinds(&p).first().map(|k| k.0.clone())) {
-                    Some(k) => (p.clone(), k),
-                    None => crate::collectables::add_kind(&p, "Coin"),
-                };
-                let (np, id) = crate::collectables::place(&q, &sid, &kind, x, y);
+                let (np, id) = crate::collectables::place_new(&p, &sid);
                 h.apply(np, None);
                 st.sel = Some(Sel::Collectable(id));
                 st.tool = Tool::Select;
@@ -1928,8 +1921,9 @@ fn kits(kind: &str) -> Vec<Kit> {
     out
 }
 
-/// The kits that put an actor in the scene: the ones Place an actor offers too.
-pub const ACTOR_KITS: [&str; 6] = ["Character", "Enemy", "Key", "Locked door", "Heart", "Coin"];
+/// The kits that put an actor in the scene: the ones Place an actor offers too. (Not Coin:
+/// a coin is a collectable, listed under the sidebar's Collectables, not an actor.)
+pub const ACTOR_KITS: [&str; 5] = ["Character", "Enemy", "Key", "Locked door", "Heart"];
 
 /// The actor kits for a scene of `kind`, in the menu's order.
 pub fn actor_kits(kind: &str) -> Vec<Kit> {

@@ -1,7 +1,8 @@
 //! Collectables in the editor (phase 16, milestone 8): kinds made, placed, counted in an
 //! expression and in text, tested and reset with the editor's operations, then built and
 //! played; placed, changed, listed and deleted in the window (the canvas, its inspector, the
-//! scene list, the world view and Game settings); and a build problem in an On collect script
+//! scene list, the world view and Game settings); listed in the sidebar's Collectables, a kind
+//! there opening the settings every one shares; and a build problem in an On collect script
 //! found.
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
@@ -227,4 +228,51 @@ fn collectables_are_placed_changed_listed_and_deleted_in_the_window() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run();
     assert!(collectables::get(&room(&h), &id).is_some(), "undone");
+}
+
+/// The sidebar's Collectables: + places one in the scene open; each kind is a row ("Every
+/// Coin") that opens Game settings at the settings all of them share, with the scene open's
+/// ones under it, each selected on the canvas. The inspector says which settings are this
+/// one's and which every one's.
+#[test]
+fn collectables_are_listed_in_the_sidebar_by_kind() {
+    let mut h = harness();
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    let room = |h: &Harness<App>| scene_by_id(h.state().project(), "sc_room").unwrap().scene;
+    shot(&mut h, "sidebar-empty");
+
+    // The sidebar's + (the first "New collectable"; the canvas's is after it), twice.
+    for _ in 0..2 {
+        h.get_all_by_label("New collectable").next().unwrap().click();
+        h.run();
+    }
+    let here = collectables::placed(&room(&h));
+    assert_eq!(here.len(), 2, "two placed in Room");
+    let kind = collectables::kinds(h.state().project())[0].0.clone();
+    assert_eq!(h.state().scene_ui().unwrap().sel, Some(Sel::Collectable(here[1].0.clone())), "the new one selected");
+
+    // The kind's row and the two under it.
+    assert!(h.query_by_label("Every Coin, 2 placed").is_some());
+    let one = |c: &Value| format!("in Room at {}, {}", c["x"], c["y"]);
+    h.get_by_label_contains(&format!("Coin 1, {}", one(&here[0].1))).click();
+    h.run();
+    assert_eq!(h.state().scene_ui().unwrap().sel, Some(Sel::Collectable(here[0].0.clone())), "selected from the sidebar");
+    assert!(h.query_by_label_contains(&format!("Coin 2, {}", one(&here[1].1))).is_some());
+
+    // The inspector: this one's place, then what every one shares.
+    assert!(h.query_by_label("This coin only").is_some());
+    assert!(h.query_by_label("Every Coin (all 2 of them)").is_some());
+    assert!(h.query_by_label_contains("Changes here change all 2 Coins, and any placed later: 2 in Room.").is_some());
+    assert_eq!(collectables::every_line(h.state().project(), &kind), "Changes here change all 2 Coins, and any placed later: 2 in Room.");
+    shot(&mut h, "sidebar");
+
+    // The kind's row: Game settings, at its settings.
+    h.get_by_label("Every Coin, 2 placed").click();
+    h.run();
+    h.run();
+    assert!(h.query_by_label("Coin (2 placed)").is_some(), "Game settings");
+    assert!(h.query_by_label("Comes back each time its scene starts").is_some(), "the kind's settings open");
+    shot(&mut h, "sidebar-settings");
 }

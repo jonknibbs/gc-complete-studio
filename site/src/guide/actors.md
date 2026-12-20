@@ -9,8 +9,9 @@ Under **Actors** in the sidebar are the actors of the scene that's open: click o
 it. The **+** beside **Actors** (**Place an actor**) has more to choose from, put in the
 scene open:
 
-- **Ready-made**: a character who says Hello!, an enemy, a key, a locked door, a heart or a
-  coin, the same pieces as the scene's **Add to the scene**.
+- **Ready-made**: a character who says Hello!, an enemy, a key, a locked door or a heart,
+  the same pieces as the scene's **Add to the scene**. (Coins are collectables: they're under
+  **Collectables** in the sidebar.)
 - **From the library**: actors with their scripts written, such as a shopkeeper who sells
   potions. Each says what it does.
 - **Characters from the library**: people to talk to, placed saying Hello!.
