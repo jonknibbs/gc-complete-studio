@@ -96,10 +96,81 @@ fn saved_changed(j: &mut Value) {
 pub fn add_kind(p: &Project, name: &str) -> (Project, String) {
     let path = LIBRARY.iter().find(|l| l.0 == name).map_or(LIBRARY[0].1, |l| l.1);
     let (q, sprite) = crate::library::sprite(p, path, &[]);
-    let id = model::new_id(&q, "k");
-    let taken: Vec<String> = kinds(&q).into_iter().filter_map(|(_, k)| k["name"].as_str().map(str::to_owned)).collect();
+    insert_kind(&q, name, &sprite)
+}
+
+/// A new kind with one of the game's own sprites (its id), named after the sprite: (the
+/// project, its id).
+pub fn add_kind_from_sprite(p: &Project, sprite: &str) -> (Project, String) {
+    let name = model::sprites(p).into_iter().find(|s| s["id"] == sprite).and_then(|s| s["name"].as_str().map(str::to_owned)).unwrap_or_else(|| "Collectable".to_owned());
+    insert_kind(p, &name, sprite)
+}
+
+/// Where a new kind comes from: one of the library's collectables (its name in LIBRARY), or
+/// one of the game's own sprites (its id).
+#[derive(Clone, Debug, PartialEq)]
+pub enum NewKind {
+    Library(&'static str),
+    Sprite(String),
+}
+
+/// The choices for a new kind, with their labels: the library's, then the game's sprites.
+pub fn new_kind_choices(p: &Project) -> Vec<(String, NewKind)> {
+    let mut v: Vec<(String, NewKind)> = LIBRARY.iter().map(|(name, _)| (format!("{name} (the library's)"), NewKind::Library(name))).collect();
+    for s in model::sprites(p) {
+        if let Some(id) = s["id"].as_str() {
+            v.push((format!("{} (your sprite)", s["name"].as_str().unwrap_or(id)), NewKind::Sprite(id.to_owned())));
+        }
+    }
+    v
+}
+
+/// The new kind made: (the project, its id).
+pub fn make_kind(p: &Project, from: &NewKind) -> (Project, String) {
+    match from {
+        NewKind::Library(name) => add_kind(p, name),
+        NewKind::Sprite(id) => add_kind_from_sprite(p, id),
+    }
+}
+
+/// The new-kind menu's body, for + Kind and the sidebar's + New kind: the library's
+/// collectables, then the game's sprites. The one picked, if any.
+pub fn new_kind_menu(ui: &mut Ui, p: &Project) -> Option<NewKind> {
+    let mut picked = None;
+    let choices = new_kind_choices(p);
+    let weak = |ui: &mut Ui, t: &str| ui.label(egui::RichText::new(t).size(crate::theme::size::SMALL).weak());
+    weak(ui, "From the library");
+    for (_, c) in choices.iter().filter(|c| matches!(c.1, NewKind::Library(_))) {
+        let NewKind::Library(name) = c else { continue };
+        if ui.button(*name).on_hover_text(format!("A new kind with the library's {name} picture")).clicked() {
+            picked = Some(c.clone());
+        }
+    }
+    ui.separator();
+    weak(ui, "From your sprites");
+    let mine: Vec<&(String, NewKind)> = choices.iter().filter(|c| matches!(c.1, NewKind::Sprite(_))).collect();
+    if mine.is_empty() {
+        weak(ui, "Your game has no sprites yet");
+    }
+    for (label, c) in mine {
+        let name = label.trim_end_matches(" (your sprite)");
+        if ui.button(name).on_hover_text(format!("A new kind with your sprite {name}, named after it: rename it after")).clicked() {
+            picked = Some(c.clone());
+        }
+    }
+    if picked.is_some() {
+        ui.close();
+    }
+    picked
+}
+
+/// A new kind named `name` (numbered when the game has one of that name: Gem 2) with sprite
+/// `sprite`: (the project, its id).
+fn insert_kind(q: &Project, name: &str, sprite: &str) -> (Project, String) {
+    let id = model::new_id(q, "k");
+    let taken: Vec<String> = kinds(q).into_iter().filter_map(|(_, k)| k["name"].as_str().map(str::to_owned)).collect();
     let name = std::iter::once(name.to_owned()).chain((2..).map(|n| format!("{name} {n}"))).find(|n| !taken.contains(n)).unwrap();
-    let q = update_project_json(&q, |j| {
+    let q = update_project_json(q, |j| {
         if !j["collectables"].is_object() {
             j["collectables"] = json!({});
         }
@@ -275,9 +346,9 @@ pub fn inspector(ui: &mut Ui, h: &mut History, su: &mut ScriptUi, sid: &str, id:
                     }
                 }
                 ui.separator();
-                for (name, _) in LIBRARY {
-                    if ui.selectable_label(false, format!("New kind: {name}")).clicked() {
-                        let (q, k2) = add_kind(&p, name);
+                for (label, from) in new_kind_choices(&p) {
+                    if ui.selectable_label(false, format!("New kind: {label}")).clicked() {
+                        let (q, k2) = make_kind(&p, &from);
                         let q = update(&q, sid, id, |c| c["kind"] = k2.into());
                         h.apply(update_project_json(&q, model::bump_layout), None);
                     }
@@ -354,7 +425,7 @@ pub fn kind_editor(ui: &mut Ui, h: &mut History, su: &mut ScriptUi, id: &str) {
     });
 }
 
-/// Game settings' Collectables: each kind, and + Kind from the library's.
+/// Game settings' Collectables: each kind, and + Kind from the library's or the game's sprites.
 pub fn settings(ui: &mut Ui, h: &mut History, su: &mut ScriptUi) {
     let p = h.present.clone();
     ui.weak("Things to collect across the world. Each kind's settings here are shared by every one placed. Place them in a scene with New collectable on its canvas, or the sidebar's Collectables.");
@@ -382,14 +453,13 @@ pub fn settings(ui: &mut Ui, h: &mut History, su: &mut ScriptUi) {
         }
     }
     let m = ui.menu_button("+ Kind", |ui| {
-        for (name, _) in LIBRARY {
-            if ui.button(name).clicked() {
-                h.apply(add_kind(&p, name).0, None);
-                ui.close();
-            }
+        if let Some(from) = new_kind_menu(ui, &p) {
+            let (q, id) = make_kind(&p, &from);
+            h.apply(q, None);
+            focus_kind(ui.ctx(), &id);
         }
     });
-    m.response.on_hover_text("A new kind of collectable, from the library's");
+    m.response.on_hover_text("A new kind of collectable: from the library's, or with one of your own sprites");
 }
 
 #[cfg(test)]

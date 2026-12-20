@@ -2,8 +2,8 @@
 //! expression and in text, tested and reset with the editor's operations, then built and
 //! played; placed, changed, listed and deleted in the window (the canvas, its inspector, the
 //! scene list, the world view and Game settings); listed in the sidebar's Collectables, a kind
-//! there opening the settings every one shares; and a build problem in an On collect script
-//! found.
+//! there opening the settings every one shares; new kinds from the library's or the game's own
+//! sprites; and a build problem in an On collect script found.
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use egui_kittest::Harness;
@@ -188,7 +188,7 @@ fn collectables_are_placed_changed_listed_and_deleted_in_the_window() {
     assert_eq!(collectables::total(h.state().project(), &kinds[0].0), 2);
     h.get_by_label("Kind").click();
     h.run();
-    h.get_by_label("New kind: Gem").click();
+    h.get_by_label("New kind: Gem (the library's)").click();
     h.run();
     let line = collectables::count_line(h.state().project(), &room(&h));
     assert_eq!(line.as_deref(), Some("1 Coin, 1 Gem"));
@@ -275,4 +275,58 @@ fn collectables_are_listed_in_the_sidebar_by_kind() {
     assert!(h.query_by_label("Coin (2 placed)").is_some(), "Game settings");
     assert!(h.query_by_label("Comes back each time its scene starts").is_some(), "the kind's settings open");
     shot(&mut h, "sidebar-settings");
+}
+
+#[test]
+fn a_new_kind_comes_from_the_library_or_the_games_own_sprites() {
+    let mut h = harness();
+    h.run();
+    let kinds = |h: &Harness<App>| collectables::kinds(h.state().project());
+    let sprite_id = |h: &Harness<App>, name: &str| {
+        gc_editor::model::sprites(h.state().project()).into_iter().find(|s| s["name"] == name).unwrap()["id"].as_str().unwrap().to_owned()
+    };
+    assert!(kinds(&h).is_empty());
+
+    // The sidebar's + New kind: one of the game's sprites. The kind is named after it, and
+    // Game settings opens at it to rename it.
+    h.get_by_label("+ New kind").click();
+    h.run();
+    assert!(h.query_by_label("From your sprites").is_some());
+    shot(&mut h, "new-kind-menu");
+    h.get_all_by_label("Old man").next().unwrap().click();
+    h.run();
+    h.run();
+    let k = kinds(&h);
+    assert_eq!(k.len(), 1);
+    assert_eq!((k[0].1["name"].clone(), k[0].1["sprite"].clone()), (Value::from("Old man"), Value::from(sprite_id(&h, "Old man"))));
+    assert!(h.query_by_label("Old man (0 placed)").is_some(), "Game settings, at the new kind");
+    assert!(h.query_by_label("Comes back each time its scene starts").is_some(), "its settings open");
+
+    // Game settings' + Kind: the library's, and the same sprite again, numbered.
+    for pick in ["Star", "Old man"] {
+        h.get_by_label("+ Kind").scroll_to_me();
+        h.run();
+        h.get_by_label("+ Kind").click();
+        h.run();
+        // The menu's, right of the sidebar (whose Sprites list has an Old man too).
+        h.get_all_by_label(pick).find(|n| n.rect().left() > 220.0).unwrap().click();
+        h.run();
+    }
+    let mut names: Vec<String> = kinds(&h).iter().map(|k| k.1["name"].as_str().unwrap().to_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["Old man", "Old man 2", "Star"]);
+
+    // A collectable's Kind list offers them too: a placed one becomes a Hero.
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    h.get_all_by_label("New collectable").next().unwrap().click();
+    h.run();
+    h.get_by_label("Kind").click();
+    h.run();
+    h.get_by_label("New kind: Hero (your sprite)").click();
+    h.run();
+    let hero = kinds(&h).into_iter().find(|k| k.1["name"] == "Hero").expect("a Hero kind");
+    assert_eq!(hero.1["sprite"], sprite_id(&h, "Hero"));
+    assert_eq!(collectables::total(h.state().project(), &hero.0), 1, "the placed one is a Hero now");
+    gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
 }

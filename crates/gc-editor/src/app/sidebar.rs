@@ -75,6 +75,8 @@ enum Ask {
     Kind(String),
     /// Select a collectable: its scene opened, it chosen.
     Collectable(String, String),
+    /// A new kind of collectable, then Game settings opened at it to name it.
+    NewKind(crate::collectables::NewKind),
 }
 
 impl App {
@@ -317,6 +319,13 @@ impl App {
                                     });
                                 }
                             }
+                            // A new kind: the library's, or one of the game's sprites.
+                            let m = ui.menu_button(RichText::new("+ New kind").size(theme::size::SMALL), |ui| {
+                                if let Some(from) = crate::collectables::new_kind_menu(ui, p) {
+                                    ask = Some(Ask::NewKind(from));
+                                }
+                            });
+                            m.response.on_hover_text("A new kind of collectable, such as a feather or a key fragment: from the library's, or with one of your own sprites");
                             return;
                         }
                         if listed {
@@ -365,6 +374,12 @@ impl App {
                 }
             }
             Some(Ask::Kind(id)) => {
+                crate::collectables::focus_kind(ui.ctx(), &id);
+                self.go(View::Settings);
+            }
+            Some(Ask::NewKind(from)) => {
+                let (q, id) = crate::collectables::make_kind(self.project(), &from);
+                self.history.apply(q, None);
                 crate::collectables::focus_kind(ui.ctx(), &id);
                 self.go(View::Settings);
             }

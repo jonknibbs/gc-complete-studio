@@ -32,7 +32,21 @@ Click it to change what they all look like and do. Under it are the ones in the 
 click one to select it on the canvas.
 
 Game settings lists the kinds under **Collectables** too, each with how many are placed.
-**+ Kind** makes another from the library's. Deleting a kind deletes every one placed.
+Deleting a kind deletes every one placed.
+
+## A kind of your own
+
+A kind is just a name and a picture, so anything can be one: a feather, a key fragment, a
+letter of a word. **+ New kind**, at the end of the sidebar's **Collectables**, and **+ Kind**
+in Game settings both offer:
+
+- **From the library**: Coin, Gem, Star, Heart, Potion, Power-up and Extra life, each with
+  its picture (added to the game's sprites).
+- **From your sprites**: any sprite of the game. The kind is named after the sprite.
+
+The new kind opens in Game settings: rename it there, and set whether it comes back and what
+**On collect** does. A collectable's **Kind** list offers the same, to make a new kind and
+switch that one to it.
 
 A coin is a collectable, not an actor, so it isn't under **Actors**. The scene's **Add to the
 scene**, **Coin**, places one and also counts coins in the game's HUD.
