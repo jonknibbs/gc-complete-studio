@@ -385,6 +385,13 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
         if st.show_walls {
             wall_legend(ui, &scene, st.tool == Tool::Walls);
         }
+        // The wall stamps to pick from.
+        if st.tool == Tool::Walls && st.walls.shape == crate::walls::Shape::Stamp {
+            let platformer = scene["type"] == "platformer";
+            egui::ScrollArea::horizontal().id_salt("wall-stamps").show(ui, |ui| {
+                ui.horizontal_top(|ui| crate::walls::palette(ui, &mut st.walls, h, platformer, (0, 0), &mut st.problem));
+            });
+        }
         // Fit leaves a little room round the canvas.
         let room = ui.available_size() - vec2(16.0, 16.0);
         let (sw, sh) = model::scene_size(&p, &scene);

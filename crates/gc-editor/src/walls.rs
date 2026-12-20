@@ -447,6 +447,39 @@ mod tests {
     }
 
     #[test]
+    fn wall_stamps_are_made_renamed_and_deleted() {
+        let p = crate::template::blank_project("Walls");
+        let cells = grid(&["#.#", "###"]);
+        let (p, path) = make(&p, "Gate: big", &cells);
+        assert_eq!(path, "walls/gate__big.json");
+        let v = p.read_json(&path).unwrap();
+        assert_eq!((v["format"].as_str(), v["version"].as_i64(), v["name"].as_str()), (Some("gcs-walls"), Some(1), Some("Gate: big")));
+        assert_eq!(v["walls"], json!(["#.#", "###"]));
+        // A second of the same name gets a file of its own.
+        let (p, again) = make(&p, "Gate: big", &cells);
+        assert_eq!(again, "walls/gate__big_2.json");
+        let p = rename(&p, &path, " Gate ");
+        let names: Vec<String> = in_game(&p).into_iter().map(|w| w.name).collect();
+        assert_eq!(names, ["Gate", "Gate: big"]);
+        assert_eq!(in_game(&p)[0].cells, cells);
+        assert_eq!(in_game(&rename(&p, &path, "  ")), in_game(&p), "an empty name changes nothing");
+        let p = remove(&p, &path);
+        assert_eq!(in_game(&p).len(), 1);
+    }
+
+    #[test]
+    fn the_presets_fit_the_scene_type() {
+        let top: Vec<String> = presets(false).into_iter().map(|w| w.name).collect();
+        assert_eq!(top, ["Room outline", "Doorway across", "Doorway down", "Platform", "Stairs"]);
+        let plat = presets(true);
+        assert!(plat.iter().any(|w| w.name == "Ladder" && w.cells.rows() == ["H"; 6]));
+        assert!(plat.iter().any(|w| w.name == "One-way ledge" && w.cells.rows() == ["------"]));
+        let room = &plat[0].cells;
+        assert_eq!((room.w, room.h), (model::GRID_W, model::GRID_H), "a one-screen room");
+        assert_eq!(room.rows()[1], format!("#{}#", ".".repeat(23)));
+    }
+
+    #[test]
     fn what_stands_on_cells_goes_with_them() {
         let mut p = crate::template::blank_project("Walls");
         let sc = "sc_start";
@@ -495,15 +528,18 @@ pub enum Shape {
     Fill,
     /// A rectangle of cells, to copy, cut, move, flip or delete.
     Select,
+    /// A wall stamp from the palette, put down where it's clicked, again and again.
+    Stamp,
 }
 
 /// Each shape: its name, key and icon, and what it does. The pixel editor's keys.
-pub const SHAPES: [(Shape, &str, egui::Key, &str, &str); 5] = [
+pub const SHAPES: [(Shape, &str, egui::Key, &str, &str); 6] = [
     (Shape::Brush, "Brush", crate::keys::paint::PENCIL, crate::icons::BRUSH, "click or drag to paint cells; on a cell of the kind picked, it rubs them out"),
     (Shape::Line, "Line", crate::keys::paint::LINE, crate::icons::LINE, "drag from one end to the other"),
     (Shape::Rect, "Rectangle", crate::keys::paint::RECT, crate::icons::SQUARE, "drag from corner to corner; filled, or its edge (press U again)"),
     (Shape::Fill, "Fill", crate::keys::paint::FILL, crate::icons::FILL, "click inside an area to fill it: the cells like it, joined by their sides"),
     (Shape::Select, "Select walls", crate::keys::paint::SELECT, crate::icons::SELECTION, "drag a rectangle; then Ctrl+C, Ctrl+X, Ctrl+V, Delete, or drag it to move it"),
+    (Shape::Stamp, "Wall stamps", egui::Key::K, crate::icons::STAMP, "pick one below, then click to put it down, as often as you like"),
 ];
 
 /// The kinds of cell the tool paints: name, what it is, icon. One-way and ladder cells are
@@ -535,6 +571,8 @@ pub struct Float {
     /// The cell of it the pointer holds.
     grab: (i64, i64),
     from: Option<CellRect>,
+    /// A wall stamp: put down again at each click, until Esc.
+    again: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -574,17 +612,36 @@ impl WallTool {
     pub fn help(&self, platformer: bool) -> String {
         let (_, name, _, _, what) = SHAPES.iter().find(|s| s.0 == self.shape).unwrap();
         let kinds = if platformer { "Pick Wall, One-way, Ladder or Rub out" } else { "Pick Wall or Rub out" };
+        if self.float.as_ref().is_some_and(|f| f.again) {
+            return "Click to put the wall stamp down, as often as you like; Esc when done.".into();
+        }
         if self.float.is_some() {
             return "Click to put the cells down; Esc to drop them. Flip them across or down above first.".into();
         }
-        format!("{name}: {what}. {kinds} above; B, L, U, G and M pick the shapes.")
+        format!("{name}: {what}. {kinds} above; B, L, U, G, M and K pick the shapes.")
     }
 
     /// Ready to put `t` down, following the pointer, its middle held.
     pub fn hold(&mut self, t: Taken, at: (i64, i64)) {
         let grab = (t.cells.w as i64 / 2, t.cells.h as i64 / 2);
-        self.float = Some(Float { at: (at.0 - grab.0, at.1 - grab.1), grab, taken: t, from: None });
+        self.float = Some(Float { at: (at.0 - grab.0, at.1 - grab.1), grab, taken: t, from: None, again: false });
         self.shape = Shape::Select;
+    }
+
+    /// Another shape: a wall stamp held is dropped.
+    pub fn set_shape(&mut self, s: Shape) {
+        if s != Shape::Stamp && self.float.as_ref().is_some_and(|f| f.again) {
+            self.float = None;
+        }
+        self.shape = s;
+    }
+
+    /// A wall stamp to put down, following the pointer, put down at each click until Esc.
+    pub fn hold_stamp(&mut self, cells: Cells, at: (i64, i64)) {
+        let grab = (cells.w as i64 / 2, cells.h as i64 / 2);
+        self.float = Some(Float { at: (at.0 - grab.0, at.1 - grab.1), grab, taken: Taken { cells, things: vec![] }, from: None, again: true });
+        self.shape = Shape::Stamp;
+        self.sel = None;
     }
 }
 
@@ -609,7 +666,7 @@ pub fn toolbar(ui: &mut egui::Ui, t: &mut WallTool, h: &mut crate::history::Hist
     ui.add_space(6.0);
     for (s, name, key, glyph, what) in SHAPES {
         if crate::theme::icon_toggle(ui, t.shape == s, glyph, name, &format!("{name} ({}): {what}", key.name())).clicked() {
-            t.shape = s;
+            t.set_shape(s);
         }
     }
     match t.shape {
@@ -632,16 +689,38 @@ pub fn toolbar(ui: &mut egui::Ui, t: &mut WallTool, h: &mut crate::history::Hist
         }
         _ => {}
     }
-    if t.sel.is_some() || t.float.is_some() {
-        ui.add_space(6.0);
+    // Selecting's (and a held stamp's) actions, always there, greyed while they don't apply,
+    // so the toolbar never changes its size, nor moves the canvas, under a drag.
+    if !matches!(t.shape, Shape::Select | Shape::Stamp) && t.float.is_none() {
+        return;
+    }
+    ui.add_space(6.0);
+    let held = t.float.is_some();
+    ui.add_enabled_ui(t.sel.is_some() || held, |ui| {
         if crate::theme::icon_button(ui, crate::icons::FLIP, "Flip across: mirror the cells left to right").clicked() {
             flip(t, h, sid, cols, rows, true);
         }
         if crate::theme::icon_button(ui, crate::icons::FLIP_VERTICAL, "Flip down: mirror the cells top to bottom").clicked() {
             flip(t, h, sid, cols, rows, false);
         }
-        ui.checkbox(&mut t.carry, "With what's on them")
-            .on_hover_text("Copy, cut and move the actors, doors and triggers, areas and collectables standing on the cells too");
+    });
+    if t.shape == Shape::Stamp {
+        return;
+    }
+    ui.checkbox(&mut t.carry, "With what's on them")
+        .on_hover_text("Copy, cut and move the actors, doors and triggers, areas and collectables standing on the cells too");
+    if ui.add_enabled(t.sel.is_some() && !held, egui::Button::new("Make a wall stamp")).on_hover_text("Keep the cells selected as a wall stamp of the game's, to put down in any of its scenes").clicked()
+        && let Some(r) = t.sel
+    {
+        let p = h.present.clone();
+        if let Some(s) = model::scene_by_id(&p, sid) {
+            let cells = Cells::of_scene(&s.scene, cols, rows).crop(r);
+            let name = (1..).map(|n| format!("Wall stamp {n}")).find(|n| !in_game(&p).iter().any(|w| &w.name == n)).unwrap();
+            let (q, _) = make(&p, &name, &cells);
+            h.apply(q, None);
+            t.shape = Shape::Stamp;
+            t.sel = None;
+        }
     }
 }
 
@@ -672,7 +751,7 @@ pub fn keys(ui: &mut egui::Ui, t: &mut WallTool, h: &mut crate::history::History
                 if s == Shape::Rect && t.shape == Shape::Rect {
                     t.filled = !t.filled;
                 }
-                t.shape = s;
+                t.set_shape(s);
             }
         }
         if i.consume_key(egui::Modifiers::NONE, crate::keys::paint::ERASER) {
@@ -763,9 +842,13 @@ pub fn canvas(
         let c = clamp(cell_at(pos));
         t.strokes += 1;
         if let Some(f) = t.float.take() {
-            // Cells held go down where they are.
+            // Cells held go down where they are; a wall stamp stays held for the next.
             h.apply(put(&p, sid, cols, rows, &f.taken, f.at), None);
-            t.sel = Some((f.at.0, f.at.1, f.taken.cells.w as i64, f.taken.cells.h as i64));
+            if f.again {
+                t.float = Some(f);
+            } else {
+                t.sel = Some((f.at.0, f.at.1, f.taken.cells.w as i64, f.taken.cells.h as i64));
+            }
         } else {
             match t.shape {
                 Shape::Brush => {
@@ -783,10 +866,12 @@ pub fn canvas(
                         paint(g, &cells, t.kind);
                     }), None);
                 }
+                // Nothing held: pick a wall stamp first.
+                Shape::Stamp => {}
                 Shape::Select => match t.sel {
                     Some(r) if c.0 >= r.0 && c.1 >= r.1 && c.0 < r.0 + r.2 && c.1 < r.1 + r.3 => {
                         // Lifted, to move.
-                        t.float = Some(Float { taken: take(scene, cols, rows, r, t.carry), at: (r.0, r.1), grab: (c.0 - r.0, c.1 - r.1), from: Some(r) });
+                        t.float = Some(Float { taken: take(scene, cols, rows, r, t.carry), at: (r.0, r.1), grab: (c.0 - r.0, c.1 - r.1), from: Some(r), again: false });
                         t.drag = Some(Drag::Move);
                     }
                     _ => {
@@ -943,5 +1028,204 @@ pub fn draw_cell(painter: &egui::Painter, r: egui::Rect, kind: u8, alpha: f32) {
             }
         }
         _ => {}
+    }
+}
+
+// --------------------------------------------------------------------------- wall stamps
+
+/// The folder of a game's wall stamps (`walls/<name>.json`, `gcs-walls`), and of My
+/// library's. They're the editor's: the cart only ever gets the cells they put down.
+pub const DIR: &str = "walls";
+
+/// A wall stamp: its name, its cells, and the game's file it's kept in (None: a preset, My
+/// library's or a picture stamp's walls).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WallStamp {
+    pub name: String,
+    pub cells: Cells,
+    pub path: Option<String>,
+}
+
+fn stamp(name: &str, rows: &[&str]) -> WallStamp {
+    WallStamp { name: name.into(), cells: Cells::from_rows(&rows.iter().map(|r| r.to_string()).collect::<Vec<_>>()), path: None }
+}
+
+/// The presets to start from: a one-screen room's outline, doorway gaps, a platform and
+/// stairs; in platformers a one-way ledge and a ladder too.
+pub fn presets(platformer: bool) -> Vec<WallStamp> {
+    let edge = |x: usize, y: usize| x == 0 || y == 0 || x == model::GRID_W - 1 || y == model::GRID_H - 1;
+    let room: Vec<String> = (0..model::GRID_H).map(|y| (0..model::GRID_W).map(|x| if edge(x, y) { '#' } else { '.' }).collect()).collect();
+    let mut out = vec![
+        WallStamp { name: "Room outline".into(), cells: Cells::from_rows(&room), path: None },
+        stamp("Doorway across", &["....", "...."]),
+        stamp("Doorway down", &["..", "..", "..", ".."]),
+        stamp("Platform", &["######"]),
+        stamp("Stairs", &["...#", "..##", ".###", "####"]),
+    ];
+    if platformer {
+        out.push(stamp("One-way ledge", &["------"]));
+        out.push(stamp("Ladder", &["H", "H", "H", "H", "H", "H"]));
+    }
+    out
+}
+
+fn read(files: &Project, path: &str) -> Option<WallStamp> {
+    let v = files.read_json(path)?;
+    let rows: Vec<String> = v["walls"].as_array()?.iter().filter_map(|r| r.as_str().map(str::to_owned)).collect();
+    if rows.is_empty() {
+        return None;
+    }
+    let name = v["name"].as_str().map_or_else(|| crate::stamps::name_of(path.trim_end_matches(".json")), str::to_owned);
+    Some(WallStamp { name, cells: Cells::from_rows(&rows), path: Some(path.to_owned()) })
+}
+
+/// The game's wall stamps.
+pub fn in_game(p: &Project) -> Vec<WallStamp> {
+    p.files_in(DIR).iter().filter(|f| f.ends_with(".json")).filter_map(|f| read(p, f)).collect()
+}
+
+/// My library's wall stamps.
+pub fn mine() -> Vec<WallStamp> {
+    let files = crate::library::my_files();
+    files.files_in(DIR).iter().filter(|f| f.ends_with(".json")).filter_map(|f| read(&files, f)).map(|w| WallStamp { path: None, ..w }).collect()
+}
+
+/// The game's picture stamps that carry walls, as their walls.
+pub fn of_pictures(p: &Project) -> Vec<WallStamp> {
+    crate::stamps::in_game(p)
+        .into_iter()
+        .filter(|c| !c.terrain && c.walls.iter().any(|r| r.bytes().any(|b| b != OPEN)))
+        .map(|c| WallStamp { name: c.name.clone(), cells: Cells::from_rows(&c.walls), path: None })
+        .collect()
+}
+
+/// The file of a wall stamp named `name`.
+fn file_of(cells: &Cells, name: &str) -> Vec<u8> {
+    let mut t = serde_json::to_string_pretty(&json!({ "format": "gcs-walls", "version": 1, "name": name, "walls": cells.rows() })).expect("JSON values serialise");
+    t.push('\n');
+    t.into_bytes()
+}
+
+/// A new wall stamp of the game's: `name`, `cells`. Its path.
+pub fn make(p: &Project, name: &str, cells: &Cells) -> (Project, String) {
+    let stem: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    let stem = if stem.trim_matches('_').is_empty() { "walls".to_owned() } else { stem };
+    let path = (1..).map(|n| if n == 1 { format!("{DIR}/{stem}.json") } else { format!("{DIR}/{stem}_{n}.json") }).find(|f| !p.files.contains_key(f)).unwrap();
+    (p.with_file(&path, Some(file_of(cells, name))), path)
+}
+
+/// The game's wall stamp at `path` renamed.
+pub fn rename(p: &Project, path: &str, name: &str) -> Project {
+    match read(p, path) {
+        Some(w) if !name.trim().is_empty() => p.with_file(path, Some(file_of(&w.cells, name.trim()))),
+        _ => p.clone(),
+    }
+}
+
+/// The game's wall stamp at `path` deleted.
+pub fn remove(p: &Project, path: &str) -> Project {
+    p.with_file(path, None)
+}
+
+/// The game's wall stamp at `path` saved to My library (replacing one of its name there).
+pub fn save_mine(p: &Project, path: &str) -> Result<String, String> {
+    let dir = crate::library::my_library_dir().ok_or("Choose My library's folder first (the Library view).")?;
+    let w = read(p, path).ok_or("The wall stamp is gone.")?;
+    let file = dir.join(path);
+    if let Some(parent) = file.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    std::fs::write(&file, file_of(&w.cells, &w.name)).map_err(|e| format!("{}: {e}", file.display()))?;
+    crate::library::reload_my_library();
+    Ok(w.name)
+}
+
+/// A wall stamp's cells drawn small, filling `r` at most, centred.
+fn mini(painter: &egui::Painter, r: egui::Rect, cells: &Cells) {
+    let px = (r.width() / cells.w as f32).min(r.height() / cells.h as f32).min(6.0);
+    let size = egui::vec2(cells.w as f32 * px, cells.h as f32 * px);
+    let at = egui::Rect::from_center_size(r.center(), size);
+    painter.rect_filled(at.expand(1.0), 0.0, egui::Color32::from_black_alpha(60));
+    for y in 0..cells.h as i64 {
+        for x in 0..cells.w as i64 {
+            let col = match cells.at(x, y) {
+                WALL => egui::Color32::from_rgb(220, 60, 60),
+                ONE_WAY => ONE_WAY_EDGE,
+                LADDER => LADDER_LINE,
+                _ => continue,
+            };
+            let c = egui::Rect::from_min_size(at.min + egui::vec2(x as f32 * px, y as f32 * px), egui::vec2(px, px));
+            painter.rect_filled(c, 0.0, col);
+        }
+    }
+}
+
+/// The wall stamps to put down, by where they come from: the presets, the game's (each with
+/// a menu to rename, save to My library or delete), its picture stamps' walls, My
+/// library's. A click holds one, to put down with clicks on the scene. `problem`: a message.
+pub fn palette(ui: &mut egui::Ui, t: &mut WallTool, h: &mut crate::history::History, platformer: bool, at: (i64, i64), problem: &mut Option<String>) {
+    let p = h.present.clone();
+    let fits = |w: &WallStamp| platformer || !w.cells.c.iter().any(|&b| matches!(b, ONE_WAY | LADDER));
+    let sets = [
+        ("In the game", in_game(&p)),
+        ("Presets", presets(platformer)),
+        ("Picture stamps' walls", of_pictures(&p)),
+        ("My library", mine()),
+    ];
+    let held = t.float.as_ref().filter(|f| f.again).map(|f| f.taken.cells.clone());
+    for (heading, set) in sets {
+        let set: Vec<WallStamp> = set.into_iter().filter(fits).collect();
+        if set.is_empty() {
+            continue;
+        }
+        ui.vertical(|ui| {
+            ui.label(egui::RichText::new(heading).size(crate::theme::size::SMALL).color(crate::theme::palette(ui).weak));
+            ui.horizontal(|ui| {
+            for w in set {
+                let on = held.as_ref() == Some(&w.cells);
+                let (rect, r) = ui.allocate_exact_size(egui::vec2(84.0, 72.0), egui::Sense::click());
+                let pal = crate::theme::palette(ui);
+                if on || r.hovered() {
+                    ui.painter().rect_filled(rect, 4.0, if on { pal.selection } else { ui.visuals().widgets.hovered.weak_bg_fill });
+                }
+                mini(ui.painter(), egui::Rect::from_min_max(rect.min + egui::vec2(6.0, 4.0), egui::pos2(rect.max.x - 6.0, rect.max.y - 30.0)), &w.cells);
+                let name = ui.painter().layout(w.name.clone(), egui::FontId::proportional(crate::theme::size::SMALL), ui.visuals().text_color(), rect.width() - 4.0);
+                let name_at = egui::pos2(rect.center().x - name.size().x / 2.0, rect.max.y - 28.0);
+                ui.painter().with_clip_rect(rect).galley(name_at, name, ui.visuals().text_color());
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, format!("Wall stamp {}", w.name)));
+                let r = r.on_hover_text(format!("{}: {} by {} cells. Click, then click on the scene to put it down; Esc when done.", w.name, w.cells.w, w.cells.h));
+                if r.clicked() {
+                    t.hold_stamp(w.cells.clone(), at);
+                }
+                if let Some(path) = w.path.clone() {
+                    r.context_menu(|ui| {
+                        let id = egui::Id::unique(("wall-stamp-name", &path));
+                        let mut name = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| w.name.clone());
+                        let e = ui.add(egui::TextEdit::singleline(&mut name).desired_width(140.0));
+                        e.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Wall stamp's name"));
+                        if e.changed() {
+                            ui.data_mut(|d| d.insert_temp(id, name.clone()));
+                        }
+                        if e.lost_focus() || ui.button("Rename").clicked() {
+                            h.apply(rename(&p, &path, &name), None);
+                            ui.data_mut(|d| d.remove::<String>(id));
+                        }
+                        if ui.button("Save to My library").clicked() {
+                            match save_mine(&p, &path) {
+                                Ok(_) => *problem = None,
+                                Err(e) => *problem = Some(e),
+                            }
+                            ui.close();
+                        }
+                        if ui.button("Delete").clicked() {
+                            h.apply(remove(&p, &path), None);
+                            ui.close();
+                        }
+                    });
+                }
+            }
+            });
+        });
+        ui.add_space(10.0);
     }
 }

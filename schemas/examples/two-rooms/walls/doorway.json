@@ -1,0 +1,9 @@
+{
+  "format": "gcs-walls",
+  "version": 1,
+  "name": "Doorway",
+  "walls": [
+    "##..##",
+    "#....#"
+  ]
+}

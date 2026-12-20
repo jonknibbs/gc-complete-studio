@@ -205,11 +205,12 @@ pub const VIEW_KEYS: &[(&str, &[(&str, &str)])] = &[
             ("U", "Rectangle, again for filled or its edge"),
             ("G", "Fill the area enclosed"),
             ("M", "Select walls"),
+            ("K", "Wall stamps: pick one, click to put it down"),
             ("E", "Rub out, or back to walls"),
             ("[ and ]", "Brush size"),
             ("Ctrl+C, X, V", "Copy, cut, paste the cells selected"),
             ("Del", "Open the cells selected"),
-            ("Esc", "Drop the cells held, or deselect"),
+            ("Esc", "Drop the cells or wall stamp held, or deselect"),
         ],
     ),
     (

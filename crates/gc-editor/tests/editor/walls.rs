@@ -11,7 +11,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use gc_editor::app::App;
 use gc_editor::model::{OPEN, WALL, scene_by_id};
-use gc_editor::walls::{Cells, clip_text, take};
+use gc_editor::walls::{Cells, Shape, clip_text, in_game, take};
 
 fn harness() -> Harness<'static, App> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo");
@@ -247,4 +247,64 @@ fn walls_drawn_stop_the_player_in_the_game() {
         c.frame();
     }
     assert!(x(&c) > x0 + 10 && x(&c) + 10 <= 80, "walked up to the wall: from {x0} to {}", x(&c));
+}
+
+#[test]
+fn wall_stamps_are_made_from_cells_and_put_down_again_and_again() {
+    let mut h = harness();
+    open(&mut h, "Room");
+    let before = grid(&h, "sc_room");
+    // A line of 3, selected and made a wall stamp of the game's.
+    key(&mut h, Key::L);
+    drag(&mut h, (3, 13), (5, 13));
+    key(&mut h, Key::M);
+    drag(&mut h, (3, 13), (5, 13));
+    h.get_by_label("Make a wall stamp").click();
+    h.run();
+    let made = in_game(h.state().project());
+    assert_eq!(made.len(), 1);
+    assert_eq!((made[0].name.as_str(), made[0].cells.rows()), ("Wall stamp 1", vec!["###".to_owned()]));
+    assert_eq!(made[0].path.as_deref(), Some("walls/wall_stamp_1.json"));
+    assert_eq!(h.state().scene_ui().unwrap().walls.shape, Shape::Stamp, "ready to put down");
+
+    // Picked from the palette and put down twice, each its own undo step; Esc drops it.
+    h.get_by_label("Wall stamp Wall stamp 1").click();
+    h.run();
+    assert!(h.state().scene_ui().unwrap().walls.float.is_some(), "held");
+    let one = grid(&h, "sc_room");
+    click(&mut h, (10, 14));
+    let two = grid(&h, "sc_room");
+    assert_eq!(two.crop((9, 14, 3, 1)).rows(), ["###"], "its middle where it's clicked");
+    click(&mut h, (10, 16));
+    shot(&mut h, "stamps");
+    assert_eq!(grid(&h, "sc_room").crop((9, 16, 3, 1)).rows(), ["###"]);
+    undo(&mut h);
+    assert_eq!(grid(&h, "sc_room"), two);
+    undo(&mut h);
+    assert_eq!(grid(&h, "sc_room"), one);
+    key(&mut h, Key::Escape);
+    click(&mut h, (10, 16));
+    assert_eq!(grid(&h, "sc_room"), one, "dropped: nothing is put down");
+
+    // A preset: a platform of 6.
+    h.get_by_label("Wall stamp Platform").click();
+    h.run();
+    click(&mut h, (12, 17));
+    assert_eq!(grid(&h, "sc_room").crop((9, 17, 6, 1)).rows(), ["######"]);
+    assert!(h.query_by_label("Wall stamp Ladder").is_none(), "a top-down scene has no ladders");
+    key(&mut h, Key::Escape);
+
+    // Deleted from its menu (the stamps of the game's have one: rename, save to My library,
+    // delete); then every step undone, the stamp's making too.
+    h.get_by_label("Wall stamp Wall stamp 1").click_secondary();
+    h.run();
+    h.get_by_label("Delete").click();
+    h.run();
+    assert!(in_game(h.state().project()).is_empty());
+    assert!(h.query_by_label("Wall stamp Wall stamp 1").is_none());
+    for _ in 0..4 {
+        undo(&mut h);
+    }
+    assert_eq!(grid(&h, "sc_room"), before);
+    assert!(in_game(h.state().project()).is_empty(), "the stamp's making undone too");
 }
