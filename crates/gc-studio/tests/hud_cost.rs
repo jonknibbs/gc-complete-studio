@@ -43,7 +43,19 @@ struct Cost {
     per_blit: u64,
 }
 
+/// The example as it was before phase 27: since milestone 5 the shmup has a HUD of its own, a
+/// band at the top, which is taken out so that "as it is" stays the measure with no HUD.
 fn files(example: &str) -> MemFiles {
+    let mut f = files_with_hud(example);
+    let mut j: serde_json::Value = serde_json::from_slice(&f.0["project.json"]).unwrap();
+    if j.as_object_mut().unwrap().remove("hud").is_some() {
+        f.0.insert("project.json".into(), serde_json::to_vec_pretty(&j).unwrap());
+    }
+    f
+}
+
+/// The example's files, its HUD included.
+fn files_with_hud(example: &str) -> MemFiles {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(example);
     let mut f = MemFiles::default();
     fn walk(root: &std::path::Path, dir: &std::path::Path, f: &mut MemFiles) {
@@ -216,7 +228,11 @@ fn close_intro(sys: &mut gc_core::System) {
 
 /// The shmup, sweeping and firing for 10 seconds once its intro is closed.
 fn shmup(events: &str) -> Cost {
-    let b = build(&with_init("shmup", "scenes/space.json", events)).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    shmup_of(&with_init("shmup", "scenes/space.json", events))
+}
+
+fn shmup_of(f: &MemFiles) -> Cost {
+    let b = build(f).unwrap_or_else(|f| panic!("{:?}", f.errors));
     measure(&b, close_intro, 600, false, |i| button::A | if (i / 90) % 2 == 0 { button::LEFT } else { button::RIGHT })
 }
 
@@ -317,4 +333,9 @@ fn a_hud_over_a_busy_screen() {
     eprintln!("shmup: {per:.0} cycles of drawing a character drawn again");
     // A still screen draws text again only where actors pass through its rows.
     assert!(line.glyphs > 0.0 && line.glyphs < 18.0, "{line:?}");
+    // The example's own HUD (phase 27, milestone 5): its score and lives in a band, drawn
+    // only when they change, cost less than the line over the scene.
+    let own = shmup_of(&files_with_hud("shmup"));
+    report("shmup with its own HUD (a band)", &own);
+    assert!(own.vblanks < line.vblanks && own.draw_mean < line.draw_mean, "{own:?} {line:?}");
 }

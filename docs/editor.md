@@ -941,6 +941,16 @@ element's events, and in the window the view opened from the sidebar and from a 
 starting point added, an element dragged and undone in one step, and the band above the
 scene canvas.
 
+**The kits use it** (milestone 5, 2026-12-20): **Lives**, **Energy**, **Coin**, **Key** and
+**Locked door** in Add to the scene, and so New game's starters, put their value on the
+game's HUD rather than printing it (`template::show`): hearts, a bar, the coin or the key
+with its count. The first to need it makes the game's HUD (`template::game_hud`: a top band
+8 pixels tall, or over the scene in a scene with no player), and a card shows none. A game
+that already prints the value goes on printing it. The shmup starter's band is black, its
+count in light ink. `template.rs`'s tests play the kits and read their variables;
+`tests/starters.rs` compares each starter's HUD on the console with `hud::alone`, pixel
+for pixel.
+
 ## Tests
 
 The editor's integration tests are modules of one test program, `crates/gc-editor/tests/editor/`

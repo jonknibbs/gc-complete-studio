@@ -101,6 +101,9 @@ fn platformer(p: &Project) -> Project {
 /// The starfield: the ship, firing lasers up with A; a raider zigzagging down; a coin.
 fn shmup(p: &Project) -> Project {
     let (q, sc) = start_in(p, "scenes/starfield", "sprites/characters/ship", (100, 296), "up");
+    // The kits' HUD on a black band, like the stars (their counts in light ink).
+    let q = template::game_hud(&q, Some(&sc));
+    let q = crate::hud::update(&q, &crate::hud::Which::Game, |h| h["paper"] = 3.into());
     let (q, laser) = add(&q, "sprites/effects/laser");
     let q = model::update_project_json(&q, |j| {
         j["player"]["speed"] = json!(1.5);
@@ -151,6 +154,7 @@ fn point_click(p: &Project) -> Project {
     let (q, key) = add(&q, "sprites/collectables/key");
     let (q, thing) = model::add_actor(&q, &sc, &key, 56, 128);
     let (q, keys, print) = template::keys_kit(&q, &sc);
+    let then = [vec![json!({ "id": "", "type": "actor.hide", "actor": thing }), json!({ "id": "", "type": "var.add", "var": keys, "value": 1 })], print, vec![json!({ "id": "", "type": "text.show", "pages": ["You found a key!"] })]].concat();
     // A touch region over each (its cells from the sprite's 16x16 above its feet).
     let over = |q: &Project, x: i64, y: i64| model::add_touch_region(q, &sc, model::touch_cell(x - 8, y - 16), model::touch_cell(x + 7, y - 1));
     let (q, t_who) = over(&q, 152, 104);
@@ -163,11 +167,7 @@ fn point_click(p: &Project) -> Project {
         s["touchRegions"][&t_who]["scripts"] = json!({ "tap": talk });
     });
     let mut take = json!([{ "id": "", "type": "control.if", "condition": { "actor": thing, "prop": "visible" },
-        "then": [
-            { "id": "", "type": "actor.hide", "actor": thing },
-            { "id": "", "type": "var.add", "var": keys, "value": 1 },
-            print,
-            { "id": "", "type": "text.show", "pages": ["You found a key!"] } ] }]);
+        "then": then }]);
     template::number(&q, &mut take);
     model::update_scene(&q, &sc, |s| {
         s["actors"][&thing]["name"] = "Key".into();
@@ -240,8 +240,26 @@ mod tests {
         let p = new_game("G", Starter::Shmup);
         assert_eq!(player_name(&p).as_deref(), Some("Ship"));
         assert!(model::project_json(&p)["player"]["shot"]["sprite"].is_string());
+        // The lives and the coins on the HUD, a black band like the stars, the count in light
+        // ink; nothing printed over the stars but GAME OVER, in light ink.
         let all: String = model::scenes(&p).iter().map(|s| s.scene.to_string()).collect();
-        assert!(all.contains("text.print") && !all.contains("\"dark\""), "light ink on the stars");
+        assert_eq!(all.matches("text.print").count(), 1, "{all}");
+        assert!(all.contains("GAME OVER") && !all.contains("\"dark\""), "light ink on the stars");
+        let hud = crate::hud::get(&p, &crate::hud::Which::Game);
+        assert_eq!((hud["place"].as_str(), hud["paper"].as_i64()), (Some("top"), Some(3)));
+        let ids: Vec<&str> = hud["elements"].as_array().unwrap().iter().map(|e| e["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["hearts", "coins"]);
+        assert_eq!(hud["elements"][1]["ink"], "light");
+
+        // Each starter with a player shows the HUD in its start scene; point-and-click has
+        // its keys over the scene, which a band would push down.
+        for s in [Starter::TopDown, Starter::Platformer, Starter::Shmup, Starter::PointClick] {
+            let p = new_game("G", s);
+            let start = model::scene_by_id(&p, model::project_json(&p)["start"]["scene"].as_str().unwrap()).unwrap();
+            let (_, h) = crate::hud::of_scene(&p, &start.scene).unwrap_or_else(|| panic!("{s:?} shows no HUD"));
+            assert_eq!(h["place"] == "over", s == Starter::PointClick, "{s:?}");
+            assert!(crate::hud::preview(&p, &crate::hud::Which::Game, &h).problem.is_none(), "{s:?}");
+        }
 
         let p = new_game("G", Starter::PointClick);
         let j = model::project_json(&p);

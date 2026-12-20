@@ -62,8 +62,9 @@ A Game over doesn't put them back by itself. A title card that starts a new game
 
 **Coin**, in **Add to the scene**, places a coin. The first one makes the kind **Coin**, which
 comes back each time its scene starts, and the variable **coins**: what the player has to
-spend, so a shopkeeper can take some. Coin's **On collect** adds one to **coins** and prints
-COINS and the number at the top right, and in a game with lives every 100 coins is a life.
+spend, so a shopkeeper can take some, shown by a coin and the count at the right of the game's
+HUD. Coin's **On collect** adds one to **coins**, and in a game with lives every 100 coins is
+a life.
 Untick **Comes back** to make each coin a one-off.
 
 ## What it costs

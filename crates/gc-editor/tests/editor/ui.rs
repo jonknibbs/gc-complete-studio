@@ -1329,7 +1329,9 @@ fn lives_are_added_to_a_scene() {
     let (id, lives) = pj["variables"].as_object().unwrap().iter().find(|(_, v)| v["name"] == "lives").expect("a lives variable");
     assert_eq!((lives["kind"].as_str(), lives["initial"].as_i64()), (Some("number"), Some(3)));
     let room = scene_by_id(&p, "sc_room").unwrap().scene;
-    assert_eq!(room["scripts"]["init"][0]["text"], format!("LIVES {{${id}}}"), "printed first as the scene starts");
+    let hud = &pj["hud"];
+    assert_eq!(hud["elements"][0]["var"], id.as_str(), "the lives as hearts on the game's HUD");
+    assert!(!room["scripts"].to_string().contains("text.print"), "printed nowhere");
     let hit = &room["scripts"]["playerHit"][0];
     assert_eq!(hit["type"], "control.call");
     let lose = gc_editor::model::custom_scripts(&p).into_iter().find(|s| s.name() == gc_editor::template::LOSE_A_LIFE).expect("Lose a life");
@@ -1377,7 +1379,10 @@ fn a_walk_around_scene_gets_a_sword_enemies_keys_doors_and_hearts() {
     }
     assert_eq!(room(&h)["playerHitBy"], serde_json::json!(["2"]));
     let init = room(&h)["scripts"]["init"].to_string();
-    assert!(init.contains("input.attach") && init.contains("LIVES") && init.contains("KEYS"), "{init}");
+    assert!(init.contains("input.attach") && !init.contains("text.print"), "{init}");
+    let hud = h.state().project().read_json("project.json").unwrap()["hud"].clone();
+    let ids: Vec<&str> = hud["elements"].as_array().unwrap().iter().map(|e| e["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["hearts", "keys"], "the lives and the keys on the game's HUD");
     // One sword is enough: the button is off.
     let before = room(&h);
     kit(&mut h, "Sword");
@@ -1447,7 +1452,8 @@ fn a_platformer_gets_a_pit_checkpoint_coins_and_a_stompable_platform() {
     assert!(coins.values().all(|c| kinds[c["kind"].as_str().unwrap()]["name"] == "Coin"), "of one kind, Coin");
     assert_eq!(kinds.as_object().unwrap().len(), 1);
     let init = room(&h)["scripts"]["init"].to_string();
-    assert_eq!(init.matches("COINS").count(), 1, "the count printed once as the scene starts");
+    let hud = h.state().project().read_json("project.json").unwrap()["hud"].clone();
+    assert_eq!(hud["elements"].to_string().matches("\"id\":\"coins").count(), 1, "the count on the HUD once");
     assert_eq!(init.matches("\"prop\":\"x\"").count(), 1, "the respawn point set once, for the pit and checkpoint both");
     // One pit is enough: the button is off.
     let before = room(&h);

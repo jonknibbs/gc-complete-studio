@@ -536,6 +536,10 @@ HUD is a sprite of the game's like any other; the editor adds a library picture 
 when one is picked, and the editor's HUD view (`docs/editor.md`, HUD) edits all of the
 above.
 
+Since milestone 5: the editor's kits and starters make HUD elements instead of `text.print`s
+(lives, energy, coins and keys on the game's HUD; `docs/engine.md`, HUD, Milestone 5), and
+`examples/shmup` shows its score and lives in a band.
+
 ```json
 "hud": {
   "place": "top",

@@ -436,7 +436,7 @@ pub fn add_health(p: &Project, w: &Which) -> (Project, String) {
 }
 
 /// Light ink on a dark band, dark ink otherwise.
-fn ink_for(p: &Project, w: &Which) -> &'static str {
+pub(crate) fn ink_for(p: &Project, w: &Which) -> &'static str {
     let h = get(p, w);
     if h["place"] != "over" && h["paper"].as_i64().unwrap_or(0) >= 2 { "light" } else { "dark" }
 }

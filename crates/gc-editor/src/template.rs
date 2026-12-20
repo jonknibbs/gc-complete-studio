@@ -306,14 +306,85 @@ fn reset_at_start(p: &Project, v: &str, value: i64) -> Project {
     }
 }
 
+/// Whether the game prints variable `v` with Print text (`{$v}`) anywhere: a game made with
+/// the kits before the HUD (phase 27, milestone 5), whose kits go on printing it.
+pub fn printed(p: &Project, v: &str) -> bool {
+    fn walk(x: &Value, needle: &str) -> bool {
+        match x {
+            Value::Object(o) => {
+                (o.get("type").and_then(Value::as_str) == Some("text.print") && o.get("text").and_then(Value::as_str).is_some_and(|t| t.contains(needle)))
+                    || o.values().any(|y| walk(y, needle))
+            }
+            Value::Array(a) => a.iter().any(|y| walk(y, needle)),
+            _ => false,
+        }
+    }
+    let needle = format!("{{${v}}}");
+    p.files.keys().filter(|f| f.ends_with(".json")).any(|f| p.read_json(f).is_some_and(|j| walk(&j, &needle)))
+}
+
+/// Whether a HUD of the game's (its own, or a scene's) shows variable `v`.
+pub fn on_hud(p: &Project, v: &str) -> bool {
+    let huds = std::iter::once(crate::hud::get(p, &crate::hud::Which::Game)).chain(crate::model::scenes(p).into_iter().map(|s| s.scene["hud"].clone()));
+    huds.into_iter().any(|h| crate::hud::used_vars(&h).iter().any(|x| x == v))
+}
+
+/// The HUD the kits make: a band 8 pixels tall at the top, one row of 8-pixel elements.
+pub const KIT_BAND: i64 = 8;
+
+/// The game's HUD, made if it has none: a top band `KIT_BAND` tall, or over the scene when
+/// scene `here` has no player (a still screen, whose picture a band would push down). Scenes
+/// with no player that are there already (a title, a card) are set to show none, so it
+/// appears only in `here` and the scenes with a player.
+pub fn game_hud(p: &Project, here: Option<&str>) -> Project {
+    use crate::hud::{Which, get};
+    if get(p, &Which::Game).is_object() {
+        return p.clone();
+    }
+    let still = here.and_then(|h| crate::model::scene_by_id(p, h)).is_some_and(|s| s.scene["type"] == "pointclick");
+    let hud = if still { json!({ "place": "over", "elements": [] }) } else { json!({ "place": "top", "height": KIT_BAND, "elements": [] }) };
+    let mut q = crate::model::update_project_json(p, |j| j["hud"] = hud);
+    for s in crate::model::scenes(p) {
+        if s.scene["type"] == "pointclick" && Some(s.id()) != here && s.scene["hud"].is_null() {
+            q = crate::model::update_scene(&q, s.id(), |x| x["hud"] = "none".into());
+        }
+    }
+    q
+}
+
+/// How a kit shows variable `v`: printed (true) when the game prints it already (an older
+/// kit's Print text), else on the game's HUD (false), where `add` puts it when no HUD shows
+/// it yet, made by `game_hud` if the game has none.
+fn show(p: &Project, v: &str, here: Option<&str>, add: impl FnOnce(&Project) -> Project) -> (Project, bool) {
+    if printed(p, v) {
+        return (p.clone(), true);
+    }
+    if on_hud(p, v) {
+        return (p.clone(), false);
+    }
+    (add(&game_hud(p, here)), false)
+}
+
 /// The game's lives: the global number variable named `lives`, and its initial value.
 pub fn lives_var(p: &Project) -> Option<(String, i64)> {
     global(p, "lives")
 }
 
-/// "LIVES n" at the top left.
+/// "LIVES n" at the top left: how the kits showed the lives before the HUD.
 fn lives_print(lives: &str) -> Value {
     json!({ "id": "", "type": "text.print", "text": format!("LIVES {{${lives}}}"), "row": 0, "column": 0 })
+}
+
+/// The lives on the game's HUD: hearts (`hud::add_hearts`), or with no library, LIVES n.
+fn lives_on_hud(p: &Project) -> Project {
+    use crate::hud::{Which, add_element, add_hearts};
+    match add_hearts(p, &Which::Game) {
+        Ok((q, _)) => q,
+        Err(_) => {
+            let (q, v) = global_or_new(p, "lives", 3, "Lives left: at none, the game is over.");
+            add_element(&q, &Which::Game, json!({ "id": "lives", "kind": "text", "text": format!("LIVES {{${v}}}") }), (48, 8)).0
+        }
+    }
 }
 
 /// Whether the scene's player-hit script takes a life.
@@ -324,12 +395,14 @@ pub fn has_lives(p: &Project, scene: &Value) -> bool {
 
 pub const LOSE_A_LIFE: &str = "Lose a life";
 
-/// The game's lives, made if it has none: `lives` (3), `hurt` (1 for a second after a life is
-/// lost, when nothing takes another), the Game over card, and the custom script Lose a life,
-/// which takes one (unless hurt), prints it, flashes the player, and at none goes to the
-/// card. A start with no player puts the lives back. Returns the script's id.
-fn lives_kit(p: &Project, bg: Option<&str>) -> (Project, String, String, String) {
+/// The game's lives, made if it has none: `lives` (3) as hearts on the game's HUD (`show`),
+/// `hurt` (1 for a second after a life is lost, when nothing takes another), the Game over
+/// card, and the custom script Lose a life, which takes one (unless hurt), flashes the
+/// player, and at none goes to the card. A start with no player puts the lives back. Returns
+/// the script's id.
+fn lives_kit(p: &Project, here: &str, bg: Option<&str>) -> (Project, String, String, String) {
     let (q, lives) = global_or_new(p, "lives", 3, "Lives left: at none, the game is over.");
+    let (q, print) = show(&q, &lives, Some(here), lives_on_hud);
     let (q, hurt) = global_or_new(&q, "hurt", 0, "1 for a second after a life is lost: nothing takes another meanwhile.");
     let (mut q, over) = match crate::model::scenes(&q).iter().find(|s| s.name() == "Game over") {
         Some(s) => (q.clone(), s.id().to_owned()),
@@ -339,27 +412,35 @@ fn lives_kit(p: &Project, bg: Option<&str>) -> (Project, String, String, String)
     let var = |v: &str| json!({ "var": v });
     let (lives2, hurt2, over2) = (lives.clone(), hurt.clone(), over.clone());
     let (q, script) = custom_or_new(&q, LOSE_A_LIFE, move |_| {
-        json!([{ "id": "", "type": "control.if", "condition": { "op": "==", "args": [var(&hurt2), 0] }, "then": [
-            { "id": "", "type": "var.set", "var": hurt2, "value": 1 },
-            { "id": "", "type": "var.add", "var": lives2, "value": -1 },
-            lives_print(&lives2),
-            { "id": "", "type": "actor.set_palette", "actor": "$player", "effect": { "effect": "flash", "pen": 0, "ticks": 60 } },
-            { "id": "", "type": "control.if", "condition": { "op": "<=", "args": [var(&lives2), 0] },
+        let mut then = vec![
+            json!({ "id": "", "type": "var.set", "var": hurt2, "value": 1 }),
+            json!({ "id": "", "type": "var.add", "var": lives2, "value": -1 }),
+        ];
+        then.extend(print.then(|| lives_print(&lives2)));
+        then.extend([
+            json!({ "id": "", "type": "actor.set_palette", "actor": "$player", "effect": { "effect": "flash", "pen": 0, "ticks": 60 } }),
+            json!({ "id": "", "type": "control.if", "condition": { "op": "<=", "args": [var(&lives2), 0] },
               "then": [{ "id": "", "type": "scene.change", "scene": over2, "transition": "fade" }],
               "else": [
                 { "id": "", "type": "control.wait", "ticks": 60 },
-                { "id": "", "type": "var.set", "var": hurt2, "value": 0 } ] }
-        ] }])
+                { "id": "", "type": "var.set", "var": hurt2, "value": 0 } ] }),
+        ]);
+        json!([{ "id": "", "type": "control.if", "condition": { "op": "==", "args": [var(&hurt2), 0] }, "then": then }])
     });
     (q, script, lives, hurt)
 }
 
-/// Lives for scene `id` (`lives_kit`): it prints LIVES n at the top left as it starts (and
-/// nothing hurts the player yet), and a hit (When the player is hit) calls Lose a life.
+/// Lives for scene `id` (`lives_kit`): nothing hurts the player as it starts, and a hit (When
+/// the player is hit) calls Lose a life. The HUD shows them; a game that prints them (made
+/// before the HUD) prints LIVES n at the top left as the scene starts, as it did.
 pub fn add_lives(p: &Project, id: &str) -> Project {
     let Some(scene) = crate::model::scene_by_id(p, id) else { return p.clone() };
-    let (q, script, lives, hurt) = lives_kit(p, scene.scene["background"].as_str());
-    let q = add_events(&q, id, "init", vec![lives_print(&lives), json!({ "id": "", "type": "var.set", "var": hurt, "value": 0 })], true);
+    let (q, script, lives, hurt) = lives_kit(p, id, scene.scene["background"].as_str());
+    let mut init = vec![json!({ "id": "", "type": "var.set", "var": hurt, "value": 0 })];
+    if printed(&q, &lives) {
+        init.insert(0, lives_print(&lives));
+    }
+    let q = add_events(&q, id, "init", init, true);
     add_events(&q, id, "playerHit", vec![json!({ "id": "", "type": "control.call", "script": script })], false)
 }
 
@@ -456,12 +537,13 @@ pub fn has_energy(p: &Project, scene: &Value) -> bool {
     crate::model::custom_scripts(p).iter().any(|s| s.name() == LOSE_ENERGY && text.contains(&format!("\"script\":\"{}\"", s.id())))
 }
 
-/// The game's energy, the other choice to lives, made if it has none: `energy` (100), `hurt`,
-/// the Game over card, and the custom script Lose energy, which takes 25 (unless hurt),
-/// prints it, flashes the player, and at none goes to the card. A start with no player puts
-/// the energy back. Returns the script's id.
-fn energy_kit(p: &Project, bg: Option<&str>) -> (Project, String, String, String) {
+/// The game's energy, the other choice to lives, made if it has none: `energy` (100) as a bar
+/// on the game's HUD (`show`), `hurt`, the Game over card, and the custom script Lose energy,
+/// which takes 25 (unless hurt), flashes the player, and at none goes to the card. A start
+/// with no player puts the energy back. Returns the script's id.
+fn energy_kit(p: &Project, here: &str, bg: Option<&str>) -> (Project, String, String, String) {
     let (q, energy) = global_or_new(p, "energy", ENERGY_FULL, "Energy left: each hit takes some, and at none the game is over.");
+    let (q, print) = show(&q, &energy, Some(here), |q| crate::hud::add_health(q, &crate::hud::Which::Game).0);
     let (q, hurt) = global_or_new(&q, "hurt", 0, "1 for a second after a hit: nothing hurts the player again meanwhile.");
     let (mut q, over) = match crate::model::scenes(&q).iter().find(|s| s.name() == "Game over") {
         Some(s) => (q.clone(), s.id().to_owned()),
@@ -471,29 +553,37 @@ fn energy_kit(p: &Project, bg: Option<&str>) -> (Project, String, String, String
     let var = |v: &str| json!({ "var": v });
     let (energy2, hurt2, over2) = (energy.clone(), hurt.clone(), over.clone());
     let (q, script) = custom_or_new(&q, LOSE_ENERGY, move |_| {
-        json!([{ "id": "", "type": "control.if", "condition": { "op": "==", "args": [var(&hurt2), 0] }, "then": [
-            { "id": "", "type": "var.set", "var": hurt2, "value": 1 },
-            { "id": "", "type": "var.add", "var": energy2, "value": -ENERGY_HIT },
-            { "id": "", "type": "control.if", "condition": { "op": "<", "args": [var(&energy2), 0] },
-              "then": [{ "id": "", "type": "var.set", "var": energy2, "value": 0 }] },
-            energy_print(&energy2),
-            { "id": "", "type": "actor.set_palette", "actor": "$player", "effect": { "effect": "flash", "pen": 0, "ticks": 60 } },
-            { "id": "", "type": "control.if", "condition": { "op": "<=", "args": [var(&energy2), 0] },
+        let mut then = vec![
+            json!({ "id": "", "type": "var.set", "var": hurt2, "value": 1 }),
+            json!({ "id": "", "type": "var.add", "var": energy2, "value": -ENERGY_HIT }),
+            json!({ "id": "", "type": "control.if", "condition": { "op": "<", "args": [var(&energy2), 0] },
+              "then": [{ "id": "", "type": "var.set", "var": energy2, "value": 0 }] }),
+        ];
+        then.extend(print.then(|| energy_print(&energy2)));
+        then.extend([
+            json!({ "id": "", "type": "actor.set_palette", "actor": "$player", "effect": { "effect": "flash", "pen": 0, "ticks": 60 } }),
+            json!({ "id": "", "type": "control.if", "condition": { "op": "<=", "args": [var(&energy2), 0] },
               "then": [{ "id": "", "type": "scene.change", "scene": over2, "transition": "fade" }],
               "else": [
                 { "id": "", "type": "control.wait", "ticks": 60 },
-                { "id": "", "type": "var.set", "var": hurt2, "value": 0 } ] }
-        ] }])
+                { "id": "", "type": "var.set", "var": hurt2, "value": 0 } ] }),
+        ]);
+        json!([{ "id": "", "type": "control.if", "condition": { "op": "==", "args": [var(&hurt2), 0] }, "then": then }])
     });
     (q, script, energy, hurt)
 }
 
-/// Energy for scene `id` (`energy_kit`): it prints ENERGY n at the top left as it starts (and
-/// nothing hurts the player yet), and a hit (When the player is hit) calls Lose energy.
+/// Energy for scene `id` (`energy_kit`): nothing hurts the player as it starts, and a hit
+/// (When the player is hit) calls Lose energy. The HUD shows it as a bar; a game that prints
+/// it (made before the HUD) prints ENERGY n at the top left as the scene starts, as it did.
 pub fn add_energy(p: &Project, id: &str) -> Project {
     let Some(scene) = crate::model::scene_by_id(p, id) else { return p.clone() };
-    let (q, script, energy, hurt) = energy_kit(p, scene.scene["background"].as_str());
-    let q = add_events(&q, id, "init", vec![energy_print(&energy), json!({ "id": "", "type": "var.set", "var": hurt, "value": 0 })], true);
+    let (q, script, energy, hurt) = energy_kit(p, id, scene.scene["background"].as_str());
+    let mut init = vec![json!({ "id": "", "type": "var.set", "var": hurt, "value": 0 })];
+    if printed(&q, &energy) {
+        init.insert(0, energy_print(&energy));
+    }
+    let q = add_events(&q, id, "init", init, true);
     add_events(&q, id, "playerHit", vec![json!({ "id": "", "type": "control.call", "script": script })], false)
 }
 
@@ -542,26 +632,51 @@ pub fn add_checkpoint(p: &Project, id: &str, x: i64, y: i64) -> Project {
     })
 }
 
-/// The Coin sprite: the library's spinning coin.
+/// The library's HUD pictures for the coins and the keys.
+pub const HUD_COIN: &str = "sprites/hud/hud_coin";
+pub const HUD_KEY: &str = "sprites/hud/hud_key";
+
+/// A count on the game's HUD: the library's picture `key` and variable `v` beside it, in
+/// `digits` (as wide as the count, the rest wiped), at the band's right end when `right`, else
+/// at the first free place; with no library, `label` and the count in text.
+fn count_on_hud(p: &Project, v: &str, key: &str, label: &str, id: &str, digits: i64, right: bool) -> Project {
+    use crate::hud::{Which, add_element, ink_for, library_sprite, move_element};
+    let w = Which::Game;
+    let ink = ink_for(p, &w);
+    let (q, el, width) = match library_sprite(p, key) {
+        Ok((q, sprite)) => (q, json!({ "id": id, "kind": "icons", "var": v, "beside": true, "icon": { "sprite": sprite }, "digits": digits, "ink": ink }), 8 + 2 + 6 * digits),
+        Err(_) => (p.clone(), json!({ "id": id, "kind": "text", "text": format!("{label} {{${v}}}"), "ink": ink }), 6 * (label.len() as i64 + 7)),
+    };
+    let (q, id) = add_element(&q, &w, el, (width, 8));
+    if !right {
+        return q;
+    }
+    let y = crate::hud::element(&crate::hud::get(&q, &w), &id).and_then(|e| e["y"].as_i64()).unwrap_or(0);
+    move_element(&q, &w, &id, (200 - 4 - width, y))
+}
+
 /// The game's coins: the kind of collectable named Coin, made if it has none, and the
-/// variable `coins` (0), what the player has to spend (a shop takes from it). Coins come back
-/// each time their scene starts. Collecting one adds one to `coins` and prints COINS n at the
-/// top right; in a game with lives, every 100 is a life. A start with no player (a title
-/// card) puts `coins` back to 0, for a new game. (the project, the kind, `coins`)
-pub fn coin_kind(p: &Project) -> (Project, String, String) {
+/// variable `coins` (0), what the player has to spend (a shop takes from it), shown at the
+/// right of the game's HUD (`show`; `here` is the scene the kit is used in). Coins come back
+/// each time their scene starts. Collecting one adds one to `coins`; in a game with lives,
+/// every 100 is a life. A start with no player (a title card) puts `coins` back to 0, for a
+/// new game. (the project, the kind, `coins`)
+pub fn coin_kind(p: &Project, here: Option<&str>) -> (Project, String, String) {
     let (q, coins) = global_or_new(p, "coins", 0, "Coins to spend; every 100 collected is a life.");
+    let (q, print) = show(&q, &coins, here, |q| count_on_hud(q, &coins, HUD_COIN, "COINS", "coins", 3, true));
     let q = reset_at_start(&q, &coins, 0);
     if let Some((k, _)) = crate::collectables::kinds(&q).into_iter().find(|(_, k)| k["name"] == "Coin") {
         return (q, k, coins);
     }
     let (q, k) = crate::collectables::add_kind(&q, "Coin");
-    let mut body = vec![json!({ "id": "", "type": "var.add", "var": coins, "value": 1 }), coin_print(&coins)];
+    let mut body = vec![json!({ "id": "", "type": "var.add", "var": coins, "value": 1 })];
+    body.extend(print.then(|| coin_print(&coins)));
     if let Some((l, _)) = lives_var(&q) {
+        let mut then = vec![json!({ "id": "", "type": "var.add", "var": l, "value": 1 })];
+        then.extend(printed(&q, &l).then(|| lives_print(&l)));
         body.push(json!({ "id": "", "type": "control.if",
             "condition": { "op": "==", "args": [{ "op": "%", "args": [{ "var": coins }, 100] }, 0] },
-            "then": [
-                { "id": "", "type": "var.add", "var": l, "value": 1 },
-                lives_print(&l) ] }));
+            "then": then }));
     }
     let mut script = Value::Array(body);
     number(&q, &mut script);
@@ -577,12 +692,12 @@ fn coin_print(coins: &str) -> Value {
     json!({ "id": "", "type": "text.print", "text": format!("COINS {{${coins}}}"), "row": 0, "column": 21 })
 }
 
-/// A coin in scene `id` at x, y: one of the game's coins (`coin_kind`), and the scene prints
-/// the count as it starts.
+/// A coin in scene `id` at x, y: one of the game's coins (`coin_kind`). In a game that prints
+/// the count (made before the HUD), the scene prints it as it starts, once.
 pub fn add_coin(p: &Project, id: &str, x: i64, y: i64) -> Project {
-    let (q, k, coins) = coin_kind(p);
-    let printed = crate::model::scene_by_id(&q, id).is_some_and(|s| s.scene["scripts"]["init"].to_string().contains(&format!("{{${coins}}}")));
-    let q = if printed { q } else { add_events(&q, id, "init", vec![coin_print(&coins)], true) };
+    let (q, k, coins) = coin_kind(p, Some(id));
+    let in_init = crate::model::scene_by_id(&q, id).is_some_and(|s| s.scene["scripts"]["init"].to_string().contains(&format!("{{${coins}}}")));
+    let q = if in_init || !printed(&q, &coins) { q } else { add_events(&q, id, "init", vec![coin_print(&coins)], true) };
     crate::collectables::place(&q, id, &k, x, y).0
 }
 
@@ -657,27 +772,30 @@ pub fn add_enemy_of(p: &Project, id: &str, x: i64, y: i64, key: &str) -> (Projec
     (q, aid)
 }
 
-/// The game's keys: `keys` (0), and "KEYS n" printed on the second row as scene `id` starts.
-pub(crate) fn keys_kit(p: &Project, id: &str) -> (Project, String, Value) {
+/// The game's keys: `keys` (0), shown on the game's HUD (`show`), a key and the count. In a
+/// game that prints them (made before the HUD), "KEYS n" printed on the second row as scene
+/// `id` starts, and the events that print it again for whatever changes the count (else
+/// none).
+pub(crate) fn keys_kit(p: &Project, id: &str) -> (Project, String, Vec<Value>) {
     let (q, keys) = global_or_new(p, "keys", 0, "Keys carried; each opens a locked door.");
+    let (q, print) = show(&q, &keys, Some(id), |q| count_on_hud(q, &keys, HUD_KEY, "KEYS", "keys", 1, false));
     let q = reset_at_start(&q, &keys, 0);
+    if !print {
+        return (q, keys, vec![]);
+    }
     let print = json!({ "id": "", "type": "text.print", "text": format!("KEYS {{${keys}}}"), "row": 1, "column": 0 });
-    let printed = crate::model::scene_by_id(&q, id).is_some_and(|s| s.scene["scripts"]["init"].to_string().contains(&format!("{{${keys}}}")));
-    let q = if printed { q } else { add_events(&q, id, "init", vec![print.clone()], false) };
-    (q, keys, print)
+    let in_init = crate::model::scene_by_id(&q, id).is_some_and(|s| s.scene["scripts"]["init"].to_string().contains(&format!("{{${keys}}}")));
+    let q = if in_init { q } else { add_events(&q, id, "init", vec![print.clone()], false) };
+    (q, keys, vec![print])
 }
 
 /// A key in scene `id` at x, y (the Key sprite, made if the game has none): touching it adds
-/// one to `keys`, prints it, and the key goes.
+/// one to `keys` and the key goes.
 pub fn add_key(p: &Project, id: &str, x: i64, y: i64) -> Project {
     let (q, sprite) = crate::library::sprite(p, "sprites/collectables/key", &[]);
     let (q, keys, print) = keys_kit(&q, id);
     let (q, aid) = crate::model::add_actor(&q, id, &sprite, x, y);
-    let mut hit = json!([
-        { "id": "", "type": "var.add", "var": keys, "value": 1 },
-        print,
-        { "id": "", "type": "actor.remove", "actor": "$self" }
-    ]);
+    let mut hit = Value::Array([vec![json!({ "id": "", "type": "var.add", "var": keys, "value": 1 })], print, vec![json!({ "id": "", "type": "actor.remove", "actor": "$self" })]].concat());
     number(&q, &mut hit);
     let name = numbered(&q, id, &sprite, "Key");
     crate::model::update_scene(&q, id, |s| {
@@ -695,11 +813,9 @@ pub fn add_locked_door(p: &Project, id: &str, x: i64, y: i64) -> Project {
     let (q, sprite) = crate::library::sprite(p, "sprites/objects/door", &["Locked door"]);
     let (q, keys, print) = keys_kit(&q, id);
     let (q, aid) = crate::model::add_actor(&q, id, &sprite, x, y);
+    let then = [vec![json!({ "id": "", "type": "var.add", "var": keys, "value": -1 })], print, vec![json!({ "id": "", "type": "actor.remove", "actor": "$self" })]].concat();
     let mut hit = json!([{ "id": "", "type": "control.if", "condition": { "op": ">", "args": [{ "var": keys }, 0] },
-        "then": [
-            { "id": "", "type": "var.add", "var": keys, "value": -1 },
-            print,
-            { "id": "", "type": "actor.remove", "actor": "$self" } ],
+        "then": then,
         "else": [{ "id": "", "type": "text.show", "pages": ["LOCKED. FIND A KEY."] }] }]);
     number(&q, &mut hit);
     let name = numbered(&q, id, &sprite, "Locked door");
@@ -722,9 +838,10 @@ pub fn add_heart(p: &Project, id: &str, x: i64, y: i64) -> Project {
     };
     let Some((lives, full)) = lives_var(&q) else { return q };
     let (q, aid) = crate::model::add_actor(&q, id, &sprite, x, y);
+    let mut more = vec![json!({ "id": "", "type": "var.add", "var": lives, "value": 1 })];
+    more.extend(printed(&q, &lives).then(|| lives_print(&lives)));
     let mut hit = json!([
-        { "id": "", "type": "control.if", "condition": { "op": "<", "args": [{ "var": lives }, full] },
-          "then": [{ "id": "", "type": "var.add", "var": lives, "value": 1 }, lives_print(&lives)] },
+        { "id": "", "type": "control.if", "condition": { "op": "<", "args": [{ "var": lives }, full] }, "then": more },
         { "id": "", "type": "actor.remove", "actor": "$self" }
     ]);
     number(&q, &mut hit);
@@ -861,8 +978,8 @@ pub fn duplicate_actor(p: &Project, id: &str, aid: &str) -> Option<(Project, Str
 }
 
 /// A new scene made as `card` on background `bg`, right of the others in the world view.
-/// A card has no player (point and click) and its script ready; a title card can be where
-/// the game starts.
+/// A card has no player (point and click), no HUD and its script ready; a title card can be
+/// where the game starts.
 pub fn add_card(p: &Project, card: Card, name: &str, bg: Option<&str>, start_here: bool) -> (Project, String) {
     let (q, id) = crate::model::add_scene_on(p, name, bg);
     if card == Card::Room {
@@ -872,6 +989,8 @@ pub fn add_card(p: &Project, card: Card, name: &str, bg: Option<&str>, start_her
     number(&q, &mut init);
     let q = crate::model::update_scene(&q, &id, |s| {
         s["type"] = "pointclick".into();
+        // A card shows no HUD: the lives or the score have no place on a title.
+        s["hud"] = "none".into();
         s["scripts"] = json!({ "init": init });
         if vars.as_object().is_some_and(|o| !o.is_empty()) {
             s["variables"] = vars;
@@ -908,6 +1027,7 @@ mod tests {
     struct Game {
         sys: gc_core::System,
         sym: String,
+        map: String,
     }
 
     impl Game {
@@ -916,7 +1036,7 @@ mod tests {
             let img = gc_studio::bios::images();
             let mut sys = gc_core::System::new(gc_core::Bios::from_bytes(&img.internal, &img.kernel).unwrap());
             sys.insert_cart(0, gc_core::Cart::from_bytes(&b.rom).unwrap());
-            let mut g = Game { sys, sym: b.sym };
+            let mut g = Game { sys, sym: b.sym, map: b.map };
             g.frames(90);
             g
         }
@@ -937,6 +1057,13 @@ mod tests {
         }
         fn level(&self) -> u8 {
             self.sys.peek(self.label("cur_level") + 1)
+        }
+        /// Global variable `id`'s value.
+        fn var(&self, id: &str) -> i16 {
+            let map = gc_studio::json::parse(&self.map).unwrap();
+            let Some(gc_studio::json::Value::Str(a)) = map.get("variables").and_then(|v| v.get(id)).and_then(|v| v.get("address")) else { panic!("no variable {id}") };
+            let a = u16::from_str_radix(a, 16).unwrap();
+            i16::from_be_bytes([self.sys.peek(a), self.sys.peek(a + 1)])
         }
         /// The printed text on a row, as written.
         fn row(&self, row: u16) -> String {
@@ -1133,9 +1260,19 @@ mod tests {
         assert_eq!(full, 3);
         let room = crate::model::scene_by_id(&p, "sc_start").unwrap().scene;
         assert!(has_lives(&p, &room), "the template is seen");
-        assert_eq!(room["scripts"]["init"][0]["text"], format!("LIVES {{${lives}}}"));
+        // The lives as hearts in a band at the top of the game's HUD, printed nowhere; the
+        // title and the card, there before or made with it, show no HUD.
+        let hud = crate::hud::get(&p, &crate::hud::Which::Game);
+        assert_eq!((hud["place"].as_str(), hud["height"].as_i64()), (Some("top"), Some(KIT_BAND)));
+        let hearts = crate::hud::element(&hud, "hearts").expect("hearts");
+        assert_eq!((hearts["kind"].as_str(), hearts["var"].as_str(), hearts["max"].as_i64()), (Some("icons"), Some(lives.as_str()), Some(3)));
+        assert!(on_hud(&p, &lives) && !printed(&p, &lives));
+        assert_eq!(room["scripts"]["init"][0]["type"], "var.set", "nothing printed as the scene starts");
         let over = crate::model::scenes(&p).into_iter().find(|s| s.name() == "Game over").expect("a Game over card");
         assert_eq!(over.scene["type"], "pointclick");
+        assert_eq!(over.scene["hud"], "none");
+        assert_eq!(crate::model::scene_by_id(&p, &title).unwrap().scene["hud"], "none");
+        assert_eq!(crate::hud::of_scene(&p, &room).map(|h| h.0), Some(crate::hud::Which::Game), "the room shows it");
         let title_init = &crate::model::scene_by_id(&p, &title).unwrap().scene["scripts"]["init"];
         assert_eq!((title_init[0]["type"].as_str(), title_init[0]["var"].as_str()), (Some("var.set"), Some(lives.as_str())), "the title puts the lives back");
         // A second time changes nothing: the lives and the card are the game's.
@@ -1160,17 +1297,33 @@ mod tests {
         });
         let mut g = Game::start(&p);
         g.press_a(); // level 1, at about tick 60
-        assert_eq!((g.level(), g.row(0)), (1, "LIVES 3".into()));
+        assert_eq!((g.level(), g.var(&lives), g.row(0)), (1, 3, "".into()), "nothing printed");
         g.frames(70);
-        assert_eq!(g.row(0), "LIVES 2", "one life for two touches");
+        assert_eq!(g.var(&lives), 2, "one life for two touches");
         g.frames(115);
-        assert_eq!(g.row(0), "LIVES 1");
+        assert_eq!(g.var(&lives), 1);
         g.frames(115);
         assert_eq!(g.row(5), "GAME OVER");
         g.frames(200);
         assert_eq!(g.row(3), "T", "back to the title");
         g.press_a();
-        assert_eq!((g.level(), g.row(0)), (1, "LIVES 3".into()), "a new game with all three");
+        assert_eq!((g.level(), g.var(&lives)), (1, 3), "a new game with all three");
+    }
+
+    /// A game that prints its lives (made with the kits before the HUD) goes on printing them:
+    /// a heart added to it prints LIVES n, and no HUD is made.
+    #[test]
+    fn a_game_that_prints_its_lives_goes_on_printing_them() {
+        let (p, lives) = global_or_new(&blank_project("T"), "lives", 3, "");
+        let p = add_events(&p, "sc_start", "init", vec![lives_print(&lives)], true);
+        assert!(printed(&p, &lives));
+        let p = add_heart(&p, "sc_start", 124, 84);
+        assert!(crate::hud::get(&p, &crate::hud::Which::Game).is_null(), "no HUD");
+        let room = crate::model::scene_by_id(&p, "sc_start").unwrap().scene;
+        let lose = crate::model::custom_scripts(&p).into_iter().find(|s| s.name() == LOSE_A_LIFE).unwrap();
+        assert!(lose.value.to_string().contains("LIVES"), "Lose a life prints them");
+        assert!(room["actors"].to_string().contains("LIVES"), "and so does the heart");
+        assert_eq!(Game::start(&p).row(0), "LIVES 3");
     }
 
     /// The start room as a platformer: open, but for a ledge (x 64-119) under the player's
@@ -1222,15 +1375,16 @@ mod tests {
 
         // With lives: each fall takes one.
         let p = add_pit(&add_lives(&ledge(&blank_project("T")), "sc_start"), "sc_start");
+        let lives = lives_var(&p).unwrap().0;
         let mut g = Game::start(&p);
-        assert_eq!(g.row(0), "LIVES 3");
+        assert_eq!(g.var(&lives), 3);
         g.hold(gc_core::button::RIGHT, 40);
         g.frames(60);
-        assert_eq!((g.xy(), g.row(0)), (start, "LIVES 2".into()));
+        assert_eq!((g.xy(), g.var(&lives)), (start, 2));
         g.frames(60);
         g.hold(gc_core::button::RIGHT, 40);
         g.frames(60);
-        assert_eq!(g.row(0), "LIVES 1", "the next fall too, though it came soon after");
+        assert_eq!(g.var(&lives), 1, "the next fall too, though it came soon after");
     }
 
     /// A hazard on the ledge, in the player's way: touching it puts the player back where the
@@ -1274,7 +1428,9 @@ mod tests {
         assert_eq!(full, 100);
         let room = crate::model::scene_by_id(&p, "sc_start").unwrap().scene;
         assert!(has_energy(&p, &room) && !has_lives(&p, &room));
-        assert_eq!(room["scripts"]["init"][0]["text"], format!("ENERGY {{${energy}}}  "));
+        let bar = crate::hud::element(&crate::hud::get(&p, &crate::hud::Which::Game), "health").expect("a bar");
+        assert_eq!((bar["kind"].as_str(), bar["var"].as_str(), bar["max"].as_i64()), (Some("bar"), Some(energy.as_str()), Some(100)));
+        assert!(!printed(&p, &energy), "printed nowhere");
         assert!(crate::scene::kit_has(&p, &room, "Lives").is_some_and(|m| m.contains("energy instead")));
         assert!(crate::scene::kit_has(&p, &room, "Energy").is_some(), "the scene has it");
         let lives = add_lives(&ledge(&blank_project("T")), "sc_start");
@@ -1282,18 +1438,18 @@ mod tests {
 
         let p = hazard(&p);
         let mut g = Game::start(&p);
-        assert_eq!(g.row(0), "ENERGY 100");
+        assert_eq!(g.var(&energy), 100);
         for left in [75, 50, 25] {
             assert!(into(&mut g));
             g.frames(2);
-            assert_eq!(g.row(0), format!("ENERGY {left}"));
+            assert_eq!(g.var(&energy), left);
             g.frames(70);
         }
         assert!(into(&mut g));
         g.frames(100);
-        assert_eq!(g.row(5), "GAME OVER", "row 0: {}", g.row(0));
+        assert_eq!(g.row(5), "GAME OVER", "energy {}", g.var(&energy));
         g.frames(200);
-        assert_eq!(g.row(0), "ENERGY 100", "back at the start with all of it");
+        assert_eq!((g.var(&energy), g.row(5)), (100, "".into()), "back at the start with all of it");
     }
 
     /// Two coins, the second a duplicate of the first, in the player's way: each counts once
@@ -1302,22 +1458,27 @@ mod tests {
     fn coins_count_and_every_hundred_is_a_life() {
         let p = add_coin(&blank_project("T"), "sc_start", 124, 86);
         let p = add_coin(&p, "sc_start", 140, 86);
-        let (_, k, _) = coin_kind(&p);
+        let (_, k, coins) = coin_kind(&p, None);
         assert!(crate::collectables::comes_back(&crate::collectables::kind(&p, &k).unwrap()), "coins come back");
         let room = crate::model::scene_by_id(&p, "sc_start").unwrap().scene;
         assert_eq!(crate::collectables::count_line(&p, &room).as_deref(), Some("2 Coins"));
-        assert_eq!(room["scripts"]["init"].to_string().matches("COINS").count(), 1, "printed once");
+        let hud = crate::hud::get(&p, &crate::hud::Which::Game);
+        let count = crate::hud::element(&hud, "coins").expect("the count on the HUD");
+        assert_eq!((count["kind"].as_str(), count["beside"].as_bool(), count["var"].as_str()), (Some("icons"), Some(true), Some(coins.as_str())));
+        assert_eq!(count["x"].as_i64(), Some(200 - 4 - 28), "at the band's right end");
+        assert_eq!(crate::hud::elements(&hud).len(), 1, "once");
+        assert!(!printed(&p, &coins));
         let mut g = Game::start(&p);
-        assert_eq!(g.row(0), "COINS 0");
+        assert_eq!(g.var(&coins), 0);
         g.hold(gc_core::button::RIGHT, 30);
         g.frames(10);
-        assert_eq!(g.row(0), "COINS 1");
+        assert_eq!(g.var(&coins), 1);
         g.hold(gc_core::button::RIGHT, 20);
         g.frames(10);
-        assert_eq!(g.row(0), "COINS 2");
+        assert_eq!(g.var(&coins), 2);
         g.hold(gc_core::button::LEFT, 50);
         g.frames(10);
-        assert_eq!(g.row(0), "COINS 2", "each went");
+        assert_eq!(g.var(&coins), 2, "each went");
 
         // With lives, from 99: the next is a life.
         let p = add_lives(&blank_project("T"), "sc_start");
@@ -1327,8 +1488,8 @@ mod tests {
         let mut g = Game::start(&p);
         g.hold(gc_core::button::RIGHT, 30);
         g.frames(10);
-        let top = g.row(0);
-        assert!(top.starts_with("LIVES 4") && top.ends_with("COINS 100"), "{top}");
+        let lives = lives_var(&p).unwrap().0;
+        assert_eq!((g.var(&lives), g.var(&coins)), (4, 100));
     }
 
     impl Game {
@@ -1363,8 +1524,9 @@ mod tests {
         assert_eq!(room["actors"][&enemy]["movement"]["type"], "wander");
         // Held still for the test, a little right of the player.
         let still = crate::model::update_scene(&p, "sc_start", |s| crate::model::set_movement(&mut s["actors"][&enemy], "static"));
+        let lives = lives_var(&still).unwrap().0;
         let mut g = Game::start(&still);
-        assert_eq!(g.row(0), "LIVES 3");
+        assert_eq!(g.var(&lives), 3);
         g.hold(gc_core::button::RIGHT, 1); // face it
         g.frames(10);
         assert_eq!(g.actor_flags(1) & 1, 1, "the enemy is there");
@@ -1373,13 +1535,13 @@ mod tests {
         assert_eq!(g.actor_flags(1) & 1, 1, "two hits: one health left");
         g.tap(gc_core::button::B);
         assert_eq!(g.actor_flags(1) & 1, 0, "the third takes the last");
-        assert_eq!(g.row(0), "LIVES 3", "the sword never hurt the player");
+        assert_eq!(g.var(&lives), 3, "the sword never hurt the player");
 
         // Walking into it: a life.
         let mut g = Game::start(&still);
         g.hold(gc_core::button::RIGHT, 30);
         g.frames(5);
-        assert_eq!(g.row(0), "LIVES 2");
+        assert_eq!(g.var(&lives), 2);
     }
 
     /// A key is counted; a locked door takes one and opens. Without a key the door says so
@@ -1388,14 +1550,18 @@ mod tests {
     fn a_key_opens_a_locked_door() {
         let p = add_key(&blank_project("T"), "sc_start", 124, 84);
         let p = add_locked_door(&p, "sc_start", 150, 86);
+        let keys = global(&p, "keys").unwrap().0;
+        let hud = crate::hud::get(&p, &crate::hud::Which::Game);
+        assert_eq!(crate::hud::elements(&hud).len(), 1, "the key and the count on the HUD, once");
+        assert_eq!(crate::hud::element(&hud, "keys").unwrap()["var"], keys.as_str());
         let mut g = Game::start(&p);
-        assert_eq!(g.row(1), "KEYS 0");
+        assert_eq!((g.var(&keys), g.row(1)), (0, "".into()));
         g.hold(gc_core::button::RIGHT, 30);
         g.frames(5);
-        assert_eq!(g.row(1), "KEYS 1");
+        assert_eq!(g.var(&keys), 1);
         g.hold(gc_core::button::RIGHT, 30);
         g.frames(5);
-        assert_eq!(g.row(1), "KEYS 0", "the key used");
+        assert_eq!(g.var(&keys), 0, "the key used");
         assert_eq!(g.actor_flags(2) & 1, 0, "the door opened");
 
         let p = add_locked_door(&blank_project("T"), "sc_start", 130, 86);
@@ -1417,13 +1583,13 @@ mod tests {
         // Two lives left as the scene starts.
         let p = add_events(&p, "sc_start", "init", vec![json!({ "id": "", "type": "var.set", "var": lives, "value": 2 })], true);
         let mut g = Game::start(&p);
-        assert_eq!(g.row(0), "LIVES 2");
+        assert_eq!(g.var(&lives), 2);
         g.hold(gc_core::button::RIGHT, 30);
         g.frames(5);
-        assert_eq!(g.row(0), "LIVES 3");
+        assert_eq!(g.var(&lives), 3);
         g.hold(gc_core::button::RIGHT, 30);
         g.frames(5);
-        assert_eq!(g.row(0), "LIVES 3", "no more than full");
+        assert_eq!(g.var(&lives), 3, "no more than full");
         assert_eq!(g.actor_flags(2) & 1, 0, "the second heart went too");
     }
 

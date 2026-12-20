@@ -280,8 +280,8 @@ fn the_example_plays() {
     plays(&example());
 }
 
-/// The same with the score printed at the top every half second (text.print over the
-/// action): it still keeps up.
+/// The same with the score printed at the top every half second (text.print, over the
+/// example's HUD band since phase 27): it still keeps up.
 #[test]
 fn the_example_plays_with_its_score_printed() {
     let mut f = example();

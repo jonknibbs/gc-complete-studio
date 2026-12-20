@@ -1313,8 +1313,8 @@ scene kinds that show it) and in a scene (`"game"`, `"none"` or a HUD of its own
 once in `schemas/common.schema.json` (`hud`, `hudElement`).
 
 **(e) What it replaces.** Each of these prints its value with a script today; each becomes a
-HUD element, and the kits that make them make elements instead (milestone 3). Projects made
-with the old kits keep their `text.print`s, which still work.
+HUD element, and the kits that make them make elements instead (milestone 5, below). Projects
+made with the old kits keep their `text.print`s, which still work.
 - **Lives** (phase 12, the Lives kit and Lose a life): icons (a heart a life) or a number.
 - **The coin score** (phase 13's coins; the Coin kit of phase 16's milestone 8, whose On
   collect prints `COINS {$coins}`): a picture of the coin and a number of `coins`. On
@@ -1489,6 +1489,26 @@ HUD and its elements, in a band and over the scene, compared pixel for pixel wit
 as a variable changes, in this scene and the next; the compiler's errors; and the usage's
 figures. `tests/schemas.rs` validates HUDs against the schema. The editor's tests
 (`tests/editor/hud.rs`) add the two events and check the HUD meter.
+
+### Milestone 5 (2026-12-20): the kits use it
+
+Nothing changes in the engine: the editor's kits (`crates/gc-editor/src/template.rs`) put on
+the game's HUD what (e) above lists for them, in place of their printing. The first kit to
+need the HUD makes it: a top band 8 pixels tall (the kits' elements are 8 pixels tall or
+less), or over the scene when the kit is used in a scene with no player, whose still picture
+a band would push down. Cards, and scenes with no player that are there already, are set to
+show none, so the HUD appears only in that scene and the scenes with a player. Lives are
+hearts, energy a bar of 100, coins the coin and the count at the band's right end, keys the
+key and the count. The room's name stays a print, and so does the collectables counter,
+which counts the ones in a scene: a sum, not a variable. A game that prints a value already
+(`{$v}` in a `text.print`: made before the HUD) goes on printing it, so a kit added to it
+later doesn't show it twice.
+
+The shmup example shows SCORE, the score and three hearts in a black band 8 pixels tall. Its
+one-screen scene now moves 8 pixels up and down with the ship; sweeping from side to side, it
+draws a picture every 2.57 vblanks (2.59 with no HUD, 2.95 with the same line printed over
+the scene: `hud_cost.rs`, `a_hud_over_a_busy_screen`), and the logic still keeps up
+(`tests/shmup.rs`).
 
 ## Milestone 1 (2026-11-30)
 
