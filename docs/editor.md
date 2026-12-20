@@ -162,6 +162,7 @@ crates/gc-editor
 | 36 | Feedback (phase 14, milestone 4): notices at the bottom right in place of the one-line note (`App::tell`, `say`, `say_done`, `say_error`); the status bar with the build's state, the problems' count, the hint for what's under the pointer (`theme::hint`) and the budget meters; the problems panel; the build on a thread of its own, waking the window when done; `theme::dialog_buttons` for every dialog and the import window (Windows' order, Enter and Escape, a name empty or taken said in the dialog: `theme::check_name`). `tests/feedback.rs`; the problems snapshots in `tests/look.rs` | Done (2026-12-07) |
 | 46 | Collectables (phase 16, milestone 8, `collectables.rs`): **New collectable** in a scene's tools (the kind last placed there, else the game's first, else a new Coin), collectables drawn with their kind's sprite on the canvas, selected, dragged and deleted there; the inspector (its kind, or a new one from the library's, x and y, then **Every Gem (n in the game)**: name, sprite, **Comes back each time its scene starts** and the **On collect** script); Game settings' **Collectables** (each kind with how many are placed, + Kind, Delete); the scene list's coin and count, and the world view's line under each scene ("3 Gems, 1 Coin"); `free_spot` keeps clear of objects and collectables. The events **If all are collected** and **Put collectables back** in the Objects group; `gem.taken`, `gem.total`, `gem.left` and `gem.here` in expressions and `{$Gem}`, `{$Gem.total}` in text; a kind's On collect is one of the project's script slots, and a problem in it is opened on one placed (`events::locate`). A saved kind gives the game a program id and a new save layout. **+ Coin** places a Coin, a kind that comes back, whose On collect adds to the game's `coins` (what a shop takes from) and prints it (`template::coin_kind`). `src/collectables.rs`'s and `expr.rs`'s tests, `template.rs`'s `coins_count_and_every_hundred_is_a_life` in the emulator; `tests/editor/collectables.rs` | done |
 | 47 | Review follow-ups (2026-12-20): collectables in the sidebar under **Collectables**, a row a kind ("Every Coin", its count: opens its settings in Game settings) and, for the scene open, a row each placed one; Coin left out of Place an actor; a new kind from the library's or any of the game's sprites, named after it (`collectables::new_kind_menu`, `make_kind`), from the sidebar's **+ New kind**, Game settings' **+ Kind** and a collectable's Kind list; a collectable's inspector headed by its kind, with "This coin only" and "Every Coin (all N of them)" and where they are placed (`collectables::where_line`, `every_line`). **My library without a game** (`app/my_library.rs`): + New and **Edit in My library** in the library open a window of its own (`--my-library=`) on a scratch game showing only sprites, backgrounds, music and sounds, whose Save puts each into My library. **In a box** on Print text and Menu, the inventory in Game settings (on by default) and a scene's name (on): the text on a panel with rounded corners, drawn on the canvas as the engine draws it (`gc_studio::engine::panel_cell`). `tests/editor/collectables.rs`, `my_library.rs`, `ui.rs`, `objects.rs`; `crates/gc-studio/tests/cards.rs` | done |
+| 49 | Drawing walls faster (phase 28, `walls.rs`): the Walls tool's shapes (Brush in 1, 2 and 4 cells, Line, Rectangle filled or its edge, Fill of the area enclosed), each one undo step, in the kind picked or **Rub out**, on the pixel editor's keys; **Select walls**, then copy, cut, paste (into any scene: the cells on the clipboard as text, kept in the editor too), Delete, drag to move, flip across or down, and **With what's on them** to take the actors, doors and triggers, animated areas and collectables standing on the cells along; wall stamps (`walls/<name>.json`, `gcs-walls`): **Make a wall stamp** from a selection, presets (a room's outline, doorway gaps, a platform, stairs, and in platformers a one-way ledge and a ladder), the picture stamps' walls and My library's, put down until Esc, renamed, saved to My library or deleted from their menu; in the background view, **Wall grid** (the 8-pixel cells or the 13x10 touch grid), each kind drawn its own way with **See-through**, **Draw walls** (the Walls tool over the picture, its toolbar and stamps above it), and **Walls from the picture** previewed while the pointer is on it. `walls.rs`'s tests and `tests/editor/walls.rs` (each shape, copy and paste between scenes, a cut that carries the old man, wall stamps, the background view, and walls drawn stopping the player in the built cart) | Done (2026-12-20) |
 | 48 | Depth (phase 30, milestone 3; `depth.rs`, `front.rs`): the scene's canvas draws the player, actors, collectables, objects and animated areas in the engine's order, and the scenery standing in front of characters again over the part of each actor behind it (as the engine's `fr_over`); **Show depth** (the stack button) tints that scenery and shows every foot line, and a foot line is dragged with Select (the selected prop's shows anyway); a prop's **Stands in front of characters** with its **Foot line y** and **Its bottom**; a background layer's **Stands** (Background only, In front of characters, Always in front); an actor's and an area's **Depth** (by its feet, behind everything, in front of everything); foot lines moving with their prop, stamp or layer; the walking preview over a scene with its props and the scenery in front of the sprite; the **Depth** meter (the most pictures on the screen at once of 17, and the share of a frame drawing them may take) and the build's warning past 30%. `tests/editor/depth.rs` (the editor's pieces against the engine's `fr_vis`, foot lines moving, the window) and `tests/editor/depth_play.rs` (the adventure played under both BIOSes, every frame the canvas's picture, milestone 5) | Done (2026-12-20) |
 | 45 | Objects (phase 16, milestone 6, `objects.rs`): **Objects** in the sidebar (each row opens its scene, the object selected; + puts one in the scene open), **New object** in a scene's tools, objects drawn and named on their home scene's canvas, selected, dragged and deleted there; the object's inspector (name, sprite, the scene it starts in, which follows it there, x and y, picked up, solid, kept in the save) and its **Using it** table (what each entry is used on, among every scene's actors and triggers or anywhere, its script, then kept, used up or swapped, in order); a saved object gives the game a program id and a new save layout, as a saved variable does. The object events in an **Objects** group with forms and summaries, and `key.carried`, `key.here`, `key.gone`, `key.used`, `key.near(px)` and `key.in(scene)` in expressions, with `engine.room`, `engine.carried` and `engine.tap`; Game settings' **Inventory** (how many, full hands, its three lines, where its menu is, and the bag on a button in every scene, milestone 7); an object that starts nowhere (milestone 7); the world view's objects, with dashed arrows to what they're used on. A problem in a Use script is found and opened (`events::locate`). The build warns about an object that can never be got, or a use that can never happen, behind the door it opens (gc-studio's `puzzles.rs`). `tests/editor/objects.rs`; `crates/gc-studio/tests/puzzles.rs` | done |
 | 44 | The genre's platforming (phase 16, milestone 4): **Jump** in Game settings (Steered or Fixed, `player.platform.jump`), and the walking preview's fixed jump, compared with the engine tick by tick (`walk.rs`, `a_fixed_jump_keeps_its_way_as_the_engine_does`); in **Add to the scene**, **Hazard** (a 16x8 trigger to size over spikes or fire: put back where the scene began or at the last checkpoint, and a life or energy lost, as a pit does; `template::add_hazard`, `put_back`) and **Energy** (`template::add_energy`: the game's `energy`, 100, and the custom script Lose energy, 25 a hit, at none the Game over card, which puts it back; the other choice to lives, so each greys the other); **Show its name at the bottom** in a scene's inspector (`showName`). `template.rs`'s `a_hazard_puts_the_player_back_and_takes_energy` plays it in the emulator; `tests/editor/ui.rs`, `an_adventure_room_gets_hazards_energy_and_its_name` | done |
@@ -239,7 +240,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   the Room turned round, its doorway on the left (`model::with_left_room`: the background
   "Room, door on the left", made once and shared), so it has no gap leading nowhere.
 - **A scene**: **Select** moves actors, triggers and the start, and resizes a trigger by its
-  corner; **Walls** paints collision cells (red) and rubs them out; **Door / trigger** draws a
+  corner; **Walls** paints collision cells (red) in shapes, selects, copies and moves them, and
+  puts down wall stamps (Walls, below); **Door / trigger** draws a
   rectangle (one drawn over the outer cells, such as a doorway in an edge wall, reaches a
   cell further in, so the player touches it at the face of the wall even when a pixel or two
   out of line with the gap); **+ Actor**; Delete removes. Each drag or stroke is one undo step. The
@@ -513,10 +515,12 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   A terrain's walls (**Solid**, for the game's own) go into the scene shown as it's painted
   (**Paint its walls into**, `stamps::terrain_marks`), opened where it's erased. With Pattern
   fill or the pattern brush on, the palette puts each set's grounds (`stamps::is_ground`:
-  not terrains, every pixel painted) first and the sets without any (the objects) last. **Screens** draws dashed lines at the screens' edges; **Show the
-  walls of** a scene draws its walls in red on an 8-pixel grid, and **Walls from the
+  not terrains, every pixel painted) first and the sets without any (the objects) last. **Screens** draws dashed lines at the screens' edges; **Wall
+  grid** draws the 8-pixel cells or the touch grid, used by a scene or not; **Show the walls
+  of** a scene draws its walls by kind (**See-through** sets how strongly), **Draw walls**
+  paints them over the picture with the Walls tool (Walls, below), and **Walls from the
   picture** makes that scene's walls from the cells at least half of the chosen shade (one
-  undo step). A picture of more than four colours, or one cropped or scaled, is shown as the
+  undo step), shown outlined while the pointer is on it. A picture of more than four colours, or one cropped or scaled, is shown as the
   cart shows it and can't be drawn on until **Turn it into shades**, which saves the shades
   as `<name>.png` and keeps the picture as `<name>-original.<ext>`.
 - **Animated areas** (a background's inspector): select part of the picture and **Animate
@@ -901,6 +905,37 @@ library, the shelf and props. What the editor does with them:
   one for the other in its place, picture and all (milestone 7, `props::from_actor`,
   `to_actor`); an actor that would be a still prop says it would free a slot.
 
+### Walls (phase 28)
+
+The Walls tool (`walls.rs`) paints a scene's collision cells in the kind picked (Wall, and
+in platformers One-way and Ladder; **Rub out** opens cells, E switching to it and back) with
+a shape: **Brush** (B; 1, 2 or 4 cells, `[` and `]`; a click on a cell of the kind opens it,
+and a stroke started that way opens only that kind), **Line** (L), **Rectangle** (U, again
+for its edge), **Fill** (G: the cells like the one clicked, 4-connected) and **Select
+walls** (M). Each is one undo step. Cells selected are copied, cut and pasted with the
+usual keys: the clipboard holds a marker line and the rows as text, so they paste into any
+scene of any game, and the editor keeps the cells with what stood on them. Pasted cells
+follow the pointer until a click puts them down, the flip buttons mirroring them first; a
+selection dragged moves (one step), and Delete opens it. **With what's on them** takes the
+actors, triggers and doors, animated areas and collectables whose position is on the cells
+along (a pasted actor through `template::paste_actor`, the others with new ids and fresh
+event ids).
+
+**Wall stamps** (K) are named blocks of cells: the game's in `walls/<name>.json` (`gcs-walls`,
+`schemas/walls.schema.json`), My library's in its own `walls/`, the presets (`walls::presets`)
+and the walls of the game's picture stamps. **Make a wall stamp** keeps the cells selected;
+a stamp picked from the strip under the toolbar is held, its middle under the pointer, and
+put down at each click until Esc. Its open cells open the cells under them. The game's have a
+menu: rename, **Save to My library**, delete. They never reach the cart (the compiler doesn't
+read `walls/`) and so are never on the shelf.
+
+In the background view the Walls section has **Wall grid** (the 8-pixel cells, or the 13x10
+touch grid on every screen, whether or not a scene uses the picture), **Show the walls of**
+(walls red and hatched, one-way cells orange-topped, ladders green rungs; **See-through**),
+**Draw walls** (the same tool over the picture: its toolbar and stamps above it, its keys in
+place of the pixel editor's, whatever layer is chosen; **Done** to draw again) and **Walls
+from the picture**, previewed outlined while the pointer is on the button.
+
 ### Depth (phase 30)
 
 In a walk-around or point-and-click scene the canvas draws what stands lower in front, as the
@@ -918,7 +953,7 @@ has **Foot line y** and **Its bottom**). A prop's or stamp's foot line moves wit
 layer's part keeps its own by its top-left (`pieces`), and moving the layer moves those too.
 `front.rs` finds the pieces as the build does, so the canvas and the walking preview draw
 them over the actors behind them as the cart will. The status bar's **Depth** meter shows the
-most pictures of scenery in front any scene shows at once (the engine keeps 16) and about how
+most pictures of scenery in front any scene shows at once (the engine keeps 17) and about how
 much of a frame drawing them over the actors may take; past 30% the build warns that the
 scene may slow down.
 

@@ -51,8 +51,9 @@ does there:
 
 - **Select** (V): click an actor, trigger or marker to select it, drag to move it. Drag a
   trigger's corner to resize it. **Delete** removes what's selected.
-- **Walls** (W): click or drag to paint walls (red) that the player and other characters can't go
-  through. Clicking a wall rubs it out. Walls are painted in cells of 8 by 8 pixels.
+- **Walls** (W): paint walls (red) that the player and other characters can't go through, in
+  cells of 8 by 8 pixels, with a brush, lines, rectangles and fills; select them to copy,
+  move or flip them; and put down wall stamps (see [Walls](#walls) below).
 - **Door / trigger** (D): drag out a rectangle for a new door or trigger.
 - **Touch** (T): drag over the cells of the touch grid for a new touch region.
 - **Props** (R): pictures on the background, such as trees, rocks and furniture (see
@@ -70,6 +71,42 @@ At the right are the view's buttons: the grid shows or hides the walls, and the 
 zoom out and in, with the zoom between them; the last button fits the scene to the space
 again. Ctrl and the mouse wheel zoom too, and holding Space while dragging moves round a
 scene bigger than the space.
+
+## Walls
+
+With **Walls** chosen, its row of buttons picks the kind of cell (**Wall**, and in a
+platformer **One-way** and **Ladder** too; **Rub out** opens cells) and the shape to paint
+with. The keys are the pixel editor's:
+
+| Shape | Key | |
+|---|---|---|
+| **Brush** | B | Click or drag. Clicking a cell of the kind picked opens it again. Sizes of 1, 2 and 4 cells (`[` and `]`) |
+| **Line** | L | Drag from one end to the other |
+| **Rectangle** | U | Drag a corner to the other: filled, or (U again, or **Filled** off) its edge only |
+| **Fill** | G | Click inside an area: every cell like the one clicked, up to the cells round it |
+| **Select walls** | M | Drag a rectangle of cells |
+| **Wall stamps** | K | Pick one, then click to put it down, as often as you like |
+
+E switches between the kind picked and **Rub out**. Each stroke, shape or fill is one step
+for Undo.
+
+**Selecting.** Cells selected can be copied (Ctrl+C), cut (Ctrl+X) and deleted (Delete),
+dragged somewhere else, or flipped across or down with the buttons on the right. Ctrl+V
+pastes cells copied in any scene: they follow the pointer until you click to put them down
+(Esc drops them). Tick **With what's on them** to copy, cut and move the characters, doors,
+triggers, animated areas and collectables standing on the cells too.
+
+**Wall stamps** are shapes of walls kept to put down again: a row of platforms, a staircase,
+a doorway. With cells selected, **Make a wall stamp** keeps them as one of your game's; the
+strip under the buttons then shows them with the ready-made ones (a room's outline, gaps
+for doorways, a platform, stairs, and in a platformer a one-way ledge and a ladder), the
+walls of your picture stamps that have any, and those in My library. Click one, then click
+in the scene: its middle goes where you click, and it stays in hand for the next until you
+press Esc. Right-click one of your game's to rename it, save it to My library or delete it.
+A stamp's open cells open what's under them, so a doorway gap cuts through a wall.
+
+Wall stamps are only for drawing: the game gets the walls they put down, never the stamps.
+They are kept in your game's `walls` folder, and My library's in its own.
 
 ## Props
 

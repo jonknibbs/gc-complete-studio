@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.gcstudio.invalid/v1/walls.schema.json",
+  "title": "GC COMplete Studio wall stamp (walls/*.json)",
+  "description": "A wall stamp: a named block of collision cells that the editor's Walls tool puts down in any scene, as often as wanted. Wall stamps never reach the cart: only the cells they put into a scene's collision do. My library keeps them in its own walls/ folder. docs/editor.md, Walls.",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "gcs-walls" },
+    "version": { "const": 1 },
+    "name": { "description": "The name shown under it in the palette.", "type": "string", "minLength": 1 },
+    "walls": { "$ref": "common.schema.json#/$defs/stampWalls" }
+  },
+  "required": ["format", "version", "name", "walls"],
+  "additionalProperties": false
+}

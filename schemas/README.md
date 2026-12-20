@@ -14,12 +14,13 @@ has no art yet: it exists to test the schemas.
 | `scripts/*.json` | `script.schema.json` | `gcs-script` |
 | `music/*.json`, `sounds/*.json` | `music.schema.json` | `gcs-music`, `gcs-sound` |
 | `stamps/*.json` (a stamp's walls, variants and terrain, beside its PNG) | `stamp.schema.json` | `gcs-stamp` |
+| `walls/*.json` (wall stamps: the editor's, never in the cart; My library has its own `walls/`) | `walls.schema.json` | `gcs-walls` |
 | a library's `*/asset.json` | `asset.schema.json` | `gcs-asset` |
 | a library's `actors/*/*.json` | `actor.schema.json` | `gcs-actor` |
 | (shared definitions) | `common.schema.json` | |
 
 `cargo test` checks them: `crates/gc-studio/tests/schemas.rs` validates the schemas
-themselves, the example project here, every studio project in `examples/`, and 25
+themselves, the example project here, every studio project in `examples/`, and 28
 deliberately broken copies that must fail. `crates/gc-editor/tests/schemas.rs` validates the
 files the editor writes for a new project. Every schema's `$id` is
 `https://schemas.gcstudio.invalid/v1/<file>`, so their references to each other resolve.

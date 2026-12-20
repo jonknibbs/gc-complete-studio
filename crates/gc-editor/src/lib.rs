@@ -61,4 +61,5 @@ pub mod theme;
 pub mod update;
 pub mod variables;
 pub mod walk;
+pub mod walls;
 pub mod world;

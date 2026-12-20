@@ -3,6 +3,33 @@
 The editor's Help, What's new shows the section for its version, once after an update. Each
 version is a `## VERSION (date)` heading; keep the newest first.
 
+## 0.4.0 (2026-12-20)
+
+Walking behind things, and walls drawn in shapes, copied and stamped.
+
+### Depth
+- In top-down and point-and-click scenes, characters are drawn in order of their feet: one
+  walking up past another goes behind them, and in front from below. An actor's Depth can
+  instead keep it always behind (a rug, a shadow) or always in front (a bird, a cloud).
+- Scenery in front of characters: a prop, a stamp or a background layer can stand in front,
+  with a foot line dragged on the canvas, so the player walks behind a tree or a table and in
+  front of it from below. In platformers and shoot-'em-ups a layer can be always in front.
+- Show depth tints what stands in front, the walking preview draws as the cart will, and the
+  budget's Depth meter warns when a scene would cost too much.
+- The library's trees, houses, furniture and pillars stand in front (library revision 3), and
+  the adventure example uses them. A page on depth in the book, and a "Walk behind the tree"
+  step in the library tutorial.
+
+### Walls
+- The Walls tool draws in shapes: a brush of 1, 2 or 4 cells, lines, rectangles (filled or
+  an outline) and fills, each in the kind picked or rubbing out, each one undo step.
+- Select walls to copy, cut, paste, flip, move and delete them, between scenes and games,
+  and to carry the actors, triggers and areas on them too.
+- Wall stamps: make one from a selection, or start from the presets (a room's outline,
+  doorways, a platform, stairs, a one-way ledge, a ladder), and keep them in My library.
+- In the background view, the wall grid over the picture whether or not a scene uses it,
+  each kind of wall in its own colour, and the Walls tool there too.
+
 ## 0.3.0 (2026-12-20)
 
 Adventures with objects and puzzles, a HUD that keeps itself up to date, and backgrounds

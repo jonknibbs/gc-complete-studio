@@ -45,4 +45,5 @@ mod tutorials;
 mod two_rooms;
 mod ui;
 mod views;
+mod walls;
 mod work;

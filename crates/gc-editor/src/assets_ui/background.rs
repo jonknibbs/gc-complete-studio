@@ -58,6 +58,13 @@ impl BackgroundUi {
     }
 }
 
+/// The grids to show over a picture: 8 the walls' cells, 16 the touch grid; name, what it's for.
+const GRIDS: [(i64, &str, &str); 3] = [
+    (0, "None", "No grid"),
+    (8, "Cells (8 pixels)", "The cells walls are made of: each 8x8 pixels is open, a wall, one-way or a ladder"),
+    (16, "Touch grid", "The cells the stylus is read in: 13 across a screen (about 15 pixels each) and 10 down (16 pixels), on every screen"),
+];
+
 /// The Backgrounds view: the picture editor, with the background's settings beside it.
 /// Returns Some(note) when the background was deleted.
 pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut BackgroundUi) -> Option<String> {
@@ -111,45 +118,77 @@ pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Ba
                     format!("Used by: {}", users.iter().map(|s| s.name()).collect::<Vec<_>>().join(", "))
                 });
             });
-            if !users.is_empty() {
-                crate::theme::section(ui, "Walls", true, |ui| {
-                    let l = ui.label("Show the walls of").id;
-                    let shown = st.walls_of.as_ref().and_then(|w| users.iter().find(|s| s.id() == w)).map_or("No scene".to_owned(), |s| s.name().to_owned());
-                    ComboBox::from_id_salt(("walls-of", &st.id))
-                        .selected_text(shown)
+            st.paint.ghost_walls = None;
+            crate::theme::section(ui, "Walls", true, |ui| {
+                // The grid the walls go on, whether or not a scene uses the picture yet.
+                ui.horizontal(|ui| {
+                    let l = ui.label("Wall grid").id;
+                    ComboBox::from_id_salt(("wall-grid", &st.id))
+                        .selected_text(GRIDS.iter().find(|g| g.0 == st.paint.wall_grid).map_or("None", |g| g.1))
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut st.walls_of, None, "No scene");
-                            for s in &users {
-                                ui.selectable_value(&mut st.walls_of, Some(s.id().to_owned()), s.name());
+                            for (n, name, tip) in GRIDS {
+                                ui.selectable_value(&mut st.paint.wall_grid, n, name).on_hover_text(tip);
                             }
                         })
                         .response
                         .labelled_by(l);
-                    if let Some(sid) = st.walls_of.clone() {
-                        ui.horizontal(|ui| {
-                            let l = ui.label("Where it's").id;
-                            ComboBox::from_id_salt(("wall-shade", &st.id))
-                                .selected_text(SHADES[st.wall_shade as usize & 3])
-                                .show_ui(ui, |ui| {
-                                    for (k, n) in SHADES.iter().enumerate() {
-                                        ui.selectable_value(&mut st.wall_shade, k as u8, *n);
-                                    }
-                                })
-                                .response
-                                .labelled_by(l);
-                        });
-                        if ui
-                            .button("Walls from the picture")
-                            .on_hover_text("Make each 8x8 cell that's at least half this shade a wall, and the rest open, in the scene shown")
-                            .clicked()
-                            && let Ok(pens) = crate::images::convert_pens(&p, &a.v)
-                        {
-                            let rows = crate::paint::walls_from_picture(&pens, st.wall_shade);
-                            h.apply(crate::model::update_scene(&p, &sid, |s| s["collision"] = serde_json::json!(rows)), None);
-                        }
-                    }
                 });
-            }
+                if users.is_empty() {
+                    ui.weak("Pick this background in a scene's inspector to show and draw its walls here.");
+                    return;
+                }
+                let l = ui.label("Show the walls of").id;
+                let shown = st.walls_of.as_ref().and_then(|w| users.iter().find(|s| s.id() == w)).map_or("No scene".to_owned(), |s| s.name().to_owned());
+                ComboBox::from_id_salt(("walls-of", &st.id))
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut st.walls_of, None, "No scene");
+                        for s in &users {
+                            ui.selectable_value(&mut st.walls_of, Some(s.id().to_owned()), s.name());
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+                let Some(sid) = st.walls_of.clone() else { return };
+                ui.horizontal(|ui| {
+                    let l = ui.label("See-through").id;
+                    ui.add(egui::Slider::new(&mut st.paint.walls_see, 0.1..=1.0).show_value(false)).labelled_by(l).on_hover_text("How solid the walls are drawn over the picture");
+                });
+                let on = st.paint.wall_tool.is_some();
+                if ui
+                    .add(egui::Button::selectable(on, "Draw walls"))
+                    .on_hover_text("Paint the scene's walls over the picture with the Walls tool: its shapes, selecting, and wall stamps")
+                    .clicked()
+                {
+                    st.paint.wall_tool = if on { None } else { Some(crate::walls::WallTool::default()) };
+                }
+                ui.horizontal(|ui| {
+                    let l = ui.label("Where it's").id;
+                    ComboBox::from_id_salt(("wall-shade", &st.id))
+                        .selected_text(SHADES[st.wall_shade as usize & 3])
+                        .show_ui(ui, |ui| {
+                            for (k, n) in SHADES.iter().enumerate() {
+                                ui.selectable_value(&mut st.wall_shade, k as u8, *n);
+                            }
+                        })
+                        .response
+                        .labelled_by(l);
+                });
+                let b = ui
+                    .button("Walls from the picture")
+                    .on_hover_text("Make each 8x8 cell that's at least half this shade a wall, and the rest open, in the scene shown (shown outlined over the picture while the pointer is here)");
+                // A preview while the pointer's on it.
+                if (b.hovered() || b.clicked())
+                    && let Ok(pens) = crate::images::convert_pens(&p, &a.v)
+                {
+                    let rows = crate::paint::walls_from_picture(&pens, st.wall_shade);
+                    if b.clicked() {
+                        h.apply(crate::model::update_scene(&p, &sid, |s| s["collision"] = serde_json::json!(rows)), None);
+                    } else {
+                        st.paint.ghost_walls = Some(rows);
+                    }
+                }
+            });
             areas_section(ui, h, &p, &users, st);
         });
     });
