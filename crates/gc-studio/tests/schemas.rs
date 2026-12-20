@@ -209,6 +209,9 @@ fn broken_copies_are_rejected() {
         ("stamp layer with import settings", broken("backgrounds/house.json", |d| set(d, "/layers/2", "import", json!({})))),
         ("placed stamp without a place", broken("backgrounds/house.json", |d| remove(d, "/layers/2/stamps/0", "x"))),
         ("placed stamp not a PNG", broken("backgrounds/house.json", |d| set(d, "/layers/2/stamps/0", "stamp", json!("stamps/table.aseprite")))),
+        ("wall stamp without a name", broken("walls/doorway.json", |d| remove(d, "", "name"))),
+        ("wall stamp with no rows", broken("walls/doorway.json", |d| set(d, "", "walls", json!([])))),
+        ("wall stamp with a letter in a row", broken("walls/doorway.json", |d| set(d, "", "walls", json!(["#x#"])))),
     ];
     let schemas = Schemas::load();
     let accepted: Vec<&str> = cases.iter().filter(|(_, doc)| schemas.errors(doc).is_empty()).map(|(label, _)| *label).collect();

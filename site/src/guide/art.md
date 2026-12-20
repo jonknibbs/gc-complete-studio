@@ -298,9 +298,21 @@ clicking one adds a copy to your game and opens it. The **+** beside **Actors** 
 actor in the scene that's open: a ready-made one, one of the library's (such as a shopkeeper
 who sells potions) or one of its characters (see [Characters](actors.md)).
 
-For backgrounds, **Screens** (in the **...** menu) shows where each screen ends, and **Show the walls of** draws a
-scene's walls over the picture in red. **Walls from the picture** makes that scene's walls
-from the picture: every 8 by 8 cell that's at least half the chosen shade becomes a wall.
+For backgrounds, **Screens** (in the **...** menu) shows where each screen ends. Under
+**Walls** beside the picture:
+
+- **Wall grid** draws the 8 by 8 cells walls are made of, so the art can be drawn to line up
+  with them, or the touch grid (13 cells across a screen and 10 down). It works before any
+  scene uses the background.
+- **Show the walls of** draws a scene's walls over the picture, each kind its own way:
+  walls red and hatched, one-way cells with an orange top, ladders as green rungs.
+  **See-through** sets how strongly.
+- **Draw walls** paints that scene's walls right there, with the same shapes, selecting and
+  wall stamps as the scene's **Walls** tool (see [Scenes](scenes.md#walls)), and its keys.
+  **Done** goes back to drawing the picture.
+- **Walls from the picture** makes the scene's walls from the picture: every 8 by 8 cell
+  that's at least half the chosen shade becomes a wall. With the pointer on the button, the
+  walls it would make are shown outlined over the picture first.
 
 A photo or a cropped picture is shown in the Game.com's shades, but it can't be drawn on
 until you press **Turn it into shades**; the picture as it was is kept beside it.

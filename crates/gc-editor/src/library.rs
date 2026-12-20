@@ -76,6 +76,11 @@ pub fn reload_my_library() {
     set_my_library(my_library_dir());
 }
 
+/// My library's files, by their paths in its folder (none when there's no folder).
+pub fn my_files() -> Project {
+    mine().files.clone()
+}
+
 /// My library's folder, if there is one.
 pub fn my_library_dir() -> Option<PathBuf> {
     mine().dir.clone()

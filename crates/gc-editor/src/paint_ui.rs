@@ -43,6 +43,14 @@ pub struct PaintUi {
     pub walls_scene: Option<(String, bool)>,
     /// Stamping paints the stamp's walls into that scene too.
     pub stamp_walls: bool,
+    /// The Walls tool, painting that scene's walls (None: the picture is drawn on).
+    pub wall_tool: Option<crate::walls::WallTool>,
+    /// The grid over the picture: 8 (the walls' cells), 16 (the 13x10 touch grid a screen) or 0 (none).
+    pub wall_grid: i64,
+    /// How solid the walls shown are (0.1-1).
+    pub walls_see: f32,
+    /// Walls to show in place of the scene's, as a preview ("Walls from the picture").
+    pub ghost_walls: Option<Vec<String>>,
     /// The wall cells the stroke under way paints (column, row, cell).
     wall_marks: Vec<(usize, usize, char)>,
     /// Lines where screens (200x160) meet, over a background bigger than one.
@@ -167,6 +175,13 @@ impl PaintUi {
     }
 }
 
+impl PaintUi {
+    /// For tests: the grid shown, whether walls are previewed, whether the Walls tool is on.
+    pub fn walls_settings(&self) -> (i64, bool, bool) {
+        (self.wall_grid, self.ghost_walls.is_some(), self.wall_tool.is_some())
+    }
+}
+
 impl Default for PaintUi {
     fn default() -> Self {
         PaintUi {
@@ -184,6 +199,10 @@ impl Default for PaintUi {
             walls: None,
             walls_scene: None,
             stamp_walls: true,
+            wall_tool: None,
+            wall_grid: 0,
+            walls_see: 0.6,
+            ghost_walls: None,
             wall_marks: vec![],
             screens: true,
             stamp: None,
@@ -458,7 +477,39 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
 
     // Keys, unless a text field, a menu or a dialog has them.
     let mut clip_act = None;
-    if crate::theme::keys_free(ui.ctx()) {
+    if ps.wall_tool.is_some() && ps.walls_scene.is_none() {
+        ps.wall_tool = None;
+    }
+    if let (Some(t), Some((sid, platformer))) = (&mut ps.wall_tool, ps.walls_scene.clone()) {
+        // The Walls tool has the keys (its letters are the picture tools' too), and its
+        // toolbar and wall stamps are above the picture.
+        if let Some(sc) = crate::model::scene_by_id(&p, &sid) {
+            let (sw, sh) = crate::model::scene_size(&p, &sc.scene);
+            if crate::theme::keys_free(ui.ctx()) {
+                let hover = ps.canvas.and_then(|(r, z, o)| {
+                    let at = ui.input(|i| i.pointer.latest_pos()).filter(|at| r.contains(*at))?;
+                    Some((((at.x - r.min.x) / z + o.0 as f32) as i64 / 8, ((at.y - r.min.y) / z + o.1 as f32) as i64 / 8))
+                });
+                crate::walls::keys(ui, t, h, &sid, &sc.scene, sw / 8, sh / 8, hover);
+            }
+            let mut done = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(format!("{}'s walls:", sc.name()));
+                crate::walls::toolbar(ui, t, h, &sid, sw / 8, sh / 8, platformer);
+                done = ui.button("Done").on_hover_text("Back to drawing the picture").clicked();
+            });
+            if done {
+                ps.wall_tool = None;
+            }
+            if let Some(t) = &mut ps.wall_tool
+                && t.shape == crate::walls::Shape::Stamp
+            {
+                egui::ScrollArea::horizontal().id_salt("bg-wall-stamps").show(ui, |ui| {
+                    ui.horizontal_top(|ui| crate::walls::palette(ui, t, h, platformer, (0, 0), &mut ps.problem));
+                });
+            }
+        }
+    } else if crate::theme::keys_free(ui.ctx()) {
         ui.input(|i| {
             for (k, key) in [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4].into_iter().enumerate() {
                 if i.key_pressed(key) {
@@ -1735,17 +1786,51 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
     if ps.tiles > 0 {
         lines(ps.tiles, Stroke::new(1.0, Color32::from_rgba_unmultiplied(200, 60, 160, 160)), false);
     }
-    if let Some(rows) = &ps.walls {
-        let rows = &crate::stamps::paint_walls(rows, &ps.wall_marks);
-        if z >= 2.0 {
-            lines(8, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 30)), false);
+    // The walls' grid: the cells (8 pixels), or the touch grid (16), whether or not a
+    // scene's walls are shown; faintly with the walls when none is chosen.
+    match ps.wall_grid {
+        8 if z >= 1.0 => lines(8, Stroke::new(1.0, Color32::from_rgba_unmultiplied(0, 0, 0, 70)), false),
+        16 => {
+            // A screen's 13 columns of about 15 pixels and 10 rows of 16, on every screen.
+            let stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(120, 220, 255, 140));
+            let (x0, y0) = (rect.min.x - area.0 as f32 * z, rect.min.y - area.1 as f32 * z);
+            let (top, bottom) = (view.min.y.max(rect.min.y), view.max.y.min(rect.max.y));
+            let (left, right) = (view.min.x.max(rect.min.x), view.max.x.min(rect.max.x));
+            for sx in (0..area.0 + area.2).step_by(200) {
+                for c in 1..crate::model::TOUCH_COLS {
+                    let x = x0 + (sx + crate::model::touch_x(c)) as f32 * z;
+                    if x > left && x < right {
+                        painter.extend(Shape::dashed_line(&[Pos2::new(x, top), Pos2::new(x, bottom)], stroke, 6.0, 4.0));
+                    }
+                }
+            }
+            for y in (16..area.1 + area.3).step_by(16) {
+                let y = y0 + y as f32 * z;
+                if y > top && y < bottom {
+                    painter.extend(Shape::dashed_line(&[Pos2::new(left, y), Pos2::new(right, y)], stroke, 6.0, 4.0));
+                }
+            }
         }
+        _ if ps.walls.is_some() && z >= 2.0 => lines(8, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 30)), false),
+        _ => {}
+    }
+    // The walls, each kind its own colour and pattern; a preview's outlined.
+    let ghost = ps.ghost_walls.is_some();
+    if let Some(rows) = ps.ghost_walls.as_ref().or(ps.walls.as_ref()) {
+        let rows = &if ghost { rows.clone() } else { crate::stamps::paint_walls(rows, &ps.wall_marks) };
         for (cy, row) in rows.iter().enumerate() {
             for (cx, c) in row.bytes().enumerate() {
                 if c != b'.' {
                     let r = Rect::from_min_size(rect.min + vec2((cx as i64 * 8 - area.0) as f32 * z, (cy as i64 * 8 - area.1) as f32 * z), vec2(8.0 * z, 8.0 * z));
                     if r.intersects(view) {
-                        painter.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(220, 40, 40, 70));
+                        crate::walls::draw_cell(&painter, r, c, ps.walls_see);
+                        // A wall hatched too, so it shows over red art and the picture's own.
+                        if c == b'#' {
+                            painter.line_segment([r.left_bottom(), r.right_top()], Stroke::new(1.0, Color32::from_rgba_unmultiplied(120, 0, 0, (ps.walls_see * 200.0) as u8)));
+                        }
+                        if ghost {
+                            painter.rect_stroke(r.shrink(0.5), 0.0, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 160)), StrokeKind::Inside);
+                        }
                     }
                 }
             }
@@ -1901,6 +1986,19 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
         if released {
             ps.drag = None;
         }
+        return;
+    }
+    // The Walls tool paints the scene's walls, whatever the layer.
+    if let (Some(t), Some((sid, _))) = (&mut ps.wall_tool, &ps.walls_scene)
+        && let Some(sc) = crate::model::scene_by_id(&h.present, sid)
+    {
+        let (sw, sh) = crate::model::scene_size(&h.present, &sc.scene);
+        let cell_at = |pos: Pos2| ((((pos.x - rect.min.x) / z) as i64 + area.0).div_euclid(8), (((pos.y - rect.min.y) / z) as i64 + area.1).div_euclid(8));
+        let cell_rect = |r: crate::walls::CellRect| {
+            Rect::from_min_size(rect.min + vec2((r.0 * 8 - area.0) as f32 * z, (r.1 * 8 - area.1) as f32 * z), vec2(r.2 as f32 * 8.0 * z, r.3 as f32 * 8.0 * z))
+        };
+        let sid = sid.clone();
+        crate::walls::canvas(ui, &resp, &painter, t, h, &sid, &sc.scene, sw / 8, sh / 8, false, &cell_at, &cell_rect);
         return;
     }
     let Some(px) = resp.interact_pointer_pos().or(resp.hover_pos()).map(at) else {

@@ -50,6 +50,7 @@ fn schema_file(format: &str) -> &'static str {
         "gcs-asset" => "asset.schema.json",
         "gcs-actor" => "actor.schema.json",
         "gcs-stamp" => "stamp.schema.json",
+        "gcs-walls" => "walls.schema.json",
         _ => panic!("no schema for format {format:?}"),
     }
 }
