@@ -1,6 +1,7 @@
 //! Title cards, intermission cards and menus (phase 11): `text.print` and `text.clear`, text
-//! drawn over the picture in a grid of cells and kept there. Checked on the screen, both
-//! pages, under the open BIOS (common::Run).
+//! drawn over the picture in a grid of cells and kept there; and text and menus in a panel
+//! (`"box": true`), compared with the editor's preview. Checked on the screen, both pages,
+//! under the open BIOS (common::Run).
 
 mod common;
 
@@ -558,4 +559,121 @@ fn a_scene_shows_its_name_at_the_bottom_before_its_init() {
     f.0.insert("scenes/sc_main.json".into(), s.into_bytes());
     let e = errors_of(&f);
     assert!(e.contains("showName: the scene's name doesn't fit a line"), "{e}");
+}
+
+// ---------------------------------------------------------------- panels
+
+/// Whether the panel cells `pens` (engine::panel_strip's) are on the screen from cell column
+/// `col` of row `row`, in `paper` and `ink`, the picture showing where they're clear.
+fn panel_on(r: &Run, pens: &Pens, col: usize, row: usize, paper: u8, ink: u8) -> Result<(), String> {
+    use gc_studio::engine::{PANEL_CLEAR, PANEL_PAPER};
+    let (white, black) = shades(r);
+    let fb = r.sys.framebuffer();
+    for y in 0..pens.h {
+        for x in 0..pens.w {
+            let (sx, sy) = (col * PT_COL_W + x, row * PT_ROW_H + y);
+            let want = match pens.at(x, y) {
+                PANEL_CLEAR => {
+                    if sx < 120 {
+                        white
+                    } else {
+                        black
+                    }
+                }
+                PANEL_PAPER => paper,
+                _ => ink,
+            };
+            let got = fb[W * sy + sx];
+            if got != want {
+                return Err(format!("({sx}, {sy}): {got}, not {want}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn text_in_a_panel_is_drawn_as_the_editor_shows_it() {
+    // A name centred at the bottom in a light panel, and NIGHT in a black one (light ink, on
+    // the picture's black half),
+    // both pixel for pixel as engine::printed_panel draws them; then the name is cleared, its
+    // 12 rows the picture again, and NIGHT printed again without its panel.
+    let b = compiled(&halves(
+        r#"{ "id": "p1", "type": "text.print", "text": "Village", "row": 12, "box": true },
+           { "id": "p2", "type": "text.print", "text": "NIGHT", "column": 21, "row": 3, "ink": "light", "box": true },
+           { "id": "d1", "type": "var.set", "var": "v_done", "value": 1 },
+           { "id": "w1", "type": "input.wait", "buttons": ["a"] },
+           { "id": "c1", "type": "text.clear", "from": 12, "to": 12 },
+           { "id": "p3", "type": "text.print", "text": "NIGHT", "column": 21, "row": 3, "ink": "light" },
+           { "id": "d2", "type": "var.set", "var": "v_done", "value": 2 }"#,
+        false,
+    ));
+    let mut r = Run::start(&b);
+    assert_eq!(r.var("v_done"), 1);
+    let (white, black) = shades(&r);
+    let (col, name) = gc_studio::engine::printed_panel("Village", None).unwrap();
+    assert_eq!(col, (33 - 9) / 2, "centred with its edges");
+    let (col2, night) = gc_studio::engine::printed_panel("NIGHT", Some(21)).unwrap();
+    for page in 0..2 {
+        r.frames(1);
+        panel_on(&r, &name, col, 12, white, black).unwrap_or_else(|e| panic!("page {page}, the name: {e}"));
+        panel_on(&r, &night, col2, 3, black, white).unwrap_or_else(|e| panic!("page {page}, NIGHT: {e}"));
+    }
+    r.shot("panel");
+    assert!(clean(&r, 48..144), "nothing else is drawn");
+    r.press(button::A);
+    r.frames(2);
+    assert_eq!(r.var("v_done"), 2);
+    assert!(clean(&r, 144..156), "the name's panel gone, all of its 12 rows");
+    printed_both(&mut r, "NIGHT", 21, 3, white, Some(black));
+    assert!(clean(&r, 44..48), "no panel left under NIGHT");
+}
+
+#[test]
+fn a_menu_in_a_panel_is_drawn_as_the_editor_shows_it() {
+    use gc_studio::engine::menu_panel;
+    use gc_studio::script::menu_place_boxed;
+    // Options two rows apart, in a panel that joins them up: from the cell before the
+    // cursors to the one after GREEN, rows 2 to 6. The cursor moves; A picks; the panel goes.
+    let texts = ["Red", "Green", "Blue"];
+    let b = compiled(&halves(&menu(r#""options": ["Red", "Green", "Blue"], "column": 3, "row": 2, "spacing": 2, "box": true"#), false));
+    let mut r = Run::start(&b);
+    let (white, black) = shades(&r);
+    let m = menu_place_boxed(&texts, Some(3), 2, false, 2, true).unwrap();
+    let check = |r: &mut Run, start: usize| {
+        let rows = menu_panel(&m, &texts, start);
+        assert_eq!(rows.iter().map(|x| x.0).collect::<Vec<_>>(), vec![2, 3, 4, 5, 6]);
+        for page in 0..2 {
+            r.frames(1);
+            for (row, col, cells, top, bottom) in &rows {
+                let pens = gc_studio::engine::panel_strip(cells, *top, *bottom);
+                panel_on(r, &pens, *col, *row, white, black).unwrap_or_else(|e| panic!("cursor {start}, page {page}, row {row}: {e}"));
+            }
+        }
+    };
+    check(&mut r, 0);
+    r.shot("menu-panel");
+    r.press(button::DOWN);
+    check(&mut r, 1);
+    r.press(button::A);
+    r.frames(2);
+    assert_eq!((r.var("v_a"), r.var("v_done")), (1, 1));
+    assert!(clean(&r, 24..84), "the panel gone");
+}
+
+#[test]
+fn the_compiler_checks_panels() {
+    let err = |fields: &str| errors_of(&halves(&menu(fields), false));
+    assert!(err(r#""options": ["A", "B"], "row": 0, "column": 0, "box": true"#).contains("column 1 at least"));
+    assert!(err(r#""options": ["Twenty-five characters!!!", "B"], "row": 0, "column": 6, "box": true"#).contains("right edge goes past"));
+    assert!(err(r#""options": ["Thirty characters long, really", "B"], "row": 0, "box": true"#).contains("in its box is 34 columns wide"));
+    assert!(err(r#""options": ["Yes", "No"], "row": 4, "cursor": "a_box", "box": true"#).contains("a cursor actor would be under the box"));
+    assert_eq!(err(r#""options": ["A", "B"], "row": 0, "box": true"#), "", "centred, it fits");
+    let print = |t: &str, col: &str| errors_of(&halves(&format!(r#"{{ "id": "p1", "type": "text.print", "text": "{t}", "row": 0{col}, "box": true }}"#), false));
+    assert_eq!(print("0123456789012345678901234567890", ""), "", "31 characters and the edges");
+    assert!(print("01234567890123456789012345678901", "").contains("in its box takes 34 columns"));
+    // A game without a panel has no panel sheet: its banks are as they were.
+    let plain = compiled(&halves(r#"{ "id": "p1", "type": "text.print", "text": "Hi", "row": 0 }"#, false));
+    let boxed = compiled(&halves(r#"{ "id": "p1", "type": "text.print", "text": "Hi", "row": 0, "box": true }"#, false));
+    assert!(plain.usage.image_banks <= boxed.usage.image_banks);
 }

@@ -31,7 +31,8 @@ game can have up to 64 objects.
 The player carries up to 3 objects at once. **Game settings**, under **Inventory**, changes
 that (1 to 8), and sets what happens with full hands: leave the new one where it is (the
 "full" line shows), or swap, where the bag asks which to put down in its place. It also sets
-the lines the game says, and where the bag's menu sits on the screen.
+the lines the game says, and where the bag's menu sits on the screen. The menu is on a panel
+with a border, so the names read over any scene; untick **In a box** for plain text.
 
 **+ Open it with B in every scene** gives every scene that has a player two things:
 

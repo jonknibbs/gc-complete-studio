@@ -28,8 +28,8 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
         .collect();
     let mut spr = sprites(p, &sheets, &scene_size, &names, r)?;
     let huds = huds(p, &sy, &sheets, &mut spr.t, r);
-    let mut ib = image_banks(files, p, &mut spr.t, backgrounds, icon, r)?;
     let sc = scripts(p, &sy, &sv, &names, spr.launch_sprites.clone(), &scene_size, &huds, r)?;
+    let mut ib = image_banks(files, p, &mut spr.t, backgrounds, icon, sc.panels, r)?;
     let world = World { scene_bg, scene_size, scene_grid, scene_actors: spr.scene_actors };
     let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, &huds, r);
     let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, r)?;
@@ -718,12 +718,17 @@ struct ImageBanks {
     skipped_banks: usize,
     icon_image: Option<usize>,
     print_font: usize,
+    /// The panel sheet, when some printed text or menu is in a panel.
+    panel: Option<usize>,
 }
 
-fn image_banks(files: &dyn Files, p: &Project, t: &mut Tables, backgrounds: Vec<(String, Pens)>, icon: Option<Pens>, r: &mut Report) -> Option<ImageBanks> {
+#[allow(clippy::too_many_arguments)]
+fn image_banks(files: &dyn Files, p: &Project, t: &mut Tables, backgrounds: Vec<(String, Pens)>, icon: Option<Pens>, panels: bool, r: &mut Report) -> Option<ImageBanks> {
     let icon_image = icon.map(|px| t.image(px));
     // The font for printed text (engine/text.s, print_draw), drawn by transparent blits.
     let print_font = t.image(print_font_sheet());
+    // Printed text in panels (text.s, pt_panel): only in a game that has one.
+    let panel = panels.then(|| t.image(crate::engine::panel_sheet()));
     let mut alloc = BankAlloc::new(p.program_id);
     let mut new_bank = || alloc.take();
     let mut banks: Vec<(u8, pack::Space, Sheet)> = vec![];
@@ -815,7 +820,7 @@ fn image_banks(files: &dyn Files, p: &Project, t: &mut Tables, backgrounds: Vec<
         }
         sample_at.insert(s.id.clone(), (2 * run[0], data.len()));
     }
-    Some(ImageBanks { alloc, banks, bg_blocks, placed, sample_banks, sample_at, skipped_banks, icon_image, print_font })
+    Some(ImageBanks { alloc, banks, bg_blocks, placed, sample_banks, sample_at, skipped_banks, icon_image, print_font, panel })
 }
 
 /// The compiled scripts: thread entries and handlers, custom scripts, each scene's init.
@@ -826,6 +831,8 @@ struct Scripts {
     owners: Vec<Option<usize>>,
     customs: HashMap<String, Body>,
     scene_init: Vec<Option<String>>,
+    /// Some printed text or menu is in a panel: the panel sheet goes in an image bank.
+    panels: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -872,8 +879,11 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
     }
     if p.objects.iter().any(|o| o.carry) {
         let texts = vec![longest.as_str(); inv.size as usize];
-        match script::menu_place(&texts, inv.column.map(usize::from), inv.row as usize, inv.two, 1) {
-            Ok(l) => g.inventory_menu = [l.column as u8, l.column2 as u8, l.row as u8, l.two as u8],
+        match script::menu_place_boxed(&texts, inv.column.map(usize::from), inv.row as usize, inv.two, 1, inv.boxed) {
+            Ok(l) => {
+                g.inventory_menu = [l.column as u8, l.column2 as u8, l.row as u8, l.two as u8 | if inv.boxed { script::MN_BOX } else { 0 }];
+                g.panels |= inv.boxed;
+            }
             Err(e) => r.error("project.json", format!("inventory: {e}")),
         }
     }
@@ -1022,7 +1032,7 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
     if !r.errors.is_empty() {
         return None;
     }
-    Some(Scripts { bodies, owners, customs, scene_init })
+    Some(Scripts { bodies, owners, customs, scene_init, panels: g.panels })
 }
 
 /// One scene's scripts: its actors', triggers', touch regions' and its own, and its init
@@ -1422,6 +1432,11 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
     line(&format!("PT_FONT_BANK = ${:02X}", pf.bank));
     line(&format!("PT_FONT_X = {}", pf.x));
     line(&format!("PT_FONT_Y = {}", pf.y));
+    // The panel sheet, or the font's place in a game with no panel (never drawn from).
+    let pn = ib.panel.and_then(|i| placed[i].as_ref()).unwrap_or(pf);
+    line(&format!("PANEL_BANK = ${:02X}", pn.bank));
+    line(&format!("PANEL_X = {}", pn.x));
+    line(&format!("PANEL_Y = {}", pn.y));
     line("frames:");
     for &(img, dx, dy) in &t.frames {
         let pl = placed[img].as_ref().unwrap();

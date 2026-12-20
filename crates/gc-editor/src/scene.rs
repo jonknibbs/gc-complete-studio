@@ -843,14 +843,41 @@ fn canvas(
     // (one hidden by its condition closes up in the game) and the cursor at its start.
     let mut lines: Vec<(String, Option<usize>, i64, bool)> = vec![];
     let mut cursors: Vec<(String, i64, i64)> = vec![];
+    // In a panel: (its first cell's column, its row, its cells' pens, light ink).
+    let mut panels: Vec<(usize, i64, gc_studio::image::Pens, bool)> = vec![];
+    // The scene's name, as it starts.
+    if scene["showName"] == true || scene["showName"].is_object() {
+        let sn = &scene["showName"];
+        let (row, light) = (sn["row"].as_i64().unwrap_or(12), sn["ink"] == "light");
+        let name = scene["name"].as_str().unwrap_or("");
+        if sn["box"] == false {
+            lines.push((name.to_owned(), None, row, light));
+        } else if let Ok((col, pens)) = gc_studio::engine::printed_panel(name, None) {
+            panels.push((col, row, pens, light));
+        }
+    }
     for e in printed(scene) {
         let light = e["ink"] == "light";
         if e["type"] == "text.print" {
-            lines.push((e["text"].as_str().unwrap_or("").to_owned(), e["column"].as_u64().map(|c| c as usize), e["row"].as_i64().unwrap_or(0), light));
+            let (text, column, row) = (e["text"].as_str().unwrap_or(""), e["column"].as_u64().map(|c| c as usize), e["row"].as_i64().unwrap_or(0));
+            if e["box"] == true {
+                if let Ok((col, pens)) = gc_studio::engine::printed_panel(text, column) {
+                    panels.push((col, row, pens, light));
+                }
+            } else {
+                lines.push((text.to_owned(), column, row, light));
+            }
             continue;
         }
         let Some((m, texts)) = menu_layout(e) else { continue };
         let start = e["start"].as_u64().unwrap_or(0) as usize;
+        if e["box"] == true {
+            let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+            for (r, col, cells, top, bottom) in gc_studio::engine::menu_panel(&m, &refs, start.min(texts.len() - 1)) {
+                panels.push((col, r as i64, gc_studio::engine::panel_strip(&cells, top, bottom), light));
+            }
+            continue;
+        }
         let actor = e["cursor"].as_str().filter(|a| scene["actors"].get(*a).is_some());
         for (k, t) in texts.iter().enumerate() {
             let (c, r) = m.slot(k);
@@ -868,6 +895,25 @@ fn canvas(
         let key = format!("printed:{text:?}:{light}");
         let tex = images.texture(ui.ctx(), &key, crate::images::hash_pens(&pens), || {
             let px = pens.px.iter().map(|&v| if v == 0 { Color32::TRANSPARENT } else { ink }).collect();
+            egui::ColorImage::new([pens.w, pens.h], px)
+        });
+        let (x, y) = ((col * gc_studio::engine::PT_COL_W) as i64, row * gc_studio::engine::PT_ROW_H as i64);
+        painter.image(tex.id(), rect((x, y, pens.w as i64, pens.h as i64)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    }
+    // Panels: their paper and ink (the other way round for light ink), clear at their corners.
+    for (col, row, pens, light) in panels {
+        let (paper, ink) = if light { (crate::images::shade(3), crate::images::shade(0)) } else { (crate::images::shade(0), crate::images::shade(3)) };
+        let key = format!("panel:{}:{light}", crate::images::hash_pens(&pens));
+        let tex = images.texture(ui.ctx(), &key, crate::images::hash_pens(&pens), || {
+            let px = pens
+                .px
+                .iter()
+                .map(|&v| match v {
+                    gc_studio::engine::PANEL_CLEAR => Color32::TRANSPARENT,
+                    gc_studio::engine::PANEL_PAPER => paper,
+                    _ => ink,
+                })
+                .collect();
             egui::ColorImage::new([pens.w, pens.h], px)
         });
         let (x, y) = ((col * gc_studio::engine::PT_COL_W) as i64, row * gc_studio::engine::PT_ROW_H as i64);
@@ -1723,7 +1769,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                 }
                 // showName: true (or a row and ink, kept as they are when ticked again).
                 let mut show = scene["showName"].as_bool().unwrap_or(scene["showName"].is_object());
-                let tip = "The scene's name is printed centred on the screen's bottom row as the scene starts, before On entering the scene: a room's name in an adventure. It must fit a line (33 characters).";
+                let tip = "The scene's name is printed centred on the screen's bottom row as the scene starts, before On entering the scene, in a box so it reads over any picture: a room's name in an adventure. It must fit a line (31 characters).";
                 if ui.checkbox(&mut show, "Show its name at the bottom").on_hover_text(tip).changed() {
                     h.apply(
                         model::update_scene(p, &sid, |s| match s.as_object_mut() {
@@ -2041,6 +2087,6 @@ pub fn menu_layout(e: &Value) -> Option<(gc_studio::script::MenuLayout, Vec<Stri
     }
     let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
     let column = e["column"].as_u64().map(|c| c as usize);
-    let m = gc_studio::script::menu_place(&refs, column, e["row"].as_u64().unwrap_or(0) as usize, e["columns"].as_i64() == Some(2), e["spacing"].as_i64().unwrap_or(1) as usize).ok()?;
+    let m = gc_studio::script::menu_place_boxed(&refs, column, e["row"].as_u64().unwrap_or(0) as usize, e["columns"].as_i64() == Some(2), e["spacing"].as_i64().unwrap_or(1) as usize, e["box"] == true).ok()?;
     Some((m, texts))
 }

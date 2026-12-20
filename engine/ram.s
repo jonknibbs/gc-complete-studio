@@ -301,6 +301,11 @@ sh_x:       .ds 1               ; the shake's offset in the frame being drawn (s
 sh_y:       .ds 1
 cur_scene:  .ds 2               ; the scene playing (its word, as SCENE names it): engine.scene
 last_choice: .ds 1              ; the option last picked in a choice (B's cancel too): engine.choice
+pt_box:     .ds 2               ; printed rows in a panel (text.s, pt_setbox; bit n: row n), and
+pt_btop:    .ds 2               ;   of those, the ones with its top edge
+pt_bbot:    .ds 2               ;   and its bottom edge
+mn_pan:     .ds 3               ; the open menu's panel (menu.s, MN_BOX): its left and right
+                                ;   edges' columns, and its last row
 ram_end:
         .org $E100 + A_EXT
 actor_ext:  .ds ACTOR_SIZE * MAX_ACTORS ; the A_EXT fields (cleared by scene_start)

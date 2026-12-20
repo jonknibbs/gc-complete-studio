@@ -271,6 +271,10 @@ fn inventory(ui: &mut Ui, h: &mut History, p: &crate::project::Project, j: &serd
     if ui.checkbox(&mut two, "Two columns").changed() {
         set(h, "columns", two.then(|| json!(2)));
     }
+    let mut boxed = iv["box"] != false;
+    if ui.checkbox(&mut boxed, "In a box").on_hover_text("The menu in a panel, so the names read over any scene").changed() {
+        set(h, "box", (!boxed).then(|| json!(false)));
+    }
 }
 
 /// The cartridge icon: the picture as the console will show it, Choose picture... and Remove.

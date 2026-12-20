@@ -114,6 +114,162 @@ pub fn printed(text: &str, column: Option<usize>) -> Result<(usize, crate::image
     Ok((col, p))
 }
 
+/// Printed text in a panel (`"box": true`; engine/text.s, `pt_panel`): the cell codes of a
+/// panel's left and right edges. Its cells are drawn 6 x 12 pixels from the panel sheet
+/// (`panel_sheet`), filling a row's 12 pixels, so panel rows one under another join up.
+pub const PANEL_LEFT: u8 = 2;
+pub const PANEL_RIGHT: u8 = 3;
+/// A panel cell's pens: see-through, the paper, and the ink and edges.
+pub const PANEL_CLEAR: u8 = 0;
+pub const PANEL_PAPER: u8 = 1;
+pub const PANEL_INK: u8 = 3;
+/// A panel cell's size, and the panel sheet's: four styles (no edge, a top edge, a bottom
+/// edge, both) of 66 cells (the font's 64 characters, then the left and right edges), 32
+/// across.
+pub const PANEL_W: usize = 6;
+pub const PANEL_H: usize = 12;
+pub const PANEL_STYLE_H: usize = 3 * PANEL_H;
+
+/// The pixels of cell `code` (a character, or `PANEL_LEFT` or `PANEL_RIGHT`) in a panel row
+/// with a `top` edge, a `bottom` edge, both or neither: the paper with the character's glyph
+/// at rows 2-8, a line along the top and the bottom (above row 11, which is left clear), and
+/// at the panel's ends a line down its side, its corners rounded.
+pub fn panel_cell(code: u8, top: bool, bottom: bool) -> [[u8; PANEL_W]; PANEL_H] {
+    let mut c = [[PANEL_PAPER; PANEL_W]; PANEL_H];
+    // Its across: (the see-through columns, the side line's column) at the ends.
+    let side = match code {
+        PANEL_LEFT => Some((0..1, 1)),
+        PANEL_RIGHT => Some((4..6, 3)),
+        _ => None,
+    };
+    if let Some((clear, line)) = &side {
+        for row in c.iter_mut() {
+            for x in clear.clone() {
+                row[x] = PANEL_CLEAR;
+            }
+            row[*line] = PANEL_INK;
+        }
+    } else {
+        let ch = crate::font::engine_char(code as char);
+        for (gy, line) in crate::font::glyph(ch).iter().enumerate() {
+            for (gx, px) in line.bytes().enumerate() {
+                if px == b'#' {
+                    c[2 + gy][gx] = PANEL_INK;
+                }
+            }
+        }
+    }
+    // The edges: a line across, its corner rounded (the side line's pixel there clear).
+    for (on, y) in [(top, 0), (bottom, PANEL_H - 2)] {
+        if !on {
+            continue;
+        }
+        for (x, px) in c[y].iter_mut().enumerate() {
+            *px = match &side {
+                Some((clear, line)) if clear.contains(&x) || x == *line => PANEL_CLEAR,
+                _ => PANEL_INK,
+            };
+        }
+    }
+    if bottom {
+        c[PANEL_H - 1] = [PANEL_CLEAR; PANEL_W];
+    }
+    c
+}
+
+/// The panel sheet the compiler puts in an image bank when the game has a panel: 192 x 144
+/// pens, style `s` (1: a top edge, 2: a bottom edge) from row 36 s, cell `i` (0-63: the
+/// characters from ' ', 64 and 65: the left and right edges) at 6 (i % 32), 12 (i / 32).
+pub fn panel_sheet() -> crate::image::Pens {
+    let mut p = crate::image::Pens::new(32 * PANEL_W, 4 * PANEL_STYLE_H);
+    for s in 0..4 {
+        for i in 0..66u8 {
+            let code = match i {
+                64 => PANEL_LEFT,
+                65 => PANEL_RIGHT,
+                _ => 32 + i,
+            };
+            let cell = panel_cell(code, s & 1 != 0, s & 2 != 0);
+            let (x0, y0) = (PANEL_W * (i as usize % 32), PANEL_STYLE_H * s + PANEL_H * (i as usize / 32));
+            for (y, row) in cell.iter().enumerate() {
+                for (x, &v) in row.iter().enumerate() {
+                    p.px[(y0 + y) * p.w + x0 + x] = v;
+                }
+            }
+        }
+    }
+    p
+}
+
+/// A row of cells in a panel as the engine draws it, from its first cell: 6 x 12 pens a
+/// cell, `PANEL_CLEAR` where a cell is empty (0).
+pub fn panel_strip(cells: &[u8], top: bool, bottom: bool) -> crate::image::Pens {
+    let mut p = crate::image::Pens::new((cells.len() * PANEL_W).max(1), PANEL_H);
+    for (i, &code) in cells.iter().enumerate().filter(|(_, c)| **c != 0) {
+        for (y, row) in panel_cell(code, top, bottom).iter().enumerate() {
+            for (x, &v) in row.iter().enumerate() {
+                p.px[y * p.w + i * PANEL_W + x] = v;
+            }
+        }
+    }
+    p
+}
+
+/// Printed text in a panel, as the engine draws a `text.print` with `"box": true`: its first
+/// cell column (the panel's left edge) and its cells, the text between the edges, a value
+/// shown as 0. Centred text is placed with its edges counted.
+pub fn printed_panel(text: &str, column: Option<usize>) -> Result<(usize, crate::image::Pens), String> {
+    let (bytes, _) = crate::script::layout_width(text, 1, usize::MAX)?;
+    let n = bytes.len().min(PT_COLS - 2);
+    let mut cells = vec![PANEL_LEFT];
+    cells.extend(bytes.iter().take(n).map(|&b| if b == 1 { b'0' } else { b }));
+    cells.push(PANEL_RIGHT);
+    let col = column.unwrap_or((PT_COLS - cells.len()) / 2).min(PT_COLS);
+    cells.truncate(PT_COLS - col);
+    Ok((col, panel_strip(&cells, true, true)))
+}
+
+/// A menu in a panel as the engine draws it (engine/menu.s, `mn_panel`): each row from its
+/// first option's to its last's, as (row, its first cell's column, its cells, a top edge, a
+/// bottom edge). The options are where `layout` puts them, with the cursor `>` at `start`;
+/// the panel reaches from the cell before the cursors to the cell after the widest option,
+/// and the empty cells in it are spaces.
+pub fn menu_panel(layout: &crate::script::MenuLayout, texts: &[&str], start: usize) -> Vec<(usize, usize, Vec<u8>, bool, bool)> {
+    if texts.is_empty() {
+        return vec![];
+    }
+    let mut grid: std::collections::BTreeMap<usize, [u8; PT_COLS]> = std::collections::BTreeMap::new();
+    let mut right = 0;
+    for (k, t) in texts.iter().enumerate() {
+        let (c, r) = layout.slot(k);
+        let row = grid.entry(r).or_insert([0; PT_COLS]);
+        let line: Vec<u8> = std::iter::once(if k == start { b'>' } else { 0 }).chain(std::iter::once(b' ')).chain(t.bytes()).collect();
+        for (i, b) in line.into_iter().enumerate() {
+            if c + i < PT_COLS {
+                row[c + i] = b;
+            }
+        }
+        right = right.max(c + 2 + t.len());
+    }
+    let (first, last) = (layout.row, layout.slot(texts.len() - 1).1);
+    let left = layout.column.saturating_sub(1);
+    let right = right.min(PT_COLS - 1);
+    (first..=last)
+        .map(|r| {
+            let mut row = grid.get(&r).copied().unwrap_or([0; PT_COLS]);
+            for (c, cell) in row.iter_mut().enumerate().take(right + 1).skip(left) {
+                *cell = match c {
+                    _ if c == left => PANEL_LEFT,
+                    _ if c == right => PANEL_RIGHT,
+                    _ if *cell == 0 => b' ',
+                    _ => *cell,
+                };
+            }
+            (r, left, row[left..=right].to_vec(), r == first, r == last)
+        })
+        .collect()
+}
+
 /// A page of text as the engine draws it in the text box: 200 x `BOX_H` pens, laid out by
 /// `script::layout` (its error if the page doesn't fit), lowercase drawn as capitals. A value
 /// (`{$id}`) shows as 0. The editor shows this under what an actor says.

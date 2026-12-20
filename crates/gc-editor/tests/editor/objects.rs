@@ -158,6 +158,10 @@ fn an_object_is_placed_used_listed_and_deleted_in_the_window() {
     h.get_by_label("Two columns").click();
     h.run();
     assert_eq!(project_json(h.state().project())["inventory"]["columns"], 2);
+    // In a box by default; unticked, the project says so.
+    h.get_all_by_label("In a box").last().unwrap().click();
+    h.run();
+    assert_eq!(project_json(h.state().project())["inventory"]["box"], false);
 
     // Deleted with the Delete key, and back with Undo.
     h.get_by_label("Object 1, starts in Room").click();

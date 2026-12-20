@@ -629,6 +629,20 @@ impl Cx<'_> {
         }
     }
 
+    /// The "In a box" tick of Print text and Menu: `box` set, or left out.
+    fn box_tick(&mut self, ui: &mut Ui, e: &Value, id: &str, tip: &str) {
+        let mut on = e["box"].as_bool().unwrap_or(false);
+        if ui.checkbox(&mut on, "In a box").on_hover_text(tip).changed() {
+            self.set(id, "box", |e| {
+                if on {
+                    e["box"] = true.into();
+                } else {
+                    e.as_object_mut().unwrap().remove("box");
+                }
+            });
+        }
+    }
+
     fn choose(&mut self, ui: &mut Ui, e: &Value, id: &str, field: &str, label: &str, options: &[(&str, &str)]) {
         let cur = e[field].as_str().unwrap_or("").to_owned();
         let l = ui.label(label).id;
@@ -824,7 +838,7 @@ impl Cx<'_> {
         });
         let texts: Vec<String> = opts.iter().map(text_of).collect();
         let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
-        if let Err(m) = gc_studio::script::menu_place(&refs, column, e["row"].as_u64().unwrap_or(0) as usize, two, step) {
+        if let Err(m) = gc_studio::script::menu_place_boxed(&refs, column, e["row"].as_u64().unwrap_or(0) as usize, two, step, e["box"] == true) {
             ui.colored_label(ui.visuals().error_fg_color, m);
         }
         if step == 1 && n > 2 {
@@ -866,6 +880,7 @@ impl Cx<'_> {
             shown["ink"] = "dark".into();
         }
         self.choose(ui, &shown, id, "ink", "Ink", &[("dark", "Dark"), ("light", "Light (for a dark background)")]);
+        self.box_tick(ui, e, id, "The options in a panel, so they read over any picture: from the cell before the cursor to the one after the widest option. With the > cursor (not an actor).");
         let l = ui.label("Cursor").id;
         let cur = e["cursor"].as_str().map(str::to_owned);
         let actors = self.scope.actors.clone();
@@ -1205,6 +1220,7 @@ impl Cx<'_> {
                     shown["ink"] = "dark".into();
                 }
                 self.choose(ui, &shown, id, "ink", "Ink", &[("dark", "Dark"), ("light", "Light (for a dark background)")]);
+                self.box_tick(ui, e, id, "The text in a panel with rounded corners, so it reads over any picture. Its edges take a cell each side. Dark ink is on a light panel, light ink on a black one.");
                 ui.weak("The text stays, over the background and the actors, until Clear text or the next scene. The scene shows it where it will be.");
                 ui.weak("To blink it, like PRESS START: Repeat (forever) Print text, Wait 30, Clear text, Wait 30.");
             }

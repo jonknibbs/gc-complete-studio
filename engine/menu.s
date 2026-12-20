@@ -82,7 +82,10 @@ mn_show:
 .nf:    inc r4
         br .find
 .found: mov mn_sel, r0
-        mov r4, #1
+        mov r0, mn_flags        ; MN_BOX: the panel round the options
+        bbc r0, #6, .nobox
+        call mn_panel_on
+.nobox: mov r4, #1
         mov r0, mn_flags
         bbc r0, #5, .open       ; MN_PAUSE: menu_open 2 holds the game still
         inc r4
@@ -106,7 +109,7 @@ slot_at:
         mov pt_row, r4
         ret
 
-; The cursor at slot mn_sel: off empties its cell; on draws '>' there, or puts the cursor
+; The cursor at slot mn_sel: off empties its cell (in a panel, a space); on draws '>' there, or puts the cursor
 ; actor's hitbox at the cell (6 x column + dx, 12 x row + dy, from the camera). Uses r0-r9.
 mn_cursor_off:
         clr r4
@@ -114,12 +117,16 @@ mn_cursor_off:
 mn_cursor_on:
         mov r4, mn_n            ; no option shown: no cursor
         cmp r4, #0
-        br z, mn_out
+        jmp z, mn_out
         mov r4, #'>'
 mn_cursor:
         mov r1, mn_flags
         bbs r1, #3, .sprite     ; MN_SPRITE
-        mov pt_buf, r4
+        cmp r4, #0
+        br nz, .put
+        bbc r1, #6, .put        ; MN_BOX: a space where the cursor was, not a hole in the panel
+        mov r4, #' '
+.put:   mov pt_buf, r4
         mov r4, mn_sel
         call slot_at
         mov r5, #1
@@ -286,7 +293,128 @@ mn_close:
         inc r4
         mov mn_i, r4
         br .slot
-.out:   ret
+.out:   mov r0, mn_flags        ; MN_BOX: the panel goes too
+        bbc r0, #6, .done
+        call mn_panel_off
+.done:  ret
+
+; The open menu's panel (MN_BOX), if it shows an option: from the column before
+; the cursors (mn_pan) to the one after the widest option shown (mn_pan+1), from its first
+; row to its last slot's (mn_pan+2). Every row of it is in the panel, the first with its top
+; edge and the last its bottom edge; its edges' cells are PANEL_LEFT and PANEL_RIGHT and
+; the empty cells between them spaces, in the menu's ink. Uses r0-r4, r6-r9.
+mn_panel_on:
+        mov r4, mn_n            ; no option shown (an empty inventory): no panel
+        cmp r4, #0
+        br nz, .some
+        ret
+.some:  clr r1                  ; r1: past the widest option shown
+        clr r7
+.w:     cmp r7, mn_n
+        br nc, .wd
+        mov r4, r7
+        push r1
+        call slot_at            ; r0 = its cursor's column
+        pop r1
+        movw rr8, #mn_w
+        add r9, r7
+        adc r8, #0
+        mov r4, @rr8
+        add r4, r0
+        add r4, #2
+        cmp r4, r1
+        br c, .wn
+        mov r1, r4
+.wn:    inc r7
+        br .w
+.wd:    mov r4, pt_row          ; the last slot's row (slot_at's last)
+        mov mn_pan+2, r4
+        mov mn_pan+1, r1
+        mov r0, mn_col
+        dec r0
+        mov mn_pan, r0
+        mov r6, mn_row
+.row:   mov r7, #1              ; in the panel; the first row its top edge, the last its bottom
+        cmp r6, mn_row
+        br nz, .nt
+        or r7, #2
+.nt:    cmp r6, mn_pan+2
+        br nz, .nb
+        or r7, #4
+.nb:    mov r4, r6
+        call pt_setbox
+        call mn_row_cells       ; rr8 = its left edge's cell, r0 = the cells between
+        mov r4, #PANEL_LEFT
+        call .ink
+        mov (rr8)+, r4
+.c:     mov r4, @rr8
+        cmp r4, #0
+        br nz, .kept
+        mov r4, #' '
+        call .ink
+        mov @rr8, r4
+.kept:  addw rr8, #1
+        dbnz r0, .c
+        mov r4, #PANEL_RIGHT
+        call .ink
+        mov @rr8, r4
+        mov r4, r6              ; the row holds text, and is drawn again
+        call row_bit
+        movw rr8, pt_live
+        orw rr8, rr2
+        movw pt_live, rr8
+        mov r4, r6
+        call wipe_row
+        inc r6
+        mov r4, mn_pan+2
+        cmp r4, r6
+        br nc, .row
+        mov r4, #1
+        mov pt_used, r4
+        ret
+.ink:   mov r1, mn_flags        ; MN_LIGHT: bit 7
+        bbc r1, #2, .dark
+        or r4, #$80
+.dark:  ret
+
+; The open menu's panel (MN_BOX) taken away as it closes: its rows out of the panel and its
+; cells emptied. Uses r0-r4, r6-r9.
+mn_panel_off:
+        mov r4, mn_n            ; no option was shown: there's no panel
+        cmp r4, #0
+        br nz, .some
+        ret
+.some:  mov r6, mn_row
+.row:   mov r4, r6
+        clr r7
+        call pt_setbox
+        call mn_row_cells
+        add r0, #2              ; the edges too
+        clr r4
+.c:     mov (rr8)+, r4
+        dbnz r0, .c
+        mov r4, r6
+        call wipe_row
+        inc r6
+        mov r4, mn_pan+2
+        cmp r4, r6
+        br nc, .row
+        ret
+
+; rr8 = the cell of row r6 at the panel's left edge (mn_pan); r0 = the cells between its
+; edges. Uses r4.
+mn_row_cells:
+        clr r8
+        mov r9, r6
+        mult rr8, #PT_COLS
+        addw rr8, #pt_cells
+        mov r4, mn_pan
+        add r9, r4
+        adc r8, #0
+        mov r0, mn_pan+1
+        sub r0, mn_pan
+        dec r0
+        ret
 
 ; r4 = the slot under the touched cell, or $FF: the option on the screen row (of printed
 ; text) holding the cell's middle, else its top, else its bottom, if the cell reaches across

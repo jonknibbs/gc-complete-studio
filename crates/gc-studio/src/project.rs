@@ -227,11 +227,13 @@ pub struct Inventory {
     pub row: u8,
     pub column: Option<u8>,
     pub two: bool,
+    /// The menu in a panel, so it reads over any scene (`box`, on unless false).
+    pub boxed: bool,
 }
 
 impl Default for Inventory {
     fn default() -> Self {
-        Inventory { size: 3, swap: false, full_text: "Your hands are full.".into(), no_room_text: "There's no room to put it down.".into(), use_text: "That doesn't help.".into(), row: 1, column: None, two: false }
+        Inventory { size: 3, swap: false, full_text: "Your hands are full.".into(), no_room_text: "There's no room to put it down.".into(), use_text: "That doesn't help.".into(), row: 1, column: None, two: false, boxed: true }
     }
 }
 
@@ -940,24 +942,25 @@ fn use_entry(u: &N) -> Result<Use, String> {
     Ok(Use { on, script: script("project.json", u.get("script")), then })
 }
 
-/// A scene's `showName` (true, or `{ row, ink }`: row 12 and dark by default) as a script of
-/// one text.print of its name, centred; None when it is left out or false.
+/// A scene's `showName` (true, or `{ row, ink, box }`: row 12, dark and in a panel by
+/// default) as a script of one text.print of its name, centred; None when it is left out or
+/// false.
 fn show_name(file: &str, n: &N) -> Result<Option<Script>, String> {
     let Some(sn) = n.get("showName") else { return Ok(None) };
-    let (row, ink) = match sn.v {
+    let (row, ink, boxed) = match sn.v {
         Value::Bool(false) => return Ok(None),
-        Value::Bool(true) => (12, "dark"),
+        Value::Bool(true) => (12, "dark", true),
         Value::Obj(_) => {
             let ink = sn.opt_str("ink")?.unwrap_or("dark");
             if ink != "dark" && ink != "light" {
                 return Err(sn.err(format!("ink \"{ink}\" is dark or light")));
             }
-            (sn.opt_int_in("row", 0, 12)?.unwrap_or(12), ink)
+            (sn.opt_int_in("row", 0, 12)?.unwrap_or(12), ink, sn.opt_bool("box", true)?)
         }
         v => return Err(sn.err(format!("expected true, false or {{ \"row\", \"ink\" }}, found {}", v.kind()))),
     };
     let name = n.req("name")?.str()?;
-    crate::script::check_print(name, None).map_err(|m| sn.err(format!("the scene's name doesn't fit a line: {m}")))?;
+    crate::script::check_print_boxed(name, None, boxed).map_err(|m| sn.err(format!("the scene's name doesn't fit a line: {m}")))?;
     let s = |t: &str| Value::Str(t.to_owned());
     let print = Value::Obj(vec![
         ("id".into(), s(&format!("show_name_{}", n.req("id")?.str()?))),
@@ -965,6 +968,7 @@ fn show_name(file: &str, n: &N) -> Result<Option<Script>, String> {
         ("text".into(), s(name)),
         ("row".into(), Value::Num(row as f64)),
         ("ink".into(), s(ink)),
+        ("box".into(), Value::Bool(boxed)),
     ]);
     Ok(Some(Script { file: file.to_owned(), path: sn.path.clone(), events: Value::Arr(vec![print]) }))
 }
@@ -1300,6 +1304,7 @@ fn load_project(n: &N) -> Result<Project, String> {
             Some(c) => Some(c.int_in(0, 32)? as u8),
         };
         inventory.two = iv.opt_int_in("columns", 1, 2)?.unwrap_or(1) == 2;
+        inventory.boxed = iv.opt_bool("box", true)?;
     }
     let mut consts = BTreeMap::new();
     if let Some(cs) = n.get("constants") {
