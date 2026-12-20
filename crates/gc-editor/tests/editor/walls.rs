@@ -308,3 +308,85 @@ fn wall_stamps_are_made_from_cells_and_put_down_again_and_again() {
     assert_eq!(grid(&h, "sc_room"), before);
     assert!(in_game(h.state().project()).is_empty(), "the stamp's making undone too");
 }
+
+/// The middle of cell `cx`, `cy` of the background view's picture.
+fn bg_cell(h: &Harness<App>, cx: i64, cy: i64) -> Pos2 {
+    let (r, z, _) = h.state().background_ui().and_then(|b| b.paint.canvas).expect("the picture is showing");
+    r.min + egui::vec2((cx as f32 * 8.0 + 4.0) * z, (cy as f32 * 8.0 + 4.0) * z)
+}
+
+#[test]
+fn walls_are_drawn_over_the_background_with_its_grids() {
+    let mut h = harness();
+    // The Room's background (listed after the scene of the same name).
+    h.get_all_by_label("Room").last().unwrap().click();
+    h.run();
+    let paint = |h: &Harness<App>| h.state().background_ui().unwrap().paint.walls_settings();
+    // The grids, before any walls are shown.
+    h.get_by_label("Wall grid").click();
+    h.run();
+    h.get_by_label("Touch grid").click();
+    h.run();
+    assert_eq!(paint(&h).0, 16);
+    shot(&mut h, "bg-touch-grid");
+    h.get_by_label("Wall grid").click();
+    h.run();
+    h.get_by_label("Cells (8 pixels)").click();
+    h.run();
+    assert_eq!(paint(&h).0, 8);
+
+    h.get_by_label("Show the walls of").click();
+    h.run();
+    h.get_all_by_label("Room").last().unwrap().click();
+    h.run();
+    let before = grid(&h, "sc_room");
+
+    // Walls from the picture: shown while the pointer's on the button, applied by a click.
+    h.get_by_label("Walls from the picture").scroll_to_me();
+    h.run();
+    h.get_by_label("Walls from the picture").hover();
+    h.run();
+    shot(&mut h, "bg-preview");
+    assert!(paint(&h).1, "the preview");
+    shot(&mut h, "bg-preview");
+    h.event(Event::PointerMoved(Pos2::new(5.0, 400.0)));
+    h.run();
+    assert!(!paint(&h).1, "gone when the pointer leaves");
+    assert_eq!(grid(&h, "sc_room"), before, "nothing applied");
+
+    // The Walls tool over the picture: a line, then a wall stamp put down twice.
+    h.get_by_label("Draw walls").click();
+    h.run();
+    assert!(paint(&h).2);
+    key(&mut h, Key::L);
+    let (a, b) = (bg_cell(&h, 4, 15), bg_cell(&h, 8, 15));
+    button(&mut h, a, true);
+    for i in 1..=8 {
+        h.event(Event::PointerMoved(a.lerp(b, i as f32 / 8.0)));
+        h.run();
+    }
+    button(&mut h, b, false);
+    assert_eq!(grid(&h, "sc_room").crop((4, 15, 5, 1)).rows(), ["#####"]);
+    key(&mut h, Key::K);
+    h.get_by_label("Wall stamp Stairs").click();
+    h.run();
+    for at in [(13, 14), (18, 14)] {
+        let pos = bg_cell(&h, at.0, at.1);
+        h.event(Event::PointerMoved(pos));
+        h.run();
+        h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+        h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+        h.run();
+    }
+    shot(&mut h, "bg-walls-drawn");
+    let g = grid(&h, "sc_room");
+    assert_eq!(g.crop((11, 12, 4, 4)).rows(), ["...#", "..##", ".###", "####"]);
+    assert_eq!(g.crop((16, 12, 4, 4)).rows(), ["...#", "..##", ".###", "####"]);
+    for _ in 0..3 {
+        undo(&mut h);
+    }
+    assert_eq!(grid(&h, "sc_room"), before, "each its own undo step");
+    h.get_by_label("Done").click();
+    h.run();
+    assert!(!paint(&h).2, "back to drawing the picture");
+}
