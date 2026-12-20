@@ -31,7 +31,8 @@ a HUD (text, values, bars and icons that keep themselves up to date, 2026-12-18)
 28, drawing walls faster (shapes, copy and paste, wall stamps, and the wall grid over a
 background while it's drawn). 0.2.0 was released on 2026-12-19, with phase 23. Next, in
 this order (decided 2026-12-19): phase 29 (background layers), phase 16 (adventures: items
-and puzzles across a world) and phase 27 (a HUD). Phase 29, background layers, is done (2026-12-19).
+and puzzles across a world) and phase 27 (a HUD). Phase 29, background layers, is done (2026-12-19). Phase 30, depth (walking behind trees,
+tables and each other), is planned (2026-12-20).
 
 | # | Phase | State |
 |---|---|---|
@@ -65,6 +66,7 @@ and puzzles across a world) and phase 27 (a HUD). Phase 29, background layers, i
 | 27 | A HUD | In progress (2026-12-19, branch `phase-27-hud`: milestones 0-5 done; planned 2026-12-18; §4): a heads-up display laid out in the editor, for the game or a scene: text, numbers, bars (a variable out of its maximum, so health becomes a bar) and icons repeated (hearts for lives), each tied to a variable and redrawn by the engine when it changes, with no script; a band the camera doesn't scroll, or over the scene; shown, hidden and changed from events |
 | 28 | Drawing walls faster | Planned (2026-12-18; §4): the Walls tool gains shapes (rectangle, line, fill, brush sizes), a selection to copy, cut, paste, move and flip, within a scene and between scenes, and wall stamps (saved shapes, with presets); the background view shows the 8-pixel wall grid and a scene's walls by kind while the picture is drawn, and can paint the walls there |
 | 29 | Background layers | Done (2026-12-19; §4): a background drawn as layers (the ground, then paths, buildings, scenery), each its own picture with see-through pixels, so drawing, stamping, erasing or moving on one never touches the others; layers shown and hidden, locked, reordered, renamed, merged; stamp layers that keep each stamp placed as an item to move or remove later; the build flattens them, so the cart and its cost don't change |
+| 30 | Depth: walking behind things | Planned (2026-12-20; §4): actors drawn in depth order (the one lower on the screen in front), scenery that stands in front of a character above its foot line (a tree's top, a table, a house's roof), set on props, stamps and background layers with a foot line drawn on the canvas, the library's pieces and scene templates given theirs, and the cost measured |
 
 ## 1. What exists today
 
@@ -1201,6 +1203,41 @@ showed.
 It needs phase 23's stamp palette (milestone 5a) for its stamp layers; the rest can go at
 any time. Phase 28's wall grid over the background (milestone 4) draws over the stack the
 same way.
+
+### Phase 30 milestones (planned 2026-12-20): depth, walking behind things
+
+Today every actor is drawn over the background in slot order, and props and stamps are part
+of the background picture. So a character who walks up past a tree is drawn over its leaves,
+and one who walks behind the table in the adventure example's Home is drawn on top of it.
+One actor is drawn over another by slot number, not by which stands nearer. In a top-down
+game, what stands lower on the screen should be in front: the player whose feet are above a
+tree's trunk is behind the tree, and below it in front.
+
+This phase gives the engine depth. Each thing that can cover a character has a **foot line**
+(the y where it meets the ground). Actors are drawn in order of their feet. A piece of
+scenery marked to stand in front (a prop, a stamp, or a background layer's piece) is cut out
+by the build as a picture with see-through pixels. After the actors are drawn, the engine
+draws it again over each actor whose feet are above its foot line and who overlaps it. The
+background stays one picture, so a scene with no such piece costs exactly what it does now.
+Platformers and shoot-'em-ups get the simpler form: a layer in front of everything (bushes,
+pillars, a foreground) and a priority per actor.
+
+Done when: in `examples/adventure`, the player walks behind the Home table and the trees'
+tops and in front of them from below, a villager walking past another goes behind or in
+front by where they stand, Play shows exactly what the canvas's walking preview shows, and
+the cost is measured with the emulator's DMA timing on.
+
+| # | What | State |
+|---|---|---|
+| 0 | The design, written into `docs/engine.md` and `docs/studio.md`: where a foot line comes from (a prop's or stamp's own, defaulting to its picture's bottom; a layer's pieces, found from its see-through pixels); how the build cuts the front pieces (an image bank of see-through pictures, a table of rectangles and foot lines a scene); the engine's draw order (actors sorted by the bottom of their hitbox each frame, or by a fixed priority; front pieces drawn after the actors they cover, or the actors and pieces merged in one order); what an actor's restore must now put back (the pieces over it); the RAM and bank space it takes; the worst case measured in the emulator (`hud_cost.rs`'s way) with many actors under a tree, so a budget can say what a scene costs | Planned |
+| 1 | Actors in depth order: in top-down and point-and-click scenes each visible actor is drawn in order of its feet (the player among them), each frame, cheaply for 16 slots; an actor's **Depth** setting: by its feet (the default), always behind (a rug, a shadow, a pressure plate) or always in front (a bird, a cloud); platformer and shoot-'em-up scenes keep slot order with the same two overrides; the editor's canvas and walking preview draw in the same order | Planned |
+| 2 | Scenery in front of characters: a prop's, a stamp item's and a background layer's **Stands in front** choice with its foot line; the build cuts those pieces out and banks them; the engine draws each again over the actors it covers that stand above its foot line, on both pages, and restores them with the background; a layer marked **Always in front** for side-view scenes (no foot line); the HUD, the text box and menus stay over everything | Planned |
+| 3 | The editor: the foot line drawn on the canvas for the selected prop, stamp or piece and dragged to set it; a **Show depth** view that tints what stands in front; the walking preview drawn as the cart will; the budget's meter counting the front pieces and their worst cost; actors' Depth in the inspector; a warning when a front piece covers so much that a scene would drop frames | Planned |
+| 4 | The library and the example: the library's trees, houses, fences, tables, pillars and other tall pieces given foot lines and **Stands in front** (a library revision, so games can update); the scene templates rebuilt with them (Home's table, the Forest's trees, the Village's houses); `examples/adventure` and the starter games using them | Planned |
+| 5 | Tests and the book: the engine's order and front pieces checked pixel for pixel against the editor's preview in the emulator under both BIOSes (actors crossing, a player walking up past a tree and back, a piece over a moving actor, a scene change, the text box over it); the cost test; the guide's page on depth and a tutorial step that walks behind a tree | Planned |
+
+It builds on phase 23's props and stamps and phase 29's layers. Phase 24's particles should
+take a foot line too, when they come.
 
 ## 5. Testing
 
