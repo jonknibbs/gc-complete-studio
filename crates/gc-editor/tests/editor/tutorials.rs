@@ -226,6 +226,19 @@ fn walk_to_y(c: &mut Console, y: i32) {
     c.sys.input_mut().buttons = 0;
 }
 
+/// Walk until the player's hitbox left is at `x` (within a pixel or two), or it is stopped.
+fn walk_to_x(c: &mut Console, x: i32) {
+    for _ in 0..300 {
+        let d = x - player(c).0;
+        if d.abs() <= 1 {
+            break;
+        }
+        c.sys.input_mut().buttons = if d > 0 { button::RIGHT } else { button::LEFT };
+        c.frame();
+    }
+    c.sys.input_mut().buttons = 0;
+}
+
 /// Walk right until the player arrives in another scene (it jumps back left), or give up.
 fn through_the_door(c: &mut Console) -> bool {
     for _ in 0..300 {
@@ -617,7 +630,35 @@ fn tutorial_4_a_game_from_the_library() {
     }
     shot(&mut h, "library-08-tree");
 
-    // 8. Play: up to the path, right along it through the door, along to the shopkeeper,
+    // 8. Walk behind the tree: in Play, down by the moved tree (x 120-151, y 112-143) and up behind its left edge, the layer in
+    // front of characters (phase 30): its pixels over the hero are as they were.
+    let trees = layer(&h, "Trees and rocks");
+    let (mut c, _) = console(&h);
+    let before = c.sys.framebuffer().to_vec();
+    walk_to_x(&mut c, 120);
+    walk_to_y(&mut c, 150);
+    walk_to_y(&mut c, 124);
+    hold(&mut c, 0, 2);
+    let (px, py) = player(&c);
+    assert!((py - 124).abs() <= 2 && (px - 120).abs() <= 2, "behind the tree: {:?}", (px, py));
+    let after = c.sys.framebuffer().to_vec();
+    let (mut hidden, mut seen) = (0, 0);
+    // The hero's 16x16 frame: its hitbox (10x6) is 3 pixels in and 10 down.
+    for y in py - 10..py + 6 {
+        for x in px - 3..px + 13 {
+            let i = (y * 200 + x) as usize;
+            if trees.at(x as usize, y as usize) != gc_editor::layers::CLEAR {
+                assert_eq!(after[i], before[i], "the tree over the hero at ({x},{y})");
+                hidden += 1;
+            } else {
+                seen += usize::from(after[i] != before[i]);
+            }
+        }
+    }
+    game_shot(&c, "library-10-behind-the-tree");
+    assert!(hidden > 60 && seen > 20, "the hero behind the tree: {hidden} pixels hidden, {seen} showing");
+
+    // 9. Play: up to the path, right along it through the door, along to the shopkeeper,
     // up to face him, A.
     let (mut c, b) = console(&h);
     walk_to_y(&mut c, 76);
