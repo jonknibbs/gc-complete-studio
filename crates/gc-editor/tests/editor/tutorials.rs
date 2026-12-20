@@ -745,3 +745,90 @@ fn tutorial_5_items_and_puzzles() {
     assert_eq!(carried(&c).len(), 1, "the gem, for the key");
     assert!(!text_open(&c, &b));
 }
+
+#[test]
+fn tutorial_6_score_lives_and_health() {
+    let mut h = harness();
+    let garden = first_game(&mut h, false);
+
+    // 1. The HUD: the score, lives as hearts and a health bar, in a band at the top.
+    h.get_by_label("HUD").click();
+    h.run();
+    assert!(h.query_by_label_contains("The game has no HUD yet").is_some());
+    for start in ["+ Score", "+ Lives as hearts", "+ Health bar"] {
+        click_label(&mut h, start, 0);
+    }
+    let p = h.state().project().clone();
+    let hv = gc_editor::hud::get(&p, &gc_editor::hud::Which::Game);
+    assert_eq!(hv["place"], "top");
+    assert_eq!(gc_editor::hud::elements(&hv).len(), 4, "SCORE, the score, the hearts and the bar");
+    let var = |h: &Harness<App>, name: &str| {
+        gc_editor::hud::variables(h.state().project(), &gc_editor::hud::Which::Game).into_iter().find(|v| v.1 == name).unwrap_or_else(|| panic!("the {name} variable")).0
+    };
+    let (score, lives, health) = (var(&h, "score"), var(&h, "lives"), var(&h, "health"));
+    shot(&mut h, "hud-01-view");
+
+    // 2. Values to try: lives down to 1, two hearts empty; only in the editor.
+    // The slider (then the number beside it).
+    h.get_all_by_label("lives").next().unwrap().focus();
+    h.run();
+    for _ in 0..2 {
+        h.key_press(Key::ArrowLeft);
+        h.run();
+    }
+    assert_eq!(h.state().hud_ui().unwrap().values.get(&lives).copied(), Some(1), "lives tried at 1");
+    shot(&mut h, "hud-02-values");
+    assert_eq!(project_json(h.state().project())["variables"][&lives]["initial"], 3, "the game still starts with 3");
+
+    // 3. A thorn bush in the garden, between the doorway and the gardener: 25 health a touch.
+    h.get_all_by_label("Garden").next().unwrap().click();
+    h.run();
+    h.get_by_label("Door / trigger").click();
+    h.run();
+    drag(&mut h, (48.0, 64.0), (55.0, 103.0));
+    retype(&mut h, "Name", "Thorns");
+    add_event(&mut h, 0, "Variables", "Add to a variable");
+    click_label(&mut h, "Variable", 0);
+    click_label(&mut h, "health", 0); // the menu's
+    retype(&mut h, "Add (negative to take away)", "-25");
+    let room = scene_by_id(h.state().project(), &garden).unwrap().scene;
+    let thorns = room["triggers"].as_object().unwrap().values().find(|t| t["name"] == "Thorns").expect("the thorns").clone();
+    let script = thorns["scripts"]["enter"].as_array().expect("its script").clone();
+    assert_eq!((script[0]["type"].as_str(), script[0]["var"].as_str()), (Some("var.add"), Some(health.as_str())), "{thorns}");
+    shot(&mut h, "hud-03-thorns");
+
+    // 4. The gardener gives 10 points after talking.
+    h.get_by_label("Select").click();
+    h.run();
+    let (gid, g) = room["actors"].as_object().unwrap().iter().next().map(|(k, v)| (k.clone(), v.clone())).unwrap();
+    click(&mut h, g["x"].as_f64().unwrap() as f32 + 4.0, g["y"].as_f64().unwrap() as f32 - 4.0);
+    add_event(&mut h, 0, "Variables", "Add to a variable");
+    click_label(&mut h, "Variable", 0);
+    click_label(&mut h, "score", 0);
+    retype(&mut h, "Add (negative to take away)", "10");
+    let talk = scene_by_id(h.state().project(), &garden).unwrap().scene["actors"][&gid]["scripts"]["interact"].clone();
+    let types: Vec<&str> = talk.as_array().unwrap().iter().map(|e| e["type"].as_str().unwrap()).collect();
+    assert_eq!(types, ["text.show", "var.add"], "{talk}");
+    assert_eq!(talk[1]["var"], score.as_str());
+    shot(&mut h, "hud-04-gardener");
+
+    // 5. Play: through the door, past the thorns to the gardener, and talk.
+    let (mut c, b) = console(&h);
+    let p = h.state().project().clone();
+    c.watch = gc_editor::play::watch_list(&b.map, &p);
+    let word = |c: &Console, id: &str| c.read(&c.watch.iter().find(|w| w.id == id).unwrap().clone());
+    hold(&mut c, 0, 30);
+    assert_eq!((word(&c, &score), word(&c, &lives), word(&c, &health)), (0, 3, 100));
+    game_shot(&c, "hud-05-playing");
+    walk_to_y(&mut c, 76);
+    assert!(through_the_door(&mut c), "through the door");
+    hold(&mut c, button::RIGHT, 60);
+    assert_eq!(word(&c, &health), 75, "the thorns took 25, at {:?}", player(&c));
+    hold(&mut c, button::A, 2);
+    hold(&mut c, 0, 10);
+    assert!(text_open(&c, &b), "the gardener talks: at {:?}", player(&c));
+    hold(&mut c, button::A, 2);
+    hold(&mut c, 0, 10);
+    assert_eq!(word(&c, &score), 10, "10 points");
+    game_shot(&c, "hud-06-scored");
+}
