@@ -1,8 +1,10 @@
 //! Drawing walls faster (phase 28), in the window with the mouse and keys: the Walls tool's
 //! shapes (a rectangle's edge, a fill of the area it encloses, a line, a brush of 2 cells,
 //! rubbing out), each one undo step; cells selected, copied into another scene, flipped,
-//! moved and deleted, and cut with the actor standing on them; and the walls drawn played in
-//! the emulator, the cart built by the studio (its engine assembled by gc-asm).
+//! moved and deleted, and cut with the actor standing on them; wall stamps made, put down
+//! again and again, and deleted; the background view's grids, its preview of walls from the
+//! picture, and the Walls tool over the picture; and walls drawn and stamped, played in the
+//! emulator, the cart built by the studio (its engine assembled by gc-asm).
 
 use std::path::Path;
 
@@ -232,9 +234,21 @@ fn walls_drawn_stop_the_player_in_the_game() {
     let mut h = harness();
     h.run();
     open(&mut h, "Room");
-    // The player starts at (45, 86), its hitbox from x 40: a wall down column 10.
+    // The player starts at (45, 86), its hitbox from x 40: a wall down column 10, its top
+    // half a line, made a wall stamp and put down again below it (the stamp's file in the
+    // game, which the build leaves alone).
     key(&mut h, Key::L);
-    drag(&mut h, (10, 6), (10, 14));
+    drag(&mut h, (10, 6), (10, 10));
+    key(&mut h, Key::M);
+    drag(&mut h, (10, 6), (10, 10));
+    h.get_by_label("Make a wall stamp").click();
+    h.run();
+    h.get_by_label("Wall stamp Wall stamp 1").click();
+    h.run();
+    click(&mut h, (10, 13));
+    key(&mut h, Key::Escape);
+    assert_eq!(grid(&h, "sc_room").crop((10, 6, 1, 10)).rows(), ["#"; 10], "rows 6 to 15: the stamp's middle on row 13");
+    assert!(h.state().project().files.contains_key("walls/wall_stamp_1.json"));
     let b = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
     let mut c = Console::new(&BiosChoice::find(None), &b.rom).unwrap();
     while !c.launched() {

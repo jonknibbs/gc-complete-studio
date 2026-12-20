@@ -327,6 +327,12 @@ a scene's walls paints them into that scene's collision, each of the stamp's cel
 scene cell its middle lands in (one-way and ladder cells in platformers only). Stamps never
 reach the cart, and the compiler never reads `stamps/`.
 
+**Wall stamps.** A project's `walls/<name>.json` (`gcs-walls`, `schemas/walls.schema.json`)
+is a named block of collision cells, `walls` written as a scene's collision is, that the
+editor's Walls tool puts down in scenes (`docs/editor.md`, Walls). Only the cells it puts
+down reach the cart: the compiler never reads `walls/`, and My library keeps its own in its
+`walls/` folder.
+
 **Variants.** A stamp can hold several pictures of one size side by side in its PNG, with
 `variants` (2 to 32) saying how many, beside its walls (which are each one's). Each stamp
 painted is one of them, chosen by a hash of where its top-left lands, so a field of grass
