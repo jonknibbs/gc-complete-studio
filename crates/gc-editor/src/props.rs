@@ -112,6 +112,10 @@ pub fn update(p: &Project, scene: &str, id: &str, f: impl FnOnce(&mut Value)) ->
 /// The prop moved, its origin at (x, y).
 pub fn move_to(p: &Project, scene: &str, id: &str, (x, y): (i64, i64)) -> Project {
     update(p, scene, id, |v| {
+        // Its foot line (a y in the scene) moves with it.
+        if let Some(f) = v["footLine"].as_i64() {
+            v["footLine"] = (f + y - at(v).1).into();
+        }
         v["x"] = x.into();
         v["y"] = y.into();
     })
@@ -194,6 +198,9 @@ pub fn duplicate(p: &Project, scene: &str, id: &str) -> Option<(Project, String)
     let (x, y) = at(&copy);
     copy["x"] = (x + 8).into();
     copy["y"] = (y + 8).into();
+    if let Some(f) = copy["footLine"].as_i64() {
+        copy["footLine"] = (f + 8).into();
+    }
     let q = model::update_scene(p, scene, |s| {
         s["props"].as_array_mut().unwrap().insert(i + 1, copy);
     });
@@ -596,7 +603,7 @@ mod tests {
         tree.px.fill(2);
         let p = p.with_file("stamps/tree.png", Some(crate::stamps::encode_masked(&tree, &[true; 64])));
         let (p, st) = layers::add(&p, &bg, None, true).unwrap();
-        let p = layers::set_items(&p, &bg, &st, vec![layers::Placed { stamp: "stamps/tree.png".into(), x: 100, y: 100, flip: false, variant: 0 }]).unwrap();
+        let p = layers::set_items(&p, &bg, &st, vec![layers::Placed { stamp: "stamps/tree.png".into(), x: 100, y: 100, flip: false, variant: 0, foot_line: None }]).unwrap();
         let (p, dark) = layers::add(&p, &bg, None, false).unwrap();
         let p = layers::save_pens(&p, &bg, &dark, &Pens { w, h, px: vec![2; w * h] }).unwrap();
         let p = layers::set_hidden(&p, &bg, &dark, true).unwrap();

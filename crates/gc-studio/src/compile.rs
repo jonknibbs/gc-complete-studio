@@ -27,7 +27,7 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
         .filter_map(|(s, key)| backgrounds.iter().find(|(k, _)| k == key).map(|(_, px)| (s.id.clone(), px.clone())))
         .collect();
     let mut spr = sprites(p, &sheets, &scene_size, &names, r)?;
-    let front = front_pieces(files, p, &sheets, &backgrounds, &scene_bg, &mut spr.t, r);
+    let (front, front_most, front_worst) = front_pieces(files, p, &sheets, &backgrounds, &scene_bg, &spr.scene_actors, &mut spr.t, r);
     if !r.errors.is_empty() {
         return None;
     }
@@ -47,6 +47,9 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     }
     b.usage.hud_element_limit = hud::MAX_ELEMENTS;
     b.usage.hud_byte_limit = hud::MAX_TEXT;
+    b.usage.front_pictures = front_most;
+    b.usage.front_picture_limit = front::MAX_VISIBLE;
+    b.usage.front_worst_cycles = front_worst;
     Some(b)
 }
 
@@ -1261,11 +1264,14 @@ struct FrontRec {
 
 /// Each scene's pieces standing in front of characters: its still props marked `front` and
 /// the pieces of its background's layers marked `front`, cut from the scene's own picture
-/// (its background with its props drawn in), their pictures added to the images.
+/// (its background with its props drawn in), their pictures added to the images. With the
+/// most pictures any scene shows on the screen at once, and the most cycles a frame drawing
+/// them is estimated to take (a warning where that's much of a frame).
 #[allow(clippy::too_many_arguments)]
-fn front_pieces(files: &dyn Files, p: &Project, sheets: &HashMap<String, SpriteSheet>, backgrounds: &[(String, Pens)], scene_bg: &[String], t: &mut Tables, r: &mut Report) -> Vec<Vec<FrontRec>> {
+fn front_pieces(files: &dyn Files, p: &Project, sheets: &HashMap<String, SpriteSheet>, backgrounds: &[(String, Pens)], scene_bg: &[String], scene_actors: &[Vec<ActorRec>], t: &mut Tables, r: &mut Report) -> (Vec<Vec<FrontRec>>, usize, usize) {
     let mut out = vec![];
-    for (s, key) in p.scenes.iter().zip(scene_bg) {
+    let (mut all_most, mut all_worst) = (0, 0);
+    for (i, (s, key)) in p.scenes.iter().zip(scene_bg).enumerate() {
         let Some((_, bg)) = backgrounds.iter().find(|(k, _)| k == key) else {
             out.push(vec![]);
             continue;
@@ -1273,12 +1279,7 @@ fn front_pieces(files: &dyn Files, p: &Project, sheets: &HashMap<String, SpriteS
         let mut shapes: Vec<front::Shape> = vec![];
         for (prop, _) in s.props.iter().filter(|(x, _)| x.front) {
             let Ok((frame, origin)) = prop_frame(sheets, p, prop) else { continue };
-            let (x, y, w, h) = props::frame_rect((frame.w, frame.h), origin, (prop.x, prop.y), prop.flip);
-            let on = (0..h as usize)
-                .flat_map(|r| (0..w as usize).map(move |c| (c, r)))
-                .map(|(c, r)| frame.at(if prop.flip { frame.w - 1 - c } else { c }, r) != 0)
-                .collect();
-            shapes.push(front::Shape { x, y, w: w as usize, h: h as usize, on, foot: prop.foot_line, always: false });
+            shapes.push(front::prop_shape(&frame, origin, (prop.x, prop.y), prop.flip, prop.foot_line));
         }
         if let Some(b) = p.backgrounds.iter().find(|b| b.id == s.background) {
             for l in &b.front_layers {
@@ -1297,6 +1298,17 @@ fn front_pieces(files: &dyn Files, p: &Project, sheets: &HashMap<String, SpriteS
                 format!("up to {most} pictures of scenery in front show at once; the engine draws at most {} (fewer pieces, or smaller ones: a piece over 128 pixels is cut in two, and one of all four shades takes two pictures)", front::MAX_VISIBLE),
             );
         }
+        let actors = scene_actors.get(i).map_or(1, Vec::len);
+        let worst = front::worst_cycles(most, actors);
+        let pct = worst * 100 / engine::FRAME_CYCLES as usize;
+        if pct > front::WARN_PERCENT {
+            r.warn(
+                &s.file,
+                format!("its scenery in front could take about {pct}% of a frame to draw over its {actors} actors ({most} pictures on the screen at once): the game may slow down here. Fewer pieces in front, or fewer actors, make it quicker"),
+            );
+        }
+        all_most = all_most.max(most);
+        all_worst = all_worst.max(worst);
         let mut recs = vec![];
         for pc in pieces {
             for (pic, dmpl) in pc.pictures {
@@ -1308,13 +1320,12 @@ fn front_pieces(files: &dyn Files, p: &Project, sheets: &HashMap<String, SpriteS
         }
         out.push(recs);
     }
-    out
+    (out, all_most, all_worst)
 }
 
 /// A front layer's shapes: a picture layer's parts joined by painted pixels (alpha at least
-/// half), or each of a stamp layer's stamps.
+/// half), with the foot lines its `pieces` give them, or each of a stamp layer's stamps.
 fn front_layer_shapes(files: &dyn Files, l: &project::FrontLayer, (bw, bh): (usize, usize)) -> Result<Vec<front::Shape>, String> {
-    let painted = |img: &image::Rgba| img.px.iter().map(|c| c[3] >= 128).collect::<Vec<bool>>();
     let mut shapes = match &l.what {
         project::LayerKind::Picture { path, import } => {
             let data = files.read(path).map_err(|e| format!("{path}: {e}"))?;
@@ -1325,7 +1336,9 @@ fn front_layer_shapes(files: &dyn Files, l: &project::FrontLayer, (bw, bh): (usi
             if (img.w, img.h) != (bw, bh) {
                 return Err(format!("{path} is {}x{}; the background is {bw}x{bh}", img.w, img.h));
             }
-            front::parts(&painted(&img), img.w, img.h)
+            let mut v = front::painted_parts(&img);
+            front::set_feet(&mut v, &l.feet);
+            v
         }
         project::LayerKind::Stamps(items) => {
             let mut out = vec![];
@@ -1342,13 +1355,7 @@ fn front_layer_shapes(files: &dyn Files, l: &project::FrontLayer, (bw, bh): (usi
                         _ => None,
                     })
                     .unwrap_or(1);
-                let w = img.w / variants;
-                let x0 = (it.variant % variants) * w;
-                let on: Vec<bool> = (0..img.h)
-                    .flat_map(|y| (0..w).map(move |x| (x, y)))
-                    .map(|(x, y)| img.px[y * img.w + x0 + if it.flip { w - 1 - x } else { x }][3] >= 128)
-                    .collect();
-                out.push(front::Shape { x: it.x, y: it.y, w, h: img.h, on, foot: None, always: false });
+                out.push(front::stamp_shape(&img, variants, it.variant, it.flip, (it.x, it.y), it.foot_line));
             }
             out
         }

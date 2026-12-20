@@ -38,6 +38,8 @@ pub struct AreaRef {
     pub y: i64,
     /// The scene it plays in, or None: on the background, in every scene using it.
     pub scene: Option<String>,
+    /// Its `depth`: behind the actors unless it says otherwise (phase 30).
+    pub depth: crate::depth::Depth,
 }
 
 fn entry(id: &str, v: &Value, scene: Option<&str>) -> AreaRef {
@@ -49,6 +51,7 @@ fn entry(id: &str, v: &Value, scene: Option<&str>) -> AreaRef {
         x: v["x"].as_i64().unwrap_or(0),
         y: v["y"].as_i64().unwrap_or(0),
         scene: scene.map(str::to_owned),
+        depth: crate::depth::Depth::of(v, crate::depth::Depth::Behind),
     }
 }
 

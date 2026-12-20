@@ -295,8 +295,13 @@ pub fn inspector(ui: &mut Ui, h: &mut History, p: &Project, sid: &str, scene: &V
                 if ui.radio(animated, "Animated").on_hover_text("Plays its animation: an animated area, which takes one of the scene's 16 actor slots").clicked() && !animated {
                     let q = props::set_flag(p, sid, id, "flip", false);
                     let q = props::set_shades(&q, sid, id, gc_studio::props::SHADES);
+                    // An animated prop is an area, behind the characters: not in front.
                     let q = props::update(&q, sid, id, |v| {
-                        v.as_object_mut().map(|o| o.remove("facing"));
+                        if let Some(o) = v.as_object_mut() {
+                            o.remove("facing");
+                            o.remove("front");
+                            o.remove("footLine");
+                        }
                     });
                     h.apply(props::set_frame(&q, sid, id, None), None);
                 }
@@ -336,6 +341,37 @@ pub fn inspector(ui: &mut Ui, h: &mut History, p: &Project, sid: &str, scene: &V
         let mut walls = prop["walls"] == true;
         if ui.checkbox(&mut walls, "Adds walls").on_hover_text("The cells its hitbox covers become walls, as if painted: moving it moves them").changed() {
             h.apply(props::set_flag(p, sid, id, "walls", walls), None);
+        }
+        // Depth (phase 30): drawn again over the characters standing behind it.
+        let by_feet = crate::depth::by_feet(scene["type"].as_str().unwrap_or(""));
+        let mut front = prop["front"] == true;
+        let tip = if by_feet {
+            "Characters whose feet are above its foot line walk behind it: a tree's leaves, a table, a roof. Its foot line is where it meets the ground (its bottom unless moved: drag it on the canvas)"
+        } else {
+            "Drawn over every character, in this kind of scene"
+        };
+        let r = ui.add_enabled(!animated, egui::Checkbox::new(&mut front, "Stands in front of characters")).on_hover_text(tip).on_disabled_hover_text("An animated prop is drawn as an animated area, behind the characters: give it one frame to stand in front");
+        if r.changed() {
+            let q = props::set_flag(p, sid, id, "front", front);
+            let q = if front { q } else { props::update(&q, sid, id, |v| v.as_object_mut().map_or((), |o| { o.remove("footLine"); })) };
+            h.apply(q, None);
+        }
+        if front && !animated && by_feet {
+            let f = crate::front::of_scene(p, scene);
+            let shape = f.shapes.iter().find(|(s, _)| *s == crate::front::Source::Prop(id.to_owned())).map(|(_, s)| s.clone());
+            if let Some(shape) = shape {
+                ui.horizontal(|ui| {
+                    let l = ui.label("Foot line y").id;
+                    let mut fy = f.foot(&shape) as i64;
+                    let r = ui.add(egui::DragValue::new(&mut fy).range(0..=size.1)).labelled_by(l).on_hover_text("The y in the scene where it meets the ground: characters whose feet are above it walk behind it");
+                    if r.changed() {
+                        h.apply(props::update(p, sid, id, |v| v["footLine"] = fy.into()), Some(&tag("footLine")));
+                    }
+                    if ui.add_enabled(prop["footLine"].is_i64(), egui::Button::new("Its bottom")).on_hover_text("The foot line back at the bottom of its picture").clicked() {
+                        h.apply(props::update(p, sid, id, |v| v.as_object_mut().map_or((), |o| { o.remove("footLine"); })), None);
+                    }
+                });
+            }
         }
         ui.horizontal_wrapped(|ui| {
             ui.label("Order");

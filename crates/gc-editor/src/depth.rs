@@ -51,21 +51,31 @@ pub fn feet(sprite: &Value, y: i64) -> i64 {
 }
 
 /// What the scene's canvas draws as the engine draws its actors.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Drawn {
     /// The player, where the game starts (the start scene's slot 0).
     Start,
     Actor(String),
     Collectable(String),
     Object(String),
+    /// An animated area, by its place in `areas::of_scene` (the background's, then the
+    /// scene's own).
+    Area(usize),
+    /// An animated prop (an area too, after the others).
+    Prop(String),
 }
 
-/// The player at the start (when `start`), the scene's actors and collectables, and the
-/// objects that start in it, in the order the engine draws them: the player in slot 0, then
-/// the actors and collectables in the order they are listed, and the objects from the top
-/// slot down (`engine/save.s`, `ob_slot`). Animated areas aren't here: behind, they lie under
-/// all of them, as the canvas draws them.
+/// The player at the start (when `start`), the scene's actors and collectables, its animated
+/// areas and animated props, and the objects that start in it, in the order the engine draws
+/// them: the player in slot 0, then the actors, collectables, areas and animated props in the
+/// order they are listed, and the objects from the top slot down (`engine/save.s`,
+/// `ob_slot`).
 pub fn order(p: &crate::project::Project, scene_id: &str, scene: &Value, start: bool) -> Vec<Drawn> {
+    keyed(p, scene_id, scene, start).into_iter().map(|(_, d)| d).collect()
+}
+
+/// `order`, each with its sort key (a piece of scenery in front with a higher key covers it).
+pub fn keyed(p: &crate::project::Project, scene_id: &str, scene: &Value, start: bool) -> Vec<(u16, Drawn)> {
     let pj = crate::model::project_json(p);
     let sprites = crate::model::sprites(p);
     let by_feet = by_feet(scene["type"].as_str().unwrap_or(""));
@@ -87,11 +97,22 @@ pub fn order(p: &crate::project::Project, scene_id: &str, scene: &Value, start: 
         items.push((key(&sprite, &c["y"], Depth::Feet, slot), Drawn::Collectable(id)));
         slot += 1;
     }
+    for (i, a) in crate::areas::of_scene(p, scene).into_iter().enumerate() {
+        items.push((key(&a.sprite, &Value::from(a.y), a.depth, slot), Drawn::Area(i)));
+        slot += 1;
+    }
+    for pr in crate::props::list(scene) {
+        let Some(s) = sprites.iter().find(|s| s["id"] == pr["sprite"]) else { continue };
+        if crate::props::animated(s, &pr) {
+            items.push((crate::depth::key(Depth::Behind, by_feet, 0, slot), Drawn::Prop(pr["id"].as_str().unwrap_or("").to_owned())));
+            slot += 1;
+        }
+    }
     for (n, (id, o)) in crate::objects::in_scene(p, scene_id).into_iter().enumerate() {
         items.push((key(o["sprite"].as_str().unwrap_or(""), &o["y"], Depth::Feet, 15usize.saturating_sub(n)), Drawn::Object(id)));
     }
     items.sort_by_key(|(k, _)| *k);
-    items.into_iter().map(|(_, d)| d).collect()
+    items
 }
 
 #[cfg(test)]

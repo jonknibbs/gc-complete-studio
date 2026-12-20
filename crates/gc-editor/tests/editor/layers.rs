@@ -253,7 +253,7 @@ fn a_background_in_layers_plays_as_the_canvas_shows_it() {
     tree.px.fill(2);
     let p = p.with_file("stamps/tree.png", Some(gc_editor::stamps::encode_masked(&tree, &[true; 64])));
     let (p, st) = layers::add(&p, &bg, None, true).unwrap();
-    let p = layers::set_items(&p, &bg, &st, vec![layers::Placed { stamp: "stamps/tree.png".into(), x: 40, y: 136, flip: false, variant: 0 }]).unwrap();
+    let p = layers::set_items(&p, &bg, &st, vec![layers::Placed { stamp: "stamps/tree.png".into(), x: 40, y: 136, flip: false, variant: 0, foot_line: None }]).unwrap();
     let (p, dark) = layers::add(&p, &bg, None, false).unwrap();
     let p = layers::save_pens(&p, &bg, &dark, &Pens { w, h: hh, px: vec![2; w * hh] }).unwrap();
     let p = layers::set_hidden(&p, &bg, &dark, true).unwrap();

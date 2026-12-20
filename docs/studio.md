@@ -683,8 +683,8 @@ same flattening, so the editor shows what the cart will.
 ## Depth (phase 30)
 
 Decided on 2026-12-20 (phase 30, milestone 0; `docs/engine.md`, Depth, has the engine's side
-and the measurements). Milestones 1 (actors' and areas' `depth`) and 2 (scenery in front) are
-built. The rest is the plan.
+and the measurements). Milestones 1 (actors' and areas' `depth`), 2 (scenery in front) and 3
+(the editor) are built. The rest is the plan.
 
 **`depth`** on a scene's actor or animated area (`schemas/scene.schema.json`): `feet`,
 `behind` or `front`. An actor's default is `feet`: in top-down and point-and-click scenes the
@@ -697,10 +697,8 @@ file's order. The player, objects, collectables and projectiles are by their fee
 compiler writes the depth into each actor's record in the scene's data (a byte); a scene with
 no actor behind or in front in a platformer or shmup costs nothing more at run time.
 
-The editor's scene canvas draws the start, actors, collectables and objects in the same order
-(`crates/gc-editor/src/depth.rs`). Animated areas are drawn under them all, as before; one
-given `feet` or `front` is drawn in place on the console but not yet on the canvas
-(milestone 3).
+The editor's scene canvas draws the start, actors, collectables, objects and animated areas in
+the same order (`crates/gc-editor/src/depth.rs`).
 
 **Scenery in front (milestone 2).** A still prop with **`front: true`**
 (`schemas/scene.schema.json`) stands in front of the characters whose feet are above its foot
@@ -715,11 +713,17 @@ see-through pixels (two where it uses all four shades), banks it with a table pe
 counts it in the image banks. It fails where more than 16 such pictures could show on the
 screen at once, or past 255 in a scene, naming the scene.
 
-**Planned (milestones 3-4).** The editor shows and drags foot lines, previews walking behind
-scenery, and gives actors' Depth in the inspector and the cost in the budget bar. Setting a
-layer piece's own foot line (`pieces`, by the piece's top-left) is still to come. The
-library's tall pieces (trees, houses, fences, tables, pillars) get foot lines and **Stands in
-front** in a new revision.
+A stamp on a layer in front can have its own `footLine`, and a picture layer's parts theirs in
+the layer's `pieces` (`{ "x", "y", "footLine" }`, each part named by its top-left). The build
+reports the most pictures of scenery in front any scene shows at once and an estimate of the
+most of a frame drawing them can take (`Usage`, `front::worst_cycles`), and warns where that
+passes 30%.
+
+**The editor (milestone 3, built)** draws all of it as the cart will and edits it:
+`docs/editor.md`, Depth.
+
+**Planned (milestone 4).** The library's tall pieces (trees, houses, fences, tables, pillars)
+get foot lines and **Stands in front** in a new revision.
 
 ## Tests
 

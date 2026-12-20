@@ -526,7 +526,7 @@ mod tests {
         tree.px.fill(3);
         let p = p.with_file("stamps/tree.png", Some(crate::stamps::encode_masked(&tree, &[true; 16])));
         let (p, l) = crate::layers::add(&p, &id, None, true).unwrap();
-        let p = crate::layers::set_items(&p, &id, &l, vec![crate::layers::Placed { stamp: "stamps/tree.png".into(), x: 8, y: 8, flip: false, variant: 0 }]).unwrap();
+        let p = crate::layers::set_items(&p, &id, &l, vec![crate::layers::Placed { stamp: "stamps/tree.png".into(), x: 8, y: 8, flip: false, variant: 0, foot_line: None }]).unwrap();
         let flat = |p: &Project, id: &str| crate::layers::flatten(p, &assets::find(p, assets::Kind::Background, id).unwrap().v).unwrap();
         let (p, key) = save(&p, &id).unwrap();
         let v: Value = serde_json::from_slice(&std::fs::read(dir.join("backgrounds/field/asset.json")).unwrap()).unwrap();

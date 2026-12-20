@@ -53,6 +53,8 @@ enum Drag {
     Trigger(i64, i64),
     /// A touch region being drawn, from this cell.
     Touch(i64, i64),
+    /// A foot line of scenery in front being moved (phase 30).
+    Foot(crate::front::Source),
 }
 
 pub struct SceneUi {
@@ -64,6 +66,8 @@ pub struct SceneUi {
     /// Ctrl and the wheel, or a pinch, added up until it makes a step of zoom.
     pinch: f32,
     show_walls: bool,
+    /// Scenery in front tinted, with every foot line (phase 30).
+    show_depth: bool,
     /// The cell the Walls tool paints: a wall, or in platformers a one-way cell or a ladder.
     brush: u8,
     drag: Option<Drag>,
@@ -96,6 +100,7 @@ impl SceneUi {
             zoom: None,
             pinch: 1.0,
             show_walls: true,
+            show_depth: false,
             brush: model::WALL,
             drag: None,
             strokes: 0,
@@ -362,6 +367,12 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
                 if crate::theme::hint(r, "Show walls").on_hover_text("Show walls").clicked() {
                     st.show_walls = !st.show_walls;
                 }
+                let r = ui.add(egui::Button::selectable(st.show_depth, crate::theme::icon(crate::icons::STACK).size(crate::theme::size::ICON)).frame_when_inactive(false));
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, st.show_depth, "Show depth"));
+                let tip = "Show depth: the scenery that stands in front of characters, tinted, with its foot lines (drag one to move it)";
+                if crate::theme::hint(r, tip).on_hover_text(tip).clicked() {
+                    st.show_depth = !st.show_depth;
+                }
             });
         });
         if st.tool == Tool::PlayHere {
@@ -618,7 +629,37 @@ fn canvas(
     let tick = (ui.input(|i| i.time) * 60.0) as u64;
     // Props: the still ones are in the picture above; the animated ones play. All of them can
     // be selected, under everything else.
+    // Scenery in front of characters (phase 30): each piece drawn again over the part of each
+    // actor it stands in front of, after that actor, as the engine does (`fr_over`).
+    let front = crate::front::of_scene(p, scene);
+    let front_version = std::sync::Arc::as_ptr(&front) as usize;
+    let pieces: Vec<(Box4, u16, egui::TextureHandle)> = front
+        .pieces
+        .iter()
+        .enumerate()
+        .map(|(i, pc)| {
+            let t = images.texture(ui.ctx(), &format!("front:{}:{i}", st.scene), front_version, || crate::front::piece_image(pc));
+            ((pc.x as i64, pc.y as i64, pc.w as i64, pc.h as i64), pc.key, t)
+        })
+        .collect();
+    let over = |b: Box4, key: u16| {
+        for (pb, pk, t) in &pieces {
+            let (x0, y0) = (b.0.max(pb.0), b.1.max(pb.1));
+            let (x1, y1) = ((b.0 + b.2).min(pb.0 + pb.2), (b.1 + b.3).min(pb.1 + pb.3));
+            if *pk > key && x0 < x1 && y0 < y1 {
+                let clip = painter.clip_rect().intersect(rect((x0, y0, x1 - x0, y1 - y0)));
+                painter.with_clip_rect(clip).image(t.id(), rect(*pb), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            }
+        }
+    };
+    // Everything the engine draws as an actor, in its order, with its sort key.
+    let keyed = crate::depth::keyed(p, &st.scene, scene, is_start);
+    let behind = |d: &crate::depth::Drawn| keyed.iter().find(|(_, k)| k == d).is_some_and(|(key, _)| key >> 4 == 0);
+    let key_of = |d: &crate::depth::Drawn| keyed.iter().find(|(_, k)| k == d).map_or(0, |(key, _)| *key);
     let mut area_hits: Vec<(Sel, Box4)> = vec![];
+    // Animated props and areas behind the actors (as they are unless given a depth) are drawn
+    // here, under the walls and triggers; the others among the actors, in the engine's order.
+    let mut later: std::collections::HashMap<crate::depth::Drawn, (Box4, egui::TextureHandle)> = Default::default();
     for pr in crate::props::list(scene) {
         let Some(id) = pr["id"].as_str() else { continue };
         let Some(s) = sprites.iter().find(|s| s["id"] == pr["sprite"]) else { continue };
@@ -632,11 +673,17 @@ fn canvas(
                 let r = frame_rect(&frame, pic);
                 let key = format!("frame:{path}:{r:?}:false:{}", s["import"]);
                 let tex = images.texture(ui.ctx(), &key, std::sync::Arc::as_ptr(data) as usize, || color_image(&pic.pens, r, false, true));
-                painter.image(tex.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                let d = crate::depth::Drawn::Prop(id.to_owned());
+                if behind(&d) {
+                    painter.image(tex.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                    over(b, key_of(&d));
+                } else {
+                    later.insert(d, (b, tex));
+                }
             }
         }
         let sel = Sel::Prop(id.to_owned());
-        if st.sel.as_ref() == Some(&sel) {
+        if st.sel.as_ref() == Some(&sel) && !later.contains_key(&crate::depth::Drawn::Prop(id.to_owned())) {
             painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Inside);
         }
         area_hits.push((sel, b));
@@ -647,7 +694,7 @@ fn canvas(
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
     }
     // The scene's own areas can be selected and moved; the background's are edited there.
-    for a in &playing {
+    for (i, a) in playing.iter().enumerate() {
         let Some(s) = sprites.iter().find(|s| s["id"] == a.sprite.as_str()) else { continue };
         let Some((_, f)) = crate::areas::frame_of(s, &a.animation, tick) else { continue };
         let Some(path) = s["source"].as_str() else { continue };
@@ -659,13 +706,18 @@ fn canvas(
         let key = format!("frame:{path}:{r:?}:false:{}", s["import"]);
         let tex = images.texture(ui.ctx(), &key, std::sync::Arc::as_ptr(data) as usize, || color_image(&pic.pens, r, false, true));
         let b = (a.x - ox, a.y - oy, r.2 as i64, r.3 as i64);
-        painter.image(tex.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-        if a.scene.is_some() {
-            let sel = Sel::Area(a.id.clone());
-            if st.sel.as_ref() == Some(&sel) {
+        let d = crate::depth::Drawn::Area(i);
+        if behind(&d) {
+            painter.image(tex.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            over(b, key_of(&d));
+            if a.scene.is_some() && st.sel.as_ref() == Some(&Sel::Area(a.id.clone())) {
                 painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Inside);
             }
-            area_hits.push((sel, b));
+        } else {
+            later.insert(d, (b, tex));
+        }
+        if a.scene.is_some() {
+            area_hits.push((Sel::Area(a.id.clone()), b));
         }
     }
     if st.show_walls {
@@ -754,46 +806,91 @@ fn canvas(
         tag(&labels, to_screen(b.0, b.1) + vec2(1.0, 1.0), false, t["name"].as_str().unwrap_or(id), Color32::WHITE);
         hits.push((Sel::Touch(id.clone()), b));
     }
-    let mut draw = |sel: Sel, b: Box4, tex: Option<egui::TextureHandle>| {
+    let mut draw = |sel: Option<Sel>, b: Box4, tex: Option<egui::TextureHandle>, key: u16| {
         match tex {
             Some(t) => painter.image(t.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE),
             None => painter.rect_filled(rect(b), 0.0, Color32::from_rgb(200, 50, 50)),
         };
-        if st.sel.as_ref() == Some(&sel) {
-            painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, white, StrokeKind::Inside);
+        over(b, key);
+        if let Some(sel) = sel {
+            if st.sel.as_ref() == Some(&sel) {
+                painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, white, StrokeKind::Inside);
+            }
+            hits.push((sel, b));
         }
-        hits.push((sel, b));
     };
-    // The player at the start, the actors, collectables and the objects that start here, in
-    // the order the engine draws them (crate::depth).
+    // The player at the start, the actors, collectables, animated areas and props, and the
+    // objects that start here, in the order the engine draws them (crate::depth).
     let objects = crate::objects::in_scene(p, &st.scene);
-    for item in crate::depth::order(p, &st.scene, scene, is_start) {
+    for (key, item) in keyed.iter().cloned() {
         match item {
             crate::depth::Drawn::Start => {
                 let (b, tex) = place(ui, p, images, sprites, pj["player"]["sprite"].as_str().unwrap_or(""), pj["start"]["x"].as_i64().unwrap_or(0), pj["start"]["y"].as_i64().unwrap_or(0), pj["start"]["direction"].as_str().unwrap_or("down"), None);
-                draw(Sel::Start, b, tex);
+                draw(Some(Sel::Start), b, tex, key);
                 tag(&labels, to_screen(b.0, b.1) - vec2(0.0, 1.0), true, "start", Color32::WHITE);
             }
             crate::depth::Drawn::Actor(id) => {
                 let a = &scene["actors"][&id];
                 let (b, tex) = place(ui, p, images, sprites, a["sprite"].as_str().unwrap_or(""), a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0), a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
-                draw(Sel::Actor(id), b, tex);
+                draw(Some(Sel::Actor(id)), b, tex, key);
             }
             // Collectables, each with its kind's sprite.
             crate::depth::Drawn::Collectable(id) => {
                 let c = &scene["collectables"][&id];
                 let sprite = crate::collectables::kind(p, c["kind"].as_str().unwrap_or("")).and_then(|k| k["sprite"].as_str().map(str::to_owned)).unwrap_or_default();
                 let (b, tex) = place(ui, p, images, sprites, &sprite, c["x"].as_i64().unwrap_or(0), c["y"].as_i64().unwrap_or(0), "down", None);
-                draw(Sel::Collectable(id), b, tex);
+                draw(Some(Sel::Collectable(id)), b, tex, key);
             }
             // Objects, named over them: they stay where the player leaves them.
             crate::depth::Drawn::Object(id) => {
                 let o = crate::objects::get(p, &id).unwrap_or_default();
                 let (b, tex) = place(ui, p, images, sprites, o["sprite"].as_str().unwrap_or(""), o["x"].as_i64().unwrap_or(0), o["y"].as_i64().unwrap_or(0), "down", None);
-                draw(Sel::Object(id.clone()), b, tex);
+                draw(Some(Sel::Object(id.clone())), b, tex, key);
                 tag(&labels, to_screen(b.0, b.1) - vec2(0.0, 1.0), true, o["name"].as_str().unwrap_or(&id), Color32::from_rgb(255, 214, 110));
             }
+            // Animated areas and props, playing (hit-tested under everything, above).
+            crate::depth::Drawn::Area(i) => {
+                if let Some((b, t)) = later.get(&crate::depth::Drawn::Area(i)).cloned() {
+                    draw(None, b, Some(t), key);
+                    let a = &playing[i];
+                    if a.scene.is_some() && st.sel.as_ref() == Some(&Sel::Area(a.id.clone())) {
+                        painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Inside);
+                    }
+                }
+            }
+            crate::depth::Drawn::Prop(id) => {
+                if let Some((b, t)) = later.get(&crate::depth::Drawn::Prop(id.clone())).cloned() {
+                    draw(None, b, Some(t), key);
+                    if st.sel.as_ref() == Some(&Sel::Prop(id)) {
+                        painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Inside);
+                    }
+                }
+            }
         }
+    }
+    // Show depth: the scenery in front tinted, and the foot lines (each can be dragged). The
+    // selected prop's foot line shows anyway.
+    let mut foot_hits: Vec<(crate::front::Source, i64, i64, i64)> = vec![];
+    let amber = Color32::from_rgb(255, 170, 40);
+    if st.show_depth {
+        for (i, pc) in front.pieces.iter().enumerate() {
+            let t = images.texture(ui.ctx(), &format!("front-tint:{}:{i}", st.scene), front_version, || crate::front::piece_mask(pc, Color32::from_rgba_unmultiplied(255, 150, 20, 130)));
+            painter.image(t.id(), rect((pc.x as i64, pc.y as i64, pc.w as i64, pc.h as i64)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        }
+    }
+    for (src, shape) in &front.shapes {
+        let selected = matches!((src, &st.sel), (crate::front::Source::Prop(a), Some(Sel::Prop(b))) if a == b);
+        if !(st.show_depth || selected) || shape.always || !front.by_feet {
+            continue;
+        }
+        let fy = front.foot(shape) as i64;
+        let (x0, x1) = (shape.x as i64, shape.x as i64 + shape.w as i64);
+        let line = Stroke::new(if selected { 2.0 } else { 1.5 }, amber);
+        painter.extend(egui::Shape::dashed_line(&[to_screen(x0, fy), to_screen(x1, fy)], line, 4.0, 2.0));
+        for x in [x0, x1] {
+            painter.line_segment([to_screen(x, fy) - vec2(0.0, 3.0), to_screen(x, fy) + vec2(0.0, 3.0)], line);
+        }
+        foot_hits.push((src.clone(), fy, x0, x1));
     }
     // Where levels begin here: the player, labelled with the level.
     let level_marks: Vec<(usize, i64, i64)> = if scene["type"] == "pointclick" {
@@ -805,7 +902,7 @@ fn canvas(
     for &(i, x, y) in &level_marks {
         let dir = model::levels(p)[i]["direction"].as_str().unwrap_or("down").to_owned();
         let (b, tex) = place(ui, p, images, sprites, pj["player"]["sprite"].as_str().unwrap_or(""), x, y, &dir, None);
-        draw(Sel::Level(i), b, tex);
+        draw(Some(Sel::Level(i)), b, tex, u16::MAX);
         tag(&labels, to_screen(b.0, b.1) - vec2(0.0, 1.0), true, &format!("level {}", i + 1), Color32::WHITE);
     }
     // Where doors bring the player in: a faint player, labelled with the scene it comes from.
@@ -945,8 +1042,14 @@ fn canvas(
     if !panning && let Some(pos) = resp.hover_pos() {
         let (x, y) = (((pos.x - o.x) / z).floor() as i64, ((pos.y - o.y) / z).floor() as i64);
         let on_prop = st.tool == Tool::Props && hits.iter().rev().find(|(_, b)| inside(*b, x, y)).is_some_and(|(s, _)| matches!(s, Sel::Prop(_)));
+        let on_foot = st.tool == Tool::Select && foot_hits.iter().any(|(_, fy, x0, x1)| (y - fy).abs() <= 1 && x >= *x0 && x <= *x1);
         if st.tool != Tool::Select && !on_prop {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        } else if matches!(st.drag, Some(Drag::Foot(_))) || (on_foot && st.drag.is_none()) {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+            if st.drag.is_none() {
+                resp.clone().on_hover_text_at_pointer("A foot line: characters whose feet are above it walk behind this. Drag to move it.");
+            }
         } else if st.drag.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         } else if let Some((sel, b)) = hits.iter().rev().find(|(_, b)| inside(*b, x, y)) {
@@ -1037,6 +1140,12 @@ fn canvas(
                     st.problem = Some("Pick a picture beside first, then click where it goes.".into());
                 }
             }
+            Tool::Select if let Some((src, ..)) = foot_hits.iter().find(|(_, fy, x0, x1)| (y - fy).abs() <= 1 && x >= *x0 && x <= *x1) => {
+                if let crate::front::Source::Prop(id) = src {
+                    st.sel = Some(Sel::Prop(id.clone()));
+                }
+                st.drag = Some(Drag::Foot(src.clone()));
+            }
             Tool::Select => {
                 let corner = match &st.sel {
                     Some(Sel::Trigger(id)) => hits.iter().find(|(s, _)| s == &Sel::Trigger(id.clone())).map(|(_, b)| *b).filter(|b| {
@@ -1096,6 +1205,11 @@ fn canvas(
                 let (c1, r1) = model::touch_cell(x, y);
                 let (ca, cb, ra, rb) = ((*c0).min(c1), (*c0).max(c1), (*r0).min(r1), (*r0).max(r1));
                 st.preview = Some((model::touch_x(ca), ra * 16, model::touch_x(cb + 1) - model::touch_x(ca), (rb - ra + 1) * 16));
+            }
+            Drag::Foot(src) => {
+                if let Ok(next) = crate::front::set_foot(p, &sid, scene, src, Some(y)) {
+                    h.apply(next, Some(&tag));
+                }
             }
             Drag::Resize(id) => h.apply(
                 model::update_scene(p, &sid, |s| {
@@ -1168,6 +1282,55 @@ fn canvas(
         }
         st.drag = None;
         st.preview = None;
+    }
+}
+
+/// An actor's or area's Depth (phase 30): by its feet, behind everything or in front of
+/// everything. The choice, when it changes.
+fn depth_row(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, v: &Value, default: crate::depth::Depth, scene: &Value) -> Option<crate::depth::Depth> {
+    use crate::depth::Depth;
+    let by_feet = crate::depth::by_feet(scene["type"].as_str().unwrap_or(""));
+    let name = |d: Depth| match d {
+        Depth::Feet if by_feet => "By its feet",
+        Depth::Feet => "In order",
+        Depth::Behind => "Behind everything",
+        Depth::Front => "In front of everything",
+    };
+    let cur = Depth::of(v, default);
+    let mut out = None;
+    crate::theme::row(ui, "Depth", |ui| {
+        ComboBox::from_id_salt(salt)
+            .selected_text(name(cur))
+            .show_ui(ui, |ui| {
+                for (d, tip) in [
+                    (Depth::Feet, if by_feet { "In front of what stands higher on the screen, behind what stands lower: its feet (its hitbox's bottom) decide" } else { "Drawn in the order the scene lists them (in this kind of scene)" }),
+                    (Depth::Behind, "Under every other actor and the player: a rug, a shadow, a pressure plate"),
+                    (Depth::Front, "Over every other actor and the scenery: a bird, a cloud"),
+                ] {
+                    if ui.selectable_label(cur == d, name(d)).on_hover_text(tip).clicked() && cur != d {
+                        out = Some(d);
+                    }
+                }
+            })
+            .response
+    });
+    out
+}
+
+/// Writes a depth into an actor or area: left out when it's the default.
+fn set_depth(v: &mut Value, d: crate::depth::Depth, default: crate::depth::Depth) {
+    use crate::depth::Depth;
+    if d == default {
+        if let Some(o) = v.as_object_mut() {
+            o.remove("depth");
+        }
+    } else {
+        v["depth"] = match d {
+            Depth::Feet => "feet",
+            Depth::Behind => "behind",
+            Depth::Front => "front",
+        }
+        .into();
     }
 }
 
@@ -1328,6 +1491,9 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                 let mut visible = a["visible"].as_bool().unwrap_or(true);
                 if ui.checkbox(&mut visible, "Visible").changed() {
                     set(h, "visible", &|a| a["visible"] = visible.into());
+                }
+                if let Some(d) = depth_row(ui, ("actor-depth", &id), a, crate::depth::Depth::Feet, scene) {
+                    set(h, "depth", &|a| set_depth(a, d, crate::depth::Depth::Feet));
                 }
                 if scene["type"] == "platformer" {
                     let mut stomp = a["stompable"] == true;
@@ -1651,6 +1817,9 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     set(h, "y", &|a| a["y"] = v.into());
                 }
             });
+            if let Some(d) = depth_row(ui, ("area-depth", &id), a, crate::depth::Depth::Behind, scene) {
+                set(h, "depth", &|a| set_depth(a, d, crate::depth::Depth::Behind));
+            }
             ui.weak("It plays its animation over and over, facing down, in this scene only: drag it to move it. It isn't solid, and takes one of the scene's actor slots.");
             ui.separator();
             if crate::theme::danger(ui, "Delete area").clicked() {

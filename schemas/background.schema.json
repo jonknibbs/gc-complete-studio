@@ -42,6 +42,21 @@
           "description": "Stands in front of characters (phase 30): in a top-down or point-and-click scene each part of it (each patch of pixels touching, or each stamp) is drawn over the actors whose feet are above its bottom, as a tree is over someone walking behind it; in other scenes over every actor. `always`: over every actor in any scene (a ceiling, a frame). Its pixels stay in the flattened picture.",
           "oneOf": [{ "type": "boolean" }, { "const": "always" }]
         },
+        "pieces": {
+          "description": "With `front`, on a picture layer: its parts' own foot lines (the scene's y where each meets the ground), each part named by its top-left. A part not listed has its bottom.",
+          "type": "array",
+          "maxItems": 1024,
+          "items": {
+            "type": "object",
+            "properties": {
+              "x": { "$ref": "common.schema.json#/$defs/int16" },
+              "y": { "$ref": "common.schema.json#/$defs/int16" },
+              "footLine": { "$ref": "common.schema.json#/$defs/int16" }
+            },
+            "required": ["x", "y", "footLine"],
+            "additionalProperties": false
+          }
+        },
         "picture": {
           "description": "A picture the background's size. A layer the editor drew is a PNG of the four greys with see-through pixels (alpha 0); an imported one is the original picture, turned into shades by `import`, its see-through pixels see-through.",
           "$ref": "common.schema.json#/$defs/picturePath"
@@ -69,7 +84,8 @@
         "x": { "$ref": "common.schema.json#/$defs/int16" },
         "y": { "$ref": "common.schema.json#/$defs/int16" },
         "flip": { "type": "boolean" },
-        "variant": { "type": "integer", "minimum": 0, "maximum": 255 }
+        "variant": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "footLine": { "description": "With the layer's `front`: the y where it meets the ground. Its bottom unless given.", "$ref": "common.schema.json#/$defs/int16" }
       },
       "required": ["stamp", "x", "y"],
       "additionalProperties": false

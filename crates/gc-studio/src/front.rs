@@ -16,6 +16,21 @@ pub const MAX_SIDE: usize = 128;
 pub const MAX_VISIBLE: usize = 16;
 /// The foot line of a piece always in front: past every actor's feet but one in front.
 pub const FOOT_ALWAYS: i32 = 0xFFE;
+/// The share of a frame (in hundredths) past which a scene's estimate of what its scenery in
+/// front costs is warned about.
+pub const WARN_PERCENT: usize = 30;
+
+/// An estimate of the most cycles a frame the engine's `fr_over` takes with `actors` drawn
+/// and `pictures` of scenery in front on the screen: each actor compared with each picture,
+/// and blitted over once. From `crates/gc-studio/tests/depth.rs`, `what_scenery_in_front_costs`
+/// (70 cycles an actor with none, about 300 more a picture compared, about 1,100 for a blit
+/// over an actor), so on the high side: most actors aren't behind anything.
+pub fn worst_cycles(pictures: usize, actors: usize) -> usize {
+    if pictures == 0 {
+        return 0;
+    }
+    actors * (70 + 300 * pictures + 1_100)
+}
 
 /// A shape in the scene: the pixels at `on[y * w + x]` of the rectangle at `x`, `y`.
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +66,55 @@ pub struct Piece {
     pub h: usize,
     pub key: u16,
     pub pictures: Vec<(Pens, u8)>,
+}
+
+/// A still prop's shape: its frame's painted pixels (pens 1-3) where the prop draws it
+/// (`props::frame_rect`), mirrored if `flip`, with its foot line if given.
+pub fn prop_shape(frame: &Pens, origin: (i32, i32), at: (i32, i32), flip: bool, foot: Option<i32>) -> Shape {
+    let (x, y, w, h) = crate::props::frame_rect((frame.w, frame.h), origin, at, flip);
+    let (w, h) = (w as usize, h as usize);
+    let on = (0..h).flat_map(|r| (0..w).map(move |c| (c, r))).map(|(c, r)| frame.at(if flip { w - 1 - c } else { c }, r) != 0).collect();
+    Shape { x, y, w, h, on, foot, always: false }
+}
+
+/// A picture layer's shapes: its parts joined by painted pixels (alpha at least half).
+pub fn painted_parts(img: &crate::image::Rgba) -> Vec<Shape> {
+    let on: Vec<bool> = img.px.iter().map(|c| c[3] >= 128).collect();
+    parts(&on, img.w, img.h)
+}
+
+/// A stamp's shape, placed at `at` (its top-left) in a stamp layer: the painted pixels of
+/// its `variant` (its picture is `variants` of one size side by side), mirrored if `flip`.
+pub fn stamp_shape(img: &crate::image::Rgba, variants: usize, variant: usize, flip: bool, at: (i32, i32), foot: Option<i32>) -> Shape {
+    let variants = variants.max(1);
+    let w = img.w / variants;
+    let x0 = (variant % variants) * w;
+    let on = (0..img.h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| img.px[y * img.w + x0 + if flip { w - 1 - x } else { x }][3] >= 128).collect();
+    Shape { x: at.0, y: at.1, w, h: img.h, on, foot, always: false }
+}
+
+/// Gives the shapes whose top-left is one of `feet`'s (x, y) that foot line: a picture
+/// layer's own foot lines for its parts (`pieces` in a background's layer).
+pub fn set_feet(shapes: &mut [Shape], feet: &[(i32, i32, i32)]) {
+    for s in shapes {
+        if let Some(&(_, _, f)) = feet.iter().find(|&&(x, y, _)| (x, y) == (s.x, s.y)) {
+            s.foot = Some(f);
+        }
+    }
+}
+
+/// A piece's pixels as they show: its pictures' pens through their pen maps, `None` where
+/// it has none.
+pub fn shades(p: &Piece) -> Vec<Option<u8>> {
+    let mut out = vec![None; p.w * p.h];
+    for (pic, dmpl) in &p.pictures {
+        for (i, &pen) in pic.px.iter().enumerate() {
+            if pen != 0 {
+                out[i] = Some((dmpl >> (2 * pen)) & 3);
+            }
+        }
+    }
+    out
 }
 
 /// The parts of `on` (a `w` x `h` mask) joined by their pixels, a pixel touching the eight

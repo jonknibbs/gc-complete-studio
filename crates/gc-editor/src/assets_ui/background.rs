@@ -311,6 +311,29 @@ fn layers_section(ui: &mut Ui, h: &mut History, p: &Project, v: &Value, st: &mut
                 r
             });
             let _ = l_id;
+            // Depth (phase 30): the layer's pieces drawn again over the characters behind them.
+            use crate::layers::Front;
+            let name = |f: Front| match f {
+                Front::No => "Background only",
+                Front::Feet => "In front of characters",
+                Front::Always => "Always in front",
+            };
+            crate::theme::row(ui, "Stands", |ui| {
+                egui::ComboBox::from_id_salt(("layer-front", &l.id))
+                    .selected_text(name(l.front))
+                    .show_ui(ui, |ui| {
+                        for (f, tip) in [
+                            (Front::No, "Part of the background: characters walk over it"),
+                            (Front::Feet, "Each piece of it (each stamp, or each patch of pixels touching) is drawn over the characters whose feet are above its foot line (its bottom unless moved: drag it on a scene's canvas with Show depth). Trees, tables, roofs, fences"),
+                            (Front::Always, "Over every character, wherever they stand: a ceiling, a frame, the leaves overhead in a side-view scene"),
+                        ] {
+                            if ui.selectable_label(l.front == f, name(f)).on_hover_text(tip).clicked() && l.front != f {
+                                apply(h, st, crate::front::set_layer_front(p, &id, &l.id, f), None);
+                            }
+                        }
+                    })
+                    .response
+            });
         }
         ui.horizontal_wrapped(|ui| {
             if ui.button("+ Layer").on_hover_text("A new empty layer over this one, to draw on").clicked() {

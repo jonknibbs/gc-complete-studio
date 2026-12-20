@@ -15,6 +15,7 @@ pub mod depth;
 pub mod duplicate;
 pub mod events;
 pub mod expr;
+pub mod front;
 pub mod history;
 pub mod hud;
 pub mod hud_ui;

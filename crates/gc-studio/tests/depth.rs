@@ -376,3 +376,32 @@ fn what_scenery_in_front_costs() {
     eprintln!("scrolling, one tree: fr_cull {mean:.0} cycles mean, {worst} worst, {n} times");
     assert!(n > 100 && mean < 1_500.0, "{mean}");
 }
+
+#[test]
+fn the_budget_counts_scenery_in_front_and_warns_of_a_slow_scene() {
+    // The tree alone: one picture on the screen, a little of a frame, no warning.
+    let b = compiled(&with_tree_prop(project("topdown", (40, 120), ""), None));
+    assert_eq!((b.usage.front_pictures, b.usage.front_picture_limit), (1, 16));
+    assert_eq!(b.usage.front_worst_cycles, gc_studio::front::worst_cycles(1, 1));
+    assert!(b.warnings.iter().all(|w| !w.to_string().contains("scenery in front")), "{:?}", b.warnings);
+    // No scenery in front: nothing counted.
+    let b = compiled(&project("topdown", (40, 120), ""));
+    assert_eq!((b.usage.front_pictures, b.usage.front_worst_cycles), (0, 0));
+    // Twelve posts across the screen in a layer, and 15 actors: too much of a frame.
+    let mut f = with_tree_layer(project("topdown", (40, 120), &(0..15).map(|i| actor(&format!("a{i}"), 1, 8 + 12 * i, 100, "")).collect::<Vec<_>>().join(", ")), false);
+    let mut posts = Pens { w: 200, h: 160, px: vec![0; 200 * 160] };
+    for k in 0..12 {
+        for y in 60..90 {
+            for x in 0..4 {
+                posts.px[y * 200 + 4 + 16 * k + x] = 3;
+            }
+        }
+    }
+    f.0.insert("backgrounds/plain.layers/ly_trees.png".into(), encode_png(&posts, true));
+    f.0.insert("backgrounds/plain.png".into(), encode_png(&posts, false));
+    let b = compiled(&f);
+    assert_eq!(b.usage.front_pictures, 12);
+    let warned: Vec<String> = b.warnings.iter().map(|w| w.to_string()).filter(|w| w.contains("scenery in front")).collect();
+    assert_eq!(warned.len(), 1, "{:?}", b.warnings);
+    assert!(warned[0].contains("16 actors") && warned[0].contains("12 pictures"), "{}", warned[0]);
+}

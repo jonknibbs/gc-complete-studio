@@ -143,6 +143,12 @@ pub struct Usage {
     pub hud_bytes: usize,
     pub hud_byte_limit: usize,
     pub hud_worst_cycles: usize,
+    /// Scenery in front (phase 30): the most pictures of it any scene shows on the screen at
+    /// once, against the engine's room, and an estimate of the most cycles a frame drawing
+    /// it over the actors takes (`front::worst_cycles`), in the scene where that's most.
+    pub front_pictures: usize,
+    pub front_picture_limit: usize,
+    pub front_worst_cycles: usize,
 }
 
 /// Bits a save holds for variables: the record's 61 data bytes, less the layout version and

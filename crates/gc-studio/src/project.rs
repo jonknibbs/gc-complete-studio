@@ -698,6 +698,9 @@ pub struct FrontLayer {
     pub id: String,
     pub always: bool,
     pub what: LayerKind,
+    /// A picture layer's parts' own foot lines (`pieces`): each part's top-left (x, y) and
+    /// its foot line.
+    pub feet: Vec<(i32, i32, i32)>,
 }
 
 pub enum LayerKind {
@@ -713,6 +716,8 @@ pub struct PlacedStamp {
     pub y: i32,
     pub flip: bool,
     pub variant: usize,
+    /// Its foot line (`footLine`), the stamp's bottom unless given.
+    pub foot_line: Option<i32>,
 }
 
 /// A background's shown layers marked `front`.
@@ -743,13 +748,21 @@ fn front_layers(n: &N) -> Result<Vec<FrontLayer>, String> {
                             y: s.req("y")?.int_in(-32768, 32767)? as i32,
                             flip: s.opt_bool("flip", false)?,
                             variant: s.opt_int_in("variant", 0, 255)?.unwrap_or(0) as usize,
+                            foot_line: s.opt_int_in("footLine", -32768, 32767)?.map(|y| y as i32),
                         })
                     })
                     .collect::<Result<_, String>>()?,
             ),
             None => LayerKind::Picture { path: l.req("picture")?.str()?.to_owned(), import: import(&l)? },
         };
-        out.push(FrontLayer { id: l.req("id")?.str()?.to_owned(), always, what });
+        let mut feet = vec![];
+        if let Some(ps) = l.get("pieces") {
+            for pc in ps.arr()? {
+                let g = |k: &str| -> Result<i32, String> { Ok(pc.req(k)?.int_in(-32768, 32767)? as i32) };
+                feet.push((g("x")?, g("y")?, g("footLine")?));
+            }
+        }
+        out.push(FrontLayer { id: l.req("id")?.str()?.to_owned(), always, what, feet });
     }
     Ok(out)
 }
@@ -1235,7 +1248,7 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
                 continue;
             }
             if prop.front {
-                r.error(&s.file, format!("prop \"{}\" is animated: an animated prop is drawn as an actor, so it stands in front by its feet already (front is for still props)", prop.id));
+                r.error(&s.file, format!("prop \"{}\" is animated: an animated prop is drawn as an animated area, behind the actors (front is for still props; give it a frame)", prop.id));
                 continue;
             }
             s.areas.push(Area { id: prop.id.clone(), x: prop.x, y: prop.y, sprite: prop.sprite.clone(), animation: anim.name.clone(), shared: false, depth: Depth::Behind });
