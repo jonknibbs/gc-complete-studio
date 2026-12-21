@@ -53,6 +53,7 @@ pub const KINDS: &[Kind] = &[
     k("actor.wait_signal", "Wait for an animation's signal", "Actors"),
     k("actor.set_palette", "Change shades", "Actors"),
     k("actor.set_speed", "Set speed", "Actors"),
+    k("actor.set_movement", "Set movement", "Actors"),
     k("actor.launch", "Launch a projectile", "Actors"),
     k("actor.remove", "Remove", "Actors"),
     k("object.carry", "Give an object", "Objects"),
@@ -135,6 +136,11 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
             json!({ "actor": a })
         }
         "actor.set_speed" => json!({ "actor": actor, "speed": 1 }),
+        "actor.set_movement" => {
+            // Not the player's: the buttons move it.
+            let a = scope.actors.iter().map(|a| a.1.as_str()).find(|a| *a != "$player").unwrap_or("$self");
+            json!({ "actor": a, "movement": "follow" })
+        }
         "actor.launch" => {
             // A sprite that looks like a projectile: the smallest one.
             let sprites = model::sprites(p);
@@ -283,6 +289,12 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
         "actor.hide" => format!("Hide {}", actor()),
         "actor.remove" => format!("Remove {}", actor()),
         "actor.set_speed" => format!("{}'s speed: {} pixels a tick", cap(&actor()), e["speed"].as_f64().map_or("?".into(), |s| s.to_string())),
+        "actor.set_movement" => {
+            let mv = e["movement"].as_str().unwrap_or("?");
+            let how = crate::scene::MOVES.iter().find(|m| m.0 == mv).map_or(mv, |m| m.1).to_lowercase();
+            let speed = e["speed"].as_f64().map_or(String::new(), |s| format!(", {s} pixels a tick"));
+            format!("{} from now on: {how}{speed}", cap(&actor()))
+        }
         "actor.launch" => {
             let id = e["sprite"].as_str().unwrap_or("");
             let name = model::sprites(p).iter().find(|s| s["id"] == id).and_then(|s| s["name"].as_str()).map_or_else(|| format!("?{id}"), str::to_owned);

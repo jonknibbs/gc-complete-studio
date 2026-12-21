@@ -391,12 +391,14 @@ pub enum MoveKind {
     Platform = 7,
     /// Walks away from the player.
     Flee = 8,
+    /// Walks from point to point of its path (`Actor::path`).
+    Path = 9,
 }
 
 impl MoveKind {
     /// Walks (and in a platformer falls), rather than flying through everything.
     pub fn walks(self) -> bool {
-        matches!(self, MoveKind::Wander | MoveKind::Follow | MoveKind::Patrol | MoveKind::Flee)
+        matches!(self, MoveKind::Wander | MoveKind::Follow | MoveKind::Patrol | MoveKind::Flee | MoveKind::Path)
     }
 
     /// From its name in a scene file (scene.schema.json, actor movement).
@@ -410,6 +412,7 @@ impl MoveKind {
             "fly" => MoveKind::Fly,
             "zigzag" => MoveKind::Zigzag,
             "platform" => MoveKind::Platform,
+            "path" => MoveKind::Path,
             _ => return None,
         })
     }
@@ -428,6 +431,16 @@ pub struct Notice {
     pub returns: bool,
     /// Twice its speed while it has noticed the player.
     pub faster: bool,
+    /// After how long it gives up, in beats (engine/ram.s, S_BEAT: 16 ticks; 0: never).
+    pub give_up: u8,
+}
+
+/// The ticks in each of the engine's beats, which s_time counts (engine/ram.s, S_BEAT + 1).
+pub const BEAT_TICKS: u32 = 16;
+
+/// Seconds (`giveUp`) as the engine's beats, rounded up: 60 ticks a second.
+pub fn beats(seconds: u32) -> u8 {
+    (seconds * 60).div_ceil(BEAT_TICKS).min(255) as u8
 }
 
 impl Notice {
@@ -588,6 +601,30 @@ pub struct Actor {
     /// Noticing the player (`notice`), and the script it starts then (`scripts.notice`).
     pub notice: Option<Notice>,
     pub on_notice: Option<Script>,
+    /// Its path's points after where it starts (`movement.points`, kept with any movement
+    /// for a Set movement event's path), in scene pixels as x and y are, and whether it goes
+    /// round (`movement.loop`) rather than back the way it came.
+    pub path: Vec<(i32, i32)>,
+    pub path_loop: bool,
+}
+
+/// The most points a path has after where the actor starts.
+pub const MAX_PATH_POINTS: usize = 16;
+
+impl Actor {
+    /// The points its path walks to, in order, once round: on to each point and back to
+    /// where it starts, round (loop) or the way it came. Empty: it has no path.
+    pub fn path_round(&self) -> Vec<(i32, i32)> {
+        if self.path.is_empty() {
+            return vec![];
+        }
+        let mut v = self.path.clone();
+        if !self.path_loop {
+            v.extend(self.path.iter().rev().skip(1));
+        }
+        v.push((self.x, self.y));
+        v
+    }
 }
 
 pub struct Trigger {
@@ -923,6 +960,8 @@ fn expand_collectables(p: &mut Project, r: &mut Report) -> BTreeMap<String, Kind
                 width: DEFAULT_SWAY,
                 notice: None,
                 on_notice: None,
+                path: vec![],
+                path_loop: false,
             });
         }
         if !start.is_empty() {
@@ -1621,6 +1660,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                 Some(m) if m.get("type").is_some_and(|t| t.str().ok() == Some("patrol")) => {
                     m.opt_int_in("range", 1, 255)?.map_or(0, |w| w as u8)
                 }
+                Some(m) if m.get("type").is_some_and(|t| t.str().ok() == Some("path")) => 0,
                 Some(m) => m.opt_int_in("width", 1, 255)?.map_or(DEFAULT_SWAY, |w| w as u8),
                 None => DEFAULT_SWAY,
             };
@@ -1635,12 +1675,32 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                     (kind, sp.unwrap_or(if kind == MoveKind::Static { 0 } else { DEFAULT_MOVE_SPEED }))
                 }
             };
+            let mut path = vec![];
+            let mut path_loop = false;
+            if let Some(m) = a.get("movement") {
+                if let Some(ps) = m.get("points") {
+                    let ps = ps.arr()?;
+                    if ps.is_empty() || ps.len() > MAX_PATH_POINTS {
+                        return Err(m.err(format!("a path has 1 to {MAX_PATH_POINTS} points after where the actor starts")));
+                    }
+                    for pt in &ps {
+                        path.push((pt.req("x")?.int_in(-32768, 32767)? as i32, pt.req("y")?.int_in(-32768, 32767)? as i32));
+                    }
+                }
+                path_loop = m.opt_bool("loop", false)?;
+                if movement == MoveKind::Path && path.is_empty() {
+                    return Err(m.err("a path needs its points"));
+                }
+            }
             let notice = match a.get("notice") {
                 None => None,
                 Some(n) => {
                     let m = move_kind(&n.req("movement")?)?;
-                    if matches!(m, MoveKind::Platform) {
-                        return Err(n.err("an actor can't become a moving platform when it notices the player"));
+                    if matches!(m, MoveKind::Platform | MoveKind::Path) {
+                        return Err(n.err(format!("an actor can't {} when it notices the player", if m == MoveKind::Path { "start a path" } else { "become a moving platform" })));
+                    }
+                    if movement == MoveKind::Path && matches!(m, MoveKind::Wander | MoveKind::Patrol | MoveKind::Zigzag) {
+                        return Err(n.err("an actor on a path can follow, run away, stand or fly when it notices the player, not wander, patrol or zigzag"));
                     }
                     Some(Notice {
                         distance: n.req("distance")?.int_in(1, 255)? as u8,
@@ -1648,6 +1708,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                         ahead: n.opt_bool("ahead", false)?,
                         returns: n.opt_bool("returns", true)?,
                         faster: n.opt_bool("faster", false)?,
+                        give_up: n.opt_int_in("giveUp", 1, 60)?.map_or(0, |t| beats(t as u32)),
                     })
                 }
             };
@@ -1688,6 +1749,8 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                 width,
                 on_notice: notice.and(slot("notice")),
                 notice,
+                path,
+                path_loop,
             });
         }
     }

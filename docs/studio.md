@@ -213,6 +213,18 @@ after the actor's AMOVET, the script compiled as `g_notice_<actor>`; a static ac
 starts to move when it notices the player gets the default speed (ASPEED), and in a platformer
 it falls if either movement walks (`docs/engine.md`, Noticing the player).
 
+A `path` (`points`, 1-16 after where the actor starts, as its x and y are; `loop`: round
+rather than back the way it came) goes in the scene's data as `g_path_<actor>`: the points
+once round, for its hitbox's top-left, then `$8000` and the label (`scene_chunk`); its AMOVET
+(type 9) is followed by APATH to it. `points` are kept with any movement, for an
+`actor.set_movement` to `path`. An actor on a path can't wander, patrol or zigzag when it
+notices the player (they keep their state where a path keeps its point). `notice.giveUp`
+(1-60 seconds) is ASENSE's give-up byte, in 16-tick beats rounded up (`project::beats`).
+`actor.set_movement` (`movement`; `speed`, left out 0, the speed it has; `range` for a patrol,
+`width` for a zigzag) is an AMOVET, and for `path` an APATH to the actor's own path (an error
+if it has none, or for `$self` in a custom script); not for the player or as a platform. An
+expression `{ "actor", "near", "ahead" }` is ANEAR (`docs/engine.md`, Noticing the player).
+
 Touch: `pointclick` scenes (no player), `touchRegions` (cells of the 13x10 grid) with `tap`
 scripts, the scene's `touch` script for a tap outside them, `release` scripts (the scene's
 and each region's) for letting the stylus go, `input.wait` with `"touch": true` or

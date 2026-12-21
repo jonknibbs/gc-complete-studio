@@ -73,8 +73,9 @@ OP_APAL = 51                    ; actor, DMPL, ticks: draw it with that pen map 
                                 ; from now on; else a flash for that many ticks)
 OP_AWAITSIG = 52                ; actor, signal: wait until its animation sends the signal
 OP_AEND = 53                    ; actor, script (word): its animation-end script (0: none)
-OP_AMOVET = 54                  ; actor, type, speed (word), width: how it moves itself
-                                ; (MOVE_*; width: a zigzag's sway)
+OP_AMOVET = 54                  ; actor, type, speed (word; 0: as it was), width: how it moves
+                                ; itself (MOVE_*; width: a zigzag's sway, a patrol's or a
+                                ; platform's range)
 OP_ASPEED = 55                  ; actor, speed (word): pixels a tick, 8.8 (the player's too)
 OP_AHIT = 56                    ; actor, group, hit-by groups, script (word), stomped script
                                 ; (word): its collision group, what starts its hit script,
@@ -123,9 +124,13 @@ OP_HUDSHOW = 81                 ; element: show the HUD's elements with that id 
                                 ;   with $FF the whole HUD (hud.s, hud_vis)
 OP_HUDHIDE = 82                 ; element: hide them, or the whole HUD
 OP_ASENSE = 83                  ; actor, distance, flags (S_AHEAD, S_RETURN, S_FASTER), type,
-                                ;   script (word): it notices the player within distance pixels
-                                ;   (0: never), then moves by type and starts the script
-VM_OP_COUNT = 84
+                                ;   give up (S_BEAT + 1 ticks; 0: never), script (word): it
+                                ;   notices the player within distance pixels (0: never), then
+                                ;   moves by type and starts the script
+OP_APATH = 84                   ; actor, point (word): where its path (MOVE_PATH) starts
+OP_ANEAR = 85                   ; actor, pixels, flags (S_AHEAD) -> 1 if the player is within
+                                ;   pixels of it (in front of it with S_AHEAD), else 0
+VM_OP_COUNT = 86
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
@@ -354,7 +359,7 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_texttop, op_choiceg, op_number, op_attach, op_detach, op_trans, op_shake
         .dw op_print, op_cleartxt, op_menu, op_level, op_objat, op_objwhere, op_objnear
         .dw op_objreset, op_objdrop, op_invmenu, op_inv, op_invpick, op_useon, op_tap
-        .dw op_talk, op_hudshow, op_hudhide, op_asense
+        .dw op_talk, op_hudshow, op_hudhide, op_asense, op_apath, op_anear
 
 ; rr10 = the actor named by the byte operand at the PC (SELF: the owner, or the player).
 vm_actor:
@@ -1163,20 +1168,6 @@ op_aend:
         call vm_actor
         call vm_word
         movw A_ENDSCR(rr10), rr0
-        jmp vm_next
-
-op_amovet:
-        call vm_actor
-        mov r0, (rr12)+
-        mov A_MOVE(rr10), r0
-        call vm_word
-        movw A_SPEED(rr10), rr0
-        mov r0, (rr12)+         ; zigzag: the sway's width
-        mov A_LIFE(rr10), r0
-        clr r0
-        mov A_MTIMER(rr10), r0  ; a wanderer chooses at once
-        mov r0, #$FF            ; standing until it first steps
-        mov A_MDIR(rr10), r0
         jmp vm_next
 
 op_aspeed:

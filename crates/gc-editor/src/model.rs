@@ -453,14 +453,81 @@ pub fn set_kind(scene: &mut Value, kind: &str) -> usize {
 /// Set how an actor moves itself. Static leaves no `movement` at all; a moving type keeps the
 /// speed it had, or starts at half a pixel a tick.
 pub fn set_movement(actor: &mut Value, ty: &str) {
-    if ty == "static" {
+    // A path's points stay with any movement, for a Set movement event's path (phase 33).
+    let (points, round) = (actor["movement"]["points"].clone(), actor["movement"]["loop"].clone());
+    if ty == "static" && !points.is_array() {
         if let Some(o) = actor.as_object_mut() {
             o.remove("movement");
         }
         return;
     }
     let speed = actor["movement"]["speed"].as_f64().unwrap_or(0.5);
-    actor["movement"] = json!({ "type": ty, "speed": speed });
+    let mut m = if ty == "static" { json!({ "type": ty }) } else { json!({ "type": ty, "speed": speed }) };
+    if points.is_array() {
+        m["points"] = points;
+        if round.is_boolean() {
+            m["loop"] = round;
+        }
+    } else if ty == "path" {
+        // A first point, 32 pixels the way it faces (across in a platformer, as it walks).
+        m["points"] = json!([{ "x": 0, "y": 0 }]);
+        actor["movement"] = m;
+        let (wx, wy) = patrol_way(actor, "");
+        let (x, y) = (actor["x"].as_i64().unwrap_or(0), actor["y"].as_i64().unwrap_or(0));
+        actor["movement"]["points"] = json!([{ "x": x + 32 * wx, "y": y + 32 * wy }]);
+        return;
+    }
+    actor["movement"] = m;
+}
+
+/// The points of an actor's path after where it starts (scene pixels, as its x and y), or
+/// none.
+pub fn path_points(actor: &Value) -> Vec<(i64, i64)> {
+    actor["movement"]["points"].as_array().map_or(vec![], |ps| ps.iter().map(|p| (p["x"].as_i64().unwrap_or(0), p["y"].as_i64().unwrap_or(0))).collect())
+}
+
+/// Move point `i` of an actor's path to (x, y).
+pub fn set_path_point(actor: &mut Value, i: usize, x: i64, y: i64) {
+    if let Some(p) = actor["movement"]["points"].get_mut(i) {
+        *p = json!({ "x": x, "y": y });
+    }
+}
+
+/// Add a point after the last, 32 pixels on the way the last leg went (from where it starts:
+/// the way it faces), up to gc_studio's most.
+pub fn add_path_point(actor: &mut Value) {
+    let mut all = vec![(actor["x"].as_i64().unwrap_or(0), actor["y"].as_i64().unwrap_or(0))];
+    all.extend(path_points(actor));
+    if all.len() > gc_studio::project::MAX_PATH_POINTS {
+        return;
+    }
+    let (x, y) = all[all.len() - 1];
+    let (dx, dy) = match all.len() {
+        1 => {
+            let (wx, wy) = patrol_way(actor, "");
+            (32 * wx, 32 * wy)
+        }
+        n => {
+            let (px, py) = all[n - 2];
+            let (dx, dy) = (x - px, y - py);
+            // Square to the last leg, so a path grows round a corner rather than out of reach.
+            if dx.abs() >= dy.abs() { (0, if dy > 0 { -32 } else { 32 }) } else { (if dx > 0 { -32 } else { 32 }, 0) }
+        }
+    };
+    let pts = &mut actor["movement"]["points"];
+    if !pts.is_array() {
+        *pts = json!([]);
+    }
+    pts.as_array_mut().unwrap().push(json!({ "x": x + dx, "y": y + dy }));
+}
+
+/// Remove an actor's path's last point, keeping at least one.
+pub fn remove_path_point(actor: &mut Value) {
+    if let Some(ps) = actor["movement"]["points"].as_array_mut()
+        && ps.len() > 1
+    {
+        ps.pop();
+    }
 }
 
 /// The way an actor goes along its patrol in a scene of `kind`: (1, 0) right, (-1, 0) left,
@@ -1155,6 +1222,34 @@ mod tests {
         assert_eq!(notice_box(&g, hb), Some((76, 22, 24, 48)), "left of its middle (x 100)");
         g["direction"] = "down".into();
         assert_eq!(notice_box(&g, hb), Some((76, 46, 48, 24)), "below its middle (y 46)");
+    }
+
+    #[test]
+    fn a_path_keeps_its_points_and_grows() {
+        let mut a = json!({ "x": 100, "y": 50, "direction": "left" });
+        set_movement(&mut a, "path");
+        assert_eq!(a["movement"], json!({ "type": "path", "speed": 0.5, "points": [{ "x": 68, "y": 50 }] }), "a first point the way it faces");
+        add_path_point(&mut a);
+        assert_eq!(path_points(&a), vec![(68, 50), (68, 82)], "then square to the first leg");
+        add_path_point(&mut a);
+        assert_eq!(path_points(&a)[2], (100, 82));
+        set_path_point(&mut a, 1, 60, 90);
+        remove_path_point(&mut a);
+        assert_eq!(path_points(&a), vec![(68, 50), (60, 90)]);
+        // Another movement, static too, keeps them (for a Set movement event's path).
+        a["movement"]["loop"] = true.into();
+        set_movement(&mut a, "follow");
+        assert_eq!((a["movement"]["type"].clone(), a["movement"]["loop"].clone(), path_points(&a).len()), (json!("follow"), json!(true), 2));
+        set_movement(&mut a, "static");
+        assert_eq!(a["movement"]["type"], "static");
+        assert_eq!(path_points(&a).len(), 2);
+        remove_path_point(&mut a);
+        remove_path_point(&mut a);
+        assert_eq!(path_points(&a).len(), 1, "at least one");
+        for _ in 0..20 {
+            add_path_point(&mut a);
+        }
+        assert_eq!(path_points(&a).len(), 16, "at most 16");
     }
 
     #[test]

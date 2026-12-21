@@ -55,6 +55,7 @@ gold - price * 2
 | `min(a, b)`, `max(a, b)`, `abs(a)` | the smaller, the larger, without its minus sign |
 | `rnd(n)` | a random number from 0 to n - 1 |
 | `player.x`, `self.y`, `old_man.direction`, `chest.visible` | an actor's position, facing or whether it's shown. `self` is the actor the script belongs to |
+| `guard.near`, `guard.sees` | 1 if the player is within 16 pixels of the actor called Guard (`guard.near(40)`: 40), counting the gap between their hitboxes; `sees`: and in front of it, the way it faces ([Noticing the player](actors.md#noticing-the-player)) |
 | `engine.touch_col`, `engine.touch_row` | the cell of the last tap on the screen |
 | `engine.touch_held` | 1 while the stylus is on the screen, else 0 |
 | `key.carried`, `key.here`, `key.gone` | 1 if the object called Key is carried, in the scene playing, or out of the world |

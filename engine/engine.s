@@ -476,12 +476,24 @@ op_talk:
         mov r2, tap_actor
         call thread_start
 .no:    br op_next
-; ASENSE (phase 33): its operands after the actor in the motion bank (motion.s, mo_asense).
-; The ops around here share op_next's jump, to keep the engine inside its budget
-; (tests/layout.rs).
+; AMOVET, ASENSE, APATH and ANEAR (phase 33): the actor, then the rest in the motion bank
+; (motion.s, mo_op; r3 says which), sharing one far call. ANEAR pushes its answer. The ops
+; around here share op_next's jump, to keep the engine inside its budget (tests/layout.rs).
+op_amovet:
+        clr r3
+        br amo
 op_asense:
-        call vm_actor
-        farcall mo_asense
+        mov r3, #1
+        br amo
+op_apath:
+        mov r3, #2
+        br amo
+op_anear:
+        mov r3, #3
+amo:    call vm_actor
+        farcall mo_op
+        cmp r3, #3
+        jmp z, push_next
 op_next:
         jmp vm_next
 ; INVMENU: its operands built in RAM (save.s, iv_menu), then shown as MENU's are, the PC

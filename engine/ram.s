@@ -57,7 +57,8 @@ A_HITBY = A_EXT + 17            ; the groups whose touch starts its hit script
 A_HITSCR = A_EXT + 18           ; its hit script (word, 0: none)
 A_TOUCH = A_EXT + 20            ; word: bit n = actor n of those groups touched it last tick
 A_LIFE = A_EXT + 22             ; MOVE_PROJECTILE: ticks left (0: no limit); MOVE_ZIGZAG:
-                                ; the pixels of each sway
+                                ; the pixels of each sway; MOVE_PATH: with A_MTIMER, the
+                                ; address of the point it walks to (a word)
 A_MTIMER = A_EXT + 23           ; MOVE_WANDER: ticks until it chooses again
 A_MDIR = A_EXT + 24             ; the way it walks by itself ($FF: it stands); a projectile:
                                 ; the way it flies (DIR_*, the diagonals too); zigzag: bit 0
@@ -80,6 +81,8 @@ MOVE_PLATFORM = 7               ; flies its way through everything, turning back
                                 ; pixels; carries the player standing on it, pushes one in
                                 ; its way
 MOVE_FLEE = 8                   ; walks away from the player
+MOVE_PATH = 9                   ; walks from point to point of a path in the scene's data
+                                ; (A_LIFE: the point's address, a word; phase 33)
 MOVE_LOOKS = $80                ; A_MOVE's bit 7: it looks for the player (s_dist; phase 33),
                                 ; with its movement type in the other bits
 
@@ -87,10 +90,13 @@ MOVE_LOOKS = $80                ; A_MOVE's bit 7: it looks for the player (s_dis
 S_AHEAD = 0                     ; it notices the player only in front of it (its facing)
 S_RETURN = 1                    ; far enough again, it walks back and moves as before
 S_FASTER = 2                    ; twice its speed while it has noticed the player
+S_TIRED = 5                     ; it gave up (s_give): it won't notice the player again
+                                ; until they are out of its distance
 S_BACK = 6                      ; walking back to where it noticed the player
 S_NOTICED = 7                   ; it has noticed the player
 S_LOSE = 16                     ; the player gets this many pixels further away than its
                                 ; distance before it loses them (at most 255)
+S_BEAT = 15                     ; s_time counts down once every S_BEAT + 1 ticks
 
 GROUP_PLAYER = 1                ; collision groups (A_GROUP, A_HITBY)
 GROUP_1 = 2
@@ -311,16 +317,27 @@ fr_cy:      .ds 2
 fr_n:       .ds 1               ; pieces in fr_vis
 d_cur:      .ds 2               ; render: the key of the actor being drawn
 ; Noticing the player (phase 33; motion.s, look; docs/engine.md, Noticing the player): a byte
-; (s_scr a word) per actor slot. Read only for an actor with MOVE_LOOKS in A_MOVE, which only
-; ASENSE sets, writing them, and which the scene's start and launch clear: so they need no
-; clearing of their own.
-s_dist:     .ds MAX_ACTORS      ; pixels between hitboxes at which it notices the player (0:
-                                ;   it doesn't)
-s_flags:    .ds MAX_ACTORS      ; S_* bits
-s_move:     .ds MAX_ACTORS      ; its movement type (MOVE_*) once it has noticed the player
-s_home:     .ds MAX_ACTORS      ; the movement type it had before
-s_scr:      .ds 2 * MAX_ACTORS  ; the script it starts as it notices the player (0: none)
+; (s_scr a word) per actor slot but the player's (slot 0, which never looks: each table's
+; label is its first entry's less one). Read only for an actor with MOVE_LOOKS in A_MOVE,
+; which only ASENSE sets, writing them, and which the scene's start and launch clear: so they
+; need no clearing of their own.
+s_dist0:    .ds MAX_ACTORS - 1  ; s_dist: pixels between hitboxes at which it notices the
+                                ;   player (0: it doesn't)
+s_flags0:   .ds MAX_ACTORS - 1  ; s_flags: S_* bits
+s_mv0:      .ds MAX_ACTORS - 1  ; s_mv: its movement type (MOVE_*) once it has noticed the
+                                ;   player, and in the high 4 bits the one it had before
+s_give0:    .ds MAX_ACTORS - 1  ; s_give: after how long it gives up (in S_BEAT + 1 ticks; 0:
+                                ;   never)
+s_time0:    .ds MAX_ACTORS - 1  ; s_time: how much of that is left
+s_scr0:     .ds 2 * MAX_ACTORS - 2 ; s_scr: the script it starts as it notices the player (0:
+                                ;   none)
 s_cur:      .ds 1               ; look (phase 33): the slot being looked at
+s_dist = s_dist0 - 1
+s_flags = s_flags0 - 1
+s_mv = s_mv0 - 1
+s_give = s_give0 - 1
+s_time = s_time0 - 1
+s_scr = s_scr0 - 2
 fr_end:
         .org $E4FE
 cur_level:  .ds 2               ; the level playing (ENGINE_LEVEL): just below vars, so a save

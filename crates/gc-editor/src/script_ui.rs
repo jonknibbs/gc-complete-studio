@@ -1072,6 +1072,59 @@ impl Cx<'_> {
                 }
                 ui.weak("How fast it moves by itself and walks for scripts; for the player, how fast it walks.");
             }
+            "actor.set_movement" => {
+                self.actor(ui, e, id, "actor", "Actor");
+                if e["actor"] == "$player" {
+                    ui.colored_label(ui.visuals().error_fg_color, "The player moves by the buttons: pick another actor.");
+                }
+                let moves: Vec<(&str, &str)> = crate::scene::MOVES.iter().copied().filter(|m| m.0 != "platform").collect();
+                self.choose(ui, e, id, "movement", "Movement", &moves);
+                let mv = e["movement"].as_str().unwrap_or("");
+                let mut change = e["speed"].is_number();
+                if ui.checkbox(&mut change, "Change its speed").on_hover_text("Off: the speed it has (half a pixel a tick for one that stood still).").changed() {
+                    self.set(id, "speed", |e| {
+                        if change {
+                            e["speed"] = 0.5.into();
+                        } else if let Some(o) = e.as_object_mut() {
+                            o.remove("speed");
+                        }
+                    });
+                }
+                if change && let Some(s) = speed_form(ui, "Speed (pixels a tick)", e["speed"].as_f64().unwrap_or(0.5)) {
+                    self.set(id, "speed", |e| e["speed"] = s.into());
+                }
+                if mv == "patrol" {
+                    let mut between = e["range"].is_i64();
+                    if ui.checkbox(&mut between, "Between two points").on_hover_text("From where it is, the way it faces, and back. Off: only walls turn it.").changed() {
+                        self.set(id, "range", |e| {
+                            if between {
+                                e["range"] = 32.into();
+                            } else if let Some(o) = e.as_object_mut() {
+                                o.remove("range");
+                            }
+                        });
+                    }
+                    if between {
+                        let mut w = e["range"].as_i64().unwrap_or(32);
+                        let l = ui.label("Distance (pixels the way it faces)").id;
+                        if ui.add(DragValue::new(&mut w).range(1..=255)).labelled_by(l).changed() {
+                            self.set(id, "range", |e| e["range"] = w.into());
+                        }
+                    }
+                }
+                if mv == "zigzag" {
+                    let mut w = e["width"].as_i64().unwrap_or(24);
+                    let l = ui.label("Sway (pixels each way)").id;
+                    if ui.add(DragValue::new(&mut w).range(1..=255)).labelled_by(l).changed() {
+                        self.set(id, "width", |e| e["width"] = w.into());
+                    }
+                }
+                ui.weak(if mv == "path" {
+                    "On along its own path: the points set for it in the scene (Moves, Walks a path; another movement keeps them)."
+                } else {
+                    "How it moves by itself from now on. One that notices the player still does; if it has noticed them, it moves this way now and goes back to it when it gives up."
+                });
+            }
             "actor.remove" => {
                 self.actor(ui, e, id, "actor", "Actor");
                 if e["actor"] == "$player" {

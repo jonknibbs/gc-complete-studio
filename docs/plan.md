@@ -37,8 +37,9 @@ tables and each other), planned on 2026-12-20, is done the same day (milestones 
 drawn in order of their feet, scenery in front of them, the editor's side, the library, and
 the tests and book. Planned too are phase 31, guessing a scene's walls from its background, to explore, and phase 32, a
 headless mode so AI agents can make and test games for people (2026-12-20). Phase 33, actors'
-behaviour (patrols between two points, running away, and noticing the player to chase or flee
-and give up), was asked for and done on 2026-12-21.
+behaviour (patrols between two points and paths of several, running away, noticing the player
+to chase or flee and give up, a Set movement event and a near-the-player condition), was asked
+for and done on 2026-12-21.
 
 | # | Phase | State |
 |---|---|---|
@@ -75,7 +76,7 @@ and give up), was asked for and done on 2026-12-21.
 | 30 | Depth: walking behind things | Done (2026-12-20; planned the same day; §4): actors drawn in depth order (the one lower on the screen in front), scenery that stands in front of a character above its foot line (a tree's top, a table, a house's roof), set on props, stamps and background layers with a foot line drawn on the canvas, the library's pieces and scene templates given theirs, and the cost measured |
 | 31 | Guessing the walls from the picture | Planned (2026-12-20; §4), to explore: a scene's walls guessed from its background (contrast and edges, enclosed shapes, the layers and stamps it was built from, the scene's kind), measured first against the examples' hand-painted walls, then shown as a ghost to fix and apply |
 | 32 | A headless mode for AI agents | Planned (2026-12-20; §4): everything a person does in the editor done from the command line or by an agent (commands with `--json`, maybe an MCP server): games from starters, scenes, actors, scripts and the library; checks and the budget as JSON; the cart played headless with scripted input, screenshots and the watch; a guide for agents made from the schemas; an open editor reloading an agent's changes as one undo step |
-| 33 | Actors' behaviour | Done (2026-12-21; §4): a patrol between two points (its far point dragged on the canvas), running away from the player (`flee`), and noticing the player within a distance (ahead only, if wanted) to chase, flee, stand or move another way, run a script, and give up and walk back once they get away |
+| 33 | Actors' behaviour | Done (2026-12-21; §4): a patrol between two points (its far point dragged on the canvas) and paths of up to 16 points, running away from the player (`flee`), and noticing the player within a distance (ahead only, if wanted) to chase, flee, stand or move another way, run a script, and give up and walk back once they get away or after a time; a Set movement event, and `guard.near` and `guard.sees` in expressions |
 
 ## 1. What exists today
 
@@ -1386,9 +1387,16 @@ start, since it costs a compare.
 | 3 | The editor: Runs away, Between two points with the far point dragged on the canvas, the Noticing the player section with its box on the canvas and its script slot (`docs/editor.md`, Behaviour) | Done |
 | 4 | Tests and the book: `gc-studio/tests/actors.rs` (patrols between two points, fleeing, noticing, giving up and going back, ahead only, faster, for good, the checks), `tests/editor/behaviour.rs`, the model's unit tests; the guide's Characters page | Done |
 
-Left for later: a Set movement event and an "actor near the player" condition for scripts
-(the engine's AMOVET and the distance check are there), a path of more than two points, and
-giving up after a time.
+The parts first left for later, done the same day:
+
+| # | What | State |
+|---|---|---|
+| 5 | The engine's room: AMOVET's handler moved to the motion bank, and AMOVET, ASENSE, APATH and ANEAR share one entry (`amo`) and one far call, leaving the engine bank at 10,226 of 10,240 bytes; the noticing tables one entry shorter each (the player, slot 0, never looks) and the two movement types in one byte (`s_mv`), so `s_give` and `s_time` fit in the same bytes; the motion bank's budget 4,608 to 5,120 | Done |
+| 6 | A Set movement event (`actor.set_movement`, AMOVET at run time): the actor keeps looking for the player, and one that has noticed them goes back to the new movement when it gives up; no speed keeps its own (half a pixel a tick for one that had none); in a platformer a walking movement falls and faces across | Done |
+| 7 | "Is the player near this actor": `{ "actor", "near", "ahead" }` in expressions (ANEAR, sharing `look`'s test as `near_player`), `guard.near`, `guard.near(40)`, `guard.sees` in the editor | Done |
+| 8 | Paths (`movement.type` `path`, `points`, `loop`): up to 16 points after its start, back the way it came or round, in the scene's data with an end marker that sends it round again (`path_step`, APATH; the point's address in `A_LIFE`); a point it can't reach is passed by; points kept with any movement, for Set movement's path; the points dragged on the canvas | Done |
+| 9 | Giving up after a time (`notice.giveUp`, 1-60 seconds, in 16-tick beats): then `S_TIRED` until the player is out of its distance, so it doesn't notice them again at once | Done |
+| 10 | Tests: `gc-studio/tests/actors.rs` (paths back and round, a point it can't reach, a path guard that chases and goes back to its path, Set movement in both kinds of scene, the near condition, giving up, the checks), `tests/editor/behaviour.rs` (a path's points dragged, giving up, a Set movement event), the model's and expressions' unit tests | Done |
 
 ## 5. Testing
 

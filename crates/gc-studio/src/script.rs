@@ -75,6 +75,9 @@ pub struct Gen<'a> {
     /// that an actor has the animation a script plays.
     pub sprite_anims: HashMap<String, Vec<String>>,
     pub actor_sprites: HashMap<String, String>,
+    /// The scene actors with a path (`movement.points`), which a Set movement event can
+    /// send along it.
+    pub actor_paths: HashSet<String>,
     pub player_sprite: String,
     /// Each sprite's hitbox width and height (a menu's cursor actor is centred by it).
     pub sprite_boxes: HashMap<String, (i32, i32)>,
@@ -147,6 +150,7 @@ impl<'a> Gen<'a> {
             signals: BTreeMap::new(),
             sprite_anims: HashMap::new(),
             actor_sprites: HashMap::new(),
+            actor_paths: HashSet::new(),
             player_sprite: String::new(),
             sprite_boxes: HashMap::new(),
             launch_sprites: HashMap::new(),
@@ -670,6 +674,49 @@ impl Sc<'_, '_, '_> {
                 self.op("ASPEED", 0);
                 self.b(a);
                 self.w(format!("${s:04X}"));
+            }
+            "actor.set_movement" => {
+                // AMOVET (motion.s, mo_amovet), and for a path APATH to the actor's own.
+                use crate::project::MoveKind;
+                let an = e.req("actor")?;
+                let a = self.actor(&an)?;
+                if a == "0" || (a == "SELF" && self.cx.actor.is_none() && self.cx.custom.is_none()) {
+                    return Err(an.err("the player moves by the buttons: its movement can't be set"));
+                }
+                let mn = e.req("movement")?;
+                let kind = match MoveKind::named(mn.str()?) {
+                    Some(MoveKind::Platform) | None => return Err(mn.err(format!("an actor can't be set to move as \"{}\"", mn.str()?))),
+                    Some(k) => k,
+                };
+                let speed = match e.get("speed") {
+                    Some(sp) => crate::project::speed(&sp)?,
+                    None => 0,
+                };
+                let width = match kind {
+                    MoveKind::Patrol => e.opt_int_in("range", 1, 255)?.unwrap_or(0),
+                    MoveKind::Zigzag => e.opt_int_in("width", 1, 255)?.unwrap_or(crate::project::DEFAULT_SWAY as i64),
+                    _ => 0,
+                };
+                self.op("AMOVET", 0);
+                self.b(a);
+                self.b((kind as u8).to_string());
+                self.w(format!("${speed:04X}"));
+                self.b(width.to_string());
+                if kind == MoveKind::Path {
+                    let id = match an.str()? {
+                        "$self" => match (self.cx.actor, self.cx.custom) {
+                            (Some(id), None) => id,
+                            _ => return Err(an.err("a custom script can't tell whose path to take: name the actor")),
+                        },
+                        id => id,
+                    };
+                    if !self.g.actor_paths.contains(id) {
+                        return Err(mn.err(format!("\"{id}\" has no path: give it one in its scene (its movement, Path)")));
+                    }
+                    self.op("APATH", 0);
+                    self.b(a);
+                    self.w(format!("g_path_{id}"));
+                }
             }
             "actor.remove" => {
                 let an = e.req("actor")?;
@@ -1591,7 +1638,7 @@ impl Sc<'_, '_, '_> {
         if let Some(Ok(id)) = e.get("var").map(|v| v.str()) {
             return matches!(self.g.syms.get(id), Some(Sym::Flag(_)));
         }
-        e.get("object").is_some() || matches!(e.get("op").map(|o| o.str()), Some(Ok("==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or" | "not")))
+        e.get("object").is_some() || (e.get("actor").is_some() && e.get("near").is_some()) || matches!(e.get("op").map(|o| o.str()), Some(Ok("==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or" | "not")))
     }
 
     /// A condition: any value, tested against 0.
@@ -1727,6 +1774,15 @@ impl Sc<'_, '_, '_> {
         }
         if let Some(a) = e.get("actor") {
             let a = self.actor(&a)?;
+            if let Some(d) = e.get("near") {
+                // 1 if the player is within near pixels of it (and in front of it, ahead).
+                let px = d.int_in(0, 255)?;
+                self.op("ANEAR", 1);
+                self.b(a);
+                self.b(px.to_string());
+                self.b(if e.opt_bool("ahead", false)? { "1" } else { "0" });
+                return Ok(());
+            }
             let p = e.req("prop")?;
             let prop = match p.str()? {
                 "x" => "0",
