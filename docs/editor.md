@@ -302,8 +302,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   speed once a button is picked.
 - **Inspector**: the scene (name, background, delete; not the start scene), an actor (name,
   sprite, position, facing, solid, visible, its shades (as drawn, a silhouette, other shades,
-  or a flash), how it moves (stays put, wanders, follows the player, patrols, flies or zigzags
-  round the screen) and its speed (and a zigzag's sway),
+  or a flash), how it moves (stays put, wanders, follows the player, runs away from the player,
+  patrols, flies or zigzags round the screen) and its speed (and a zigzag's sway, a patrol's
+  **Between two points**), how it notices the player (Behaviour, below),
   its group and what runs its "when hit" (checkboxes: the player, groups 1-3), and what it says
   when talked to, in boxes split
   at blank lines, each shown under it as the console draws it ("On the console":
@@ -956,6 +957,24 @@ them over the actors behind them as the cart will. The status bar's **Depth** me
 most pictures of scenery in front any scene shows at once (the engine keeps 17) and about how
 much of a frame drawing them over the actors may take; past 30% the build warns that the
 scene may slow down.
+
+### Behaviour (phase 33)
+
+A patrol's **Between two points** (Moving and hitting) gives it a far point: it walks from
+where it stands to there and back, still turned back early by walls. Selected, the canvas
+draws the route, the actor faint at the far point and a gold handle on it; dragging the handle
+sets the facing (across or up and down, whichever is further; across only in a platformer)
+and the distance, 1-255 pixels (`model::set_patrol_end`, one undo step a drag).
+**Runs away from the player** is the `flee` movement.
+
+**Noticing the player** (its own section) turns on `notice`: **Within** pixels (between their
+hitboxes), **Then it** (chases the player, runs away, stops where it is, wanders, patrols or
+flies), **Only sees what's in front of it**, **Twice as fast once it has seen them** and
+**Gives up when they get away, and goes back** (on by default). The canvas shades where it
+looks for the selected actor (`model::notice_box`: its hitbox grown by the distance, or the
+half in front), and its Scripts gain **When it notices the player**; unticking it drops both.
+`tests/editor/behaviour.rs` drives it in the window: a patrol's far point dragged to the left,
+noticing set to run away and look ahead, and the build's operands.
 
 ### HUD (phase 27, milestone 4)
 

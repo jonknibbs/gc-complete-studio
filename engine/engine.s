@@ -447,7 +447,7 @@ op_inv: farcall iv_value
         jmp push_next
 op_invpick:
         farcall iv_pick
-        jmp vm_next
+        br op_next
 op_useon:
         farcall ob_useon
         jmp push_next
@@ -460,7 +460,7 @@ op_tap: farcall ob_tap          ; r7: the way to face ($FF: as it is)
         mov r1, r7
         mov r0, A_ANIM(rr10)
         call set_anim
-.done:  jmp vm_next
+.done:  br op_next
 ; TALK: the actor TAP found starts its talk script, owned by it, as the talk button does
 ; (not while one of its scripts runs).
 op_talk:
@@ -475,7 +475,15 @@ op_talk:
         br z, .no
         mov r2, tap_actor
         call thread_start
-.no:    jmp vm_next
+.no:    br op_next
+; ASENSE (phase 33): its operands after the actor in the motion bank (motion.s, mo_asense).
+; The ops around here share op_next's jump, to keep the engine inside its budget
+; (tests/layout.rs).
+op_asense:
+        call vm_actor
+        farcall mo_asense
+op_next:
+        jmp vm_next
 ; INVMENU: its operands built in RAM (save.s, iv_menu), then shown as MENU's are, the PC
 ; back past the real ones.
 op_invmenu:
@@ -487,22 +495,23 @@ op_invmenu:
         jmp text_wait
 op_objwhere:
         farcall ob_where
-        jmp push_next
+        br objnear_push
 op_objnear:
         farcall ob_near
+objnear_push:
         jmp push_next
 op_objreset:
         farcall ob_resetall
-        jmp vm_next
+        br op_next
 
 ; Printed text (text.s): PRINT and CLEARTXT change the cells and wipe the rows that changed;
 ; the renderer draws the text (print_draw, after every frame's actors).
 op_print:
         farcall print_put
-        jmp vm_next
+        br op_next
 op_cleartxt:
         farcall print_clear
-        jmp vm_next
+        br op_next
 ; HUDSHOW and HUDHIDE (hud.s, hud_vis): r0 1 to show, 0 to hide, r1 the element's id.
 op_hudshow:
         mov r0, #1
@@ -512,7 +521,7 @@ op_hudhide:
 hud_vis_op:
         mov r1, (rr12)+
         farcall hud_vis
-        jmp vm_next
+        br op_next
 ; MENU: its cursor actor here (rr10), then the rest in the text bank; the thread waits.
 op_menu:
         call vm_actor
@@ -543,9 +552,6 @@ tx_hud_pre:
 
 ; The motion bank (motion.s): platformer players and actors that move themselves, run at
 ; 6000-7FFF in place of bank $21 like the text bank. These enter it.
-move_actor:
-        farcall mo_move_actor
-        ret
 move_platform:
         farcall mo_move_platform
         ret
@@ -1103,10 +1109,10 @@ update: mov r0, grid_bank       ; the collision grid, for the actors' moves
 .own:   bbc r0, #2, .self       ; F_PLAYER
         call move_player
         br .anim
-.self:  mov r1, A_MOVE(rr10)    ; a movement type: it moves itself
+.self:  mov r1, A_MOVE(rr10)    ; a movement type, or looking for the player: it moves itself
         cmp r1, #0
         br z, .anim
-        call move_actor
+        farcall mo_move_actor   ; (motion.s)
         mov r0, A_FLAGS(rr10)   ; a projectile may be gone
         bbc r0, #0, .next
 .anim:  call animate

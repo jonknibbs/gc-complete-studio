@@ -36,7 +36,9 @@ and puzzles across a world) and phase 27 (a HUD). All three are done: phase 29 o
 tables and each other), planned on 2026-12-20, is done the same day (milestones 0-5): actors
 drawn in order of their feet, scenery in front of them, the editor's side, the library, and
 the tests and book. Planned too are phase 31, guessing a scene's walls from its background, to explore, and phase 32, a
-headless mode so AI agents can make and test games for people (2026-12-20).
+headless mode so AI agents can make and test games for people (2026-12-20). Phase 33, actors'
+behaviour (patrols between two points, running away, and noticing the player to chase or flee
+and give up), was asked for and done on 2026-12-21.
 
 | # | Phase | State |
 |---|---|---|
@@ -73,6 +75,7 @@ headless mode so AI agents can make and test games for people (2026-12-20).
 | 30 | Depth: walking behind things | Done (2026-12-20; planned the same day; §4): actors drawn in depth order (the one lower on the screen in front), scenery that stands in front of a character above its foot line (a tree's top, a table, a house's roof), set on props, stamps and background layers with a foot line drawn on the canvas, the library's pieces and scene templates given theirs, and the cost measured |
 | 31 | Guessing the walls from the picture | Planned (2026-12-20; §4), to explore: a scene's walls guessed from its background (contrast and edges, enclosed shapes, the layers and stamps it was built from, the scene's kind), measured first against the examples' hand-painted walls, then shown as a ghost to fix and apply |
 | 32 | A headless mode for AI agents | Planned (2026-12-20; §4): everything a person does in the editor done from the command line or by an agent (commands with `--json`, maybe an MCP server): games from starters, scenes, actors, scripts and the library; checks and the budget as JSON; the cart played headless with scripted input, screenshots and the watch; a guide for agents made from the schemas; an open editor reloading an agent's changes as one undo step |
+| 33 | Actors' behaviour | Done (2026-12-21; §4): a patrol between two points (its far point dragged on the canvas), running away from the player (`flee`), and noticing the player within a distance (ahead only, if wanted) to chase, flee, stand or move another way, run a script, and give up and walk back once they get away |
 
 ## 1. What exists today
 
@@ -1366,6 +1369,26 @@ and the person opens it in the editor and finds an ordinary project they can car
 It needs nothing from the other planned phases, but the more of the editor that lives
 outside the window the easier every later phase is to test, so it's worth doing early.
 Later phases add their own operations as they come (phase 31's guess, phase 24's particles).
+
+### Phase 33 milestones (asked for and done 2026-12-21): actors' behaviour
+
+NPCs could wander, follow the player or patrol until a wall turned them. Asked for: a walk
+between two places, and a change of behaviour when the player comes within a distance, so an
+enemy runs towards them or away. Decided with the request: two points rather than a path of
+several, giving up by distance only (no timer), and "only what's in front of it" from the
+start, since it costs a compare.
+
+| # | What | State |
+|---|---|---|
+| 0 | The RAM: 97 bytes of tables (`s_dist`, `s_flags`, `s_move`, `s_home`, `s_scr`, `s_cur`) in the free bytes after depth's, read only for an actor with `MOVE_LOOKS` so they need no clearing; a patrol's range in the bytes a platform's uses, so no new actor field | Done |
+| 1 | The engine: `flee` (sharing follow's `walk_to`), a patrol's range (pixels left on each leg), ASENSE and `look` in the motion bank, walking back with `home_step`; `MOVE_LOOKS` in `A_MOVE` so the tick loop and actors that don't look cost what they did; the engine bank 10,239 of 10,240 bytes (ASENSE's handler shares its neighbours' jump), the motion bank's budget 4,096 to 4,608 | Done (`docs/engine.md`, Noticing the player) |
+| 2 | The compiler and schema: `flee`, a patrol's `range`, `notice` and the `notice` script (`docs/studio.md`) | Done |
+| 3 | The editor: Runs away, Between two points with the far point dragged on the canvas, the Noticing the player section with its box on the canvas and its script slot (`docs/editor.md`, Behaviour) | Done |
+| 4 | Tests and the book: `gc-studio/tests/actors.rs` (patrols between two points, fleeing, noticing, giving up and going back, ahead only, faster, for good, the checks), `tests/editor/behaviour.rs`, the model's unit tests; the guide's Characters page | Done |
+
+Left for later: a Set movement event and an "actor near the player" condition for scripts
+(the engine's AMOVET and the distance check are there), a path of more than two points, and
+giving up after a time.
 
 ## 5. Testing
 

@@ -204,6 +204,15 @@ falling walkers in a platformer; and the diagonal directions `down_left`, `down_
 `up_left`, `up_right` for `actor.launch` and the shot (`docs/engine.md`, Shmups).
 `examples/shmup` is a one-screen example.
 
+Behaviour (phase 33): movement `flee` walks away from the player (and falls in a platformer,
+as wander, follow and patrol do). A `patrol` with a `range` walks from where it starts that
+many pixels the way it faces and back (left out: only walls and ledges turn it), the range
+going in AMOVET's width byte. `notice` (`distance` 1-255, `movement` any type but `platform`,
+`ahead`, `returns` true when left out, `faster`) and the `notice` script become an ASENSE
+after the actor's AMOVET, the script compiled as `g_notice_<actor>`; a static actor that
+starts to move when it notices the player gets the default speed (ASPEED), and in a platformer
+it falls if either movement walks (`docs/engine.md`, Noticing the player).
+
 Touch: `pointclick` scenes (no player), `touchRegions` (cells of the 13x10 grid) with `tap`
 scripts, the scene's `touch` script for a tap outside them, `release` scripts (the scene's
 and each region's) for letting the stylus go, `input.wait` with `"touch": true` or

@@ -16,6 +16,7 @@ mod areas;
 mod arrive;
 mod assets;
 mod background;
+mod behaviour;
 mod collectables;
 mod depth;
 mod depth_play;

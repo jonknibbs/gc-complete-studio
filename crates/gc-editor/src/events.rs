@@ -641,6 +641,8 @@ pub const ACTOR_SLOTS: [(&str, &str); 5] = [
 ];
 /// A stompable actor's (platformers), after ACTOR_SLOTS.
 pub const STOMPED_SLOT: (&str, &str) = ("stomped", "when stomped on");
+/// An actor's that notices the player (`notice`, phase 33), after ACTOR_SLOTS.
+pub const NOTICE_SLOT: (&str, &str) = ("notice", "when it notices the player");
 pub const TRIGGER_SLOTS: [(&str, &str); 2] = [("enter", "on entering"), ("leave", "on leaving")];
 pub const SCENE_SLOTS: [(&str, &str); 5] = [
     ("init", "on entering the scene"),
@@ -660,7 +662,8 @@ pub fn slots(p: &Project) -> Vec<Slot> {
         }
         for (id, a) in s.scene["actors"].as_object().into_iter().flatten() {
             let stomp = (a["stompable"] == true).then_some(STOMPED_SLOT);
-            for (slot, when) in ACTOR_SLOTS.into_iter().chain(stomp) {
+            let notice = a["notice"].is_object().then_some(NOTICE_SLOT);
+            for (slot, when) in ACTOR_SLOTS.into_iter().chain(stomp).chain(notice) {
                 let place = format!("{}: {}, {when}", s.name(), a["name"].as_str().unwrap_or(id));
                 out.push(Slot { file: s.path.clone(), list: format!("/actors/{id}/scripts/{slot}"), place, at: at(Some(id)) });
             }
@@ -859,7 +862,7 @@ pub fn locate(p: &Project, file: &str, message: &str) -> Option<Located> {
             toks.next();
             let slot = key(toks.peek())?;
             toks.next();
-            let when = slots.iter().chain([&STOMPED_SLOT]).find(|s| s.0 == slot).map_or(slot.as_str(), |s| s.1);
+            let when = slots.iter().chain([&STOMPED_SLOT, &NOTICE_SLOT]).find(|s| s.0 == slot).map_or(slot.as_str(), |s| s.1);
             names.push(when.to_owned());
             loc.slot = Some((owner_ptr, slot.clone()));
             node.get("scripts")?.get(&slot)

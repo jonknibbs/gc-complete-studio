@@ -143,7 +143,7 @@ battery RAM kept and loads the save; `layout.rs` checks every block is inside `E
 | `E004-E0FD` | engine globals (`engine/ram.s`) |
 | `E100-E2FF` | 16 actors x 32 bytes |
 | `E300-E44F` | 8 script threads x 42 bytes (the last two: the bank its script is in) |
-| `E450-E48E` | depth (phase 30): each actor's depth, the drawn actors' sort keys in drawing order, their count and which slots aren't drawn, `d_feet`, `d_sort`; then scenery in front's table (far pointer), the camera it was culled for, `fr_n` and the drawn actor's key (`d_cur`), up to `fr_end` (Depth, below) |
+| `E450-E4EF` | depth (phase 30): each actor's depth, the drawn actors' sort keys in drawing order, their count and which slots aren't drawn, `d_feet`, `d_sort`; then scenery in front's table (far pointer), the camera it was culled for, `fr_n` and the drawn actor's key (`d_cur`); then noticing the player's tables (phase 33: `s_dist`, `s_flags`, `s_move`, `s_home`, `s_scr`, a byte or a word an actor, and `s_cur`, `E48F-E4EF`), up to `fr_end` (Depth and Noticing the player, below) |
 | `E4FE-E4FF` | `cur_level`, the level playing (Levels, below): just below the variables, so a save or password reaches it as variable `$FFFF` |
 | `E500-E6FF` | 256 global variables (words) |
 | `E700-E77F` | 1024 flags |
@@ -172,7 +172,7 @@ Actor layout, offsets in `ram.s`:
 | 17 | 1 | ticks left on the step |
 | 18 | 2 | frame being shown (index into `frames`) |
 | 20 | 2 | talk script (0: none) |
-| 22 | 2 | target of a scripted walk: x, y (low bytes; `A_TXH`, `A_TYH`) |
+| 22 | 2 | target of a scripted walk: x, y (low bytes; `A_TXH`, `A_TYH`); where it noticed the player, to walk back to (Noticing the player) |
 | 24 | 8 | 4 actor variables (words) |
 
 The other fields (`A_EXT` + offset, so the same register reaches them):
@@ -189,15 +189,15 @@ The other fields (`A_EXT` + offset, so the same register reaches them):
 | 8 | 2 | gravity: its speed down, 8.8 signed (the fraction of its y is the y field's low byte) |
 | 10 | 1 | gravity: non-zero while it stands on something |
 | 11 | 1 | gravity: non-zero while it is on a ladder |
-| 12 | 1 | its movement type (`MOVE_*`; 0: only scripts move it) |
+| 12 | 1 | its movement type (`MOVE_*`; 0: only scripts move it), with bit 7 (`MOVE_LOOKS`) while it looks for the player (Noticing the player) |
 | 13 | 2 | its speed, 8.8 pixels a tick, for its movement and scripted walks (0: walks go a pixel a tick) |
 | 15 | 1 | the fraction of a pixel it has yet to move |
 | 16 | 1 | its collision group (`GROUP_*`, one bit; 0: none) |
 | 17 | 1 | the groups whose touch starts its hit script |
 | 18 | 2 | its hit script (0: none) |
 | 20 | 2 | bit *n*: actor *n* of those groups touched it last tick |
-| 22 | 1 | a projectile's ticks left (0: no limit); a zigzag's sway in pixels |
-| 23 | 1 | wander: ticks until it chooses again |
+| 22 | 1 | a projectile's ticks left (0: no limit); a zigzag's sway in pixels; a platform's or a patrol's range (a patrol's 0: none) |
+| 23 | 1 | wander: ticks until it chooses again; a platform's pixels gone; a patrol with a range: the pixels left to its end (0: a new leg) |
 | 24 | 1 | the way it walks by itself (`$FF`: it stands); a projectile's way (`DIR_*`, the diagonals 4-7 too); a zigzag's sway (bit 0: the negative way) |
 | 25, 26 | 1 each | the high bytes of its x and y (16-bit world pixels) |
 | 27, 28 | 1 each | the high bytes of a scripted walk's target |
@@ -239,7 +239,8 @@ after it.
 The motion bank (`motion.s`, since phase 11's milestone 0, 2026-12-07) holds platformer
 players and actors that move themselves (Platformers and Actors that move themselves, below):
 about 2.2 KB that runs every tick. It runs at MMU3 like the text bank, entered through
-`move_actor`, `move_platform` and `launch` beside the `tx_` routines. Unlike the text code
+`update`'s farcall of `mo_move_actor` (`move_actor` until phase 33), `move_platform`, `launch`
+and `op_asense` beside the `tx_` routines. Unlike the text code
 it needs the engine's collision tests, animations and the sprite tables in bank `$21`, so it
 calls the engine only through `m_` wrappers there (`engine_call`), each of which maps `$21`
 back at MMU3 around the call and the motion bank after: `push`, `mov` and `pop` of MMU3 change
@@ -557,8 +558,8 @@ into the cave.
 
 ## Actors that move themselves (phase 7, `engine/motion.s`)
 
-The scene's init script gives an actor a movement type and a speed (AMOVET); `move_actor`
-moves it each tick it isn't walking for a script, `speed` pixels (8.8, the fraction carried
+The scene's init script gives an actor a movement type and a speed (AMOVET); `mo_move_actor`
+(farcalled by `update` for each actor whose `A_MOVE` isn't 0) moves it each tick it isn't walking for a script, `speed` pixels (8.8, the fraction carried
 over in its own field), a pixel at a time through `try_move`, so walls, solid actors and the
 screen's edges stop it. Nothing moves by itself while the text box is open. Walking picks the
 walk animation and standing the idle one, through `auto_anim`, so a script's animation wins.
@@ -567,10 +568,11 @@ walk animation and standing the idle one, through `auto_anim`, so a script's ani
 |---|---|
 | wander (1) | every 32-95 ticks it chooses: stand (half the time) or walk one of the four ways; stopped by something, it stands until it chooses again |
 | follow (2) | a pixel towards the player each step, across and up or down (hitbox centres), facing the way the player is further; it stands while it touches the player, or with no player |
-| patrol (3) | the way it faces; stopped, it turns back (down/up, right/left) and stops for the tick |
+| patrol (3) | the way it faces; stopped, it turns back (down/up, right/left) and stops for the tick. With a range (AMOVET's width, `A_LIFE`; phase 33) it turns back at the range's ends too: `A_MTIMER` counts the pixels left on each leg (0 starts a new one, the whole range), and stopped short it goes back as far as it came, so it keeps between its two points whichever way it started |
 | projectile (4) | its way (a facing or a diagonal), through actors; removed when its lifetime (ticks) runs out or anything else stops it |
 | fly (5) | the way it faces, through walls and actors; past an edge of the screen it comes back in at the other side |
 | zigzag (6) | as fly, and a pixel across its way each step, turning back every *width* pixels |
+| flee (8) | a pixel away from the player each step, as follow walks towards it (`walk_to`, which both share: across and up or down, across only with gravity), facing the way it goes; it stands with no player. Phase 33 |
 
 In a platformer the compiler gives actors that wander, follow or patrol `F_GRAVITY`: they fall as the
 player does (`fall`, without jumps or ladders), walk only right and left, and show `ANIM_FALL`
@@ -580,6 +582,51 @@ edge after the step is open: at a ledge.
 **Speed.** ASPEED sets an actor's speed, used by its movement and its scripted walks. For the
 player it sets `player_speed`, which the D-pad walk uses: `PLAYER_SPEED` at power-on, kept
 across scenes.
+
+## Noticing the player (phase 33, `engine/motion.s`)
+
+An actor can notice the player and change how it moves: a guard who chases, a hen that runs
+away. **ASENSE** (83: actor, distance, flags, type, script word) sets it up, after the
+actor's AMOVET (which clears `MOVE_LOOKS`): `s_dist`, `s_flags` (`S_AHEAD` 1, `S_RETURN` 2,
+`S_FASTER` 4), `s_move` and `s_scr` for its slot, and bit 7 of `A_MOVE`, `MOVE_LOOKS`, while
+the distance isn't 0. That bit is how the tick stays cheap: `update` already skips actors whose
+`A_MOVE` is 0, so a static actor that looks is still visited, and `mo_move_actor` calls `look`
+only for actors with the bit; the others cost what they did. Every motion routine that reads
+`A_MOVE` masks the bit off.
+
+Each tick, before it moves, `look`:
+
+- measures the gap between its hitbox and the player's across and up or down (centre to
+  centre less half of both sizes, `centres`, the same as follow's); it **notices** the player
+  when both are at most `s_dist`, and with `S_AHEAD` only when the player's centre is the way
+  it faces from its own (level with it is not ahead);
+- noticing: its movement becomes `s_move` (its own kept in `s_home`), its speed doubles with
+  `S_FASTER`, it stands until its first step, where it is goes in `A_TX`/`A_TY` (not when it
+  was walking back: the first place stands), and `s_scr` starts as a thread it owns;
+- with `S_RETURN`, once either gap is more than `s_dist` + `S_LOSE` (16, at most 255) it
+  **loses** the player: its own movement and speed come back and `S_BACK` is set. While
+  `S_BACK`, `actor_step` runs `home_step`: a pixel towards `A_TX`/`A_TY` through `walk_to`
+  (across only with gravity), at its own speed; there, or stopped, `S_BACK` clears and it
+  moves as before. It notices the player again on the way. Without `S_RETURN` it keeps its
+  new movement for the rest of the scene.
+
+A script walking it (`F_MOVING`) and the text box hold it. The tables are read only for an
+actor with `MOVE_LOOKS`, which only ASENSE sets (writing them) and which the scene's start,
+AMOVET and `launch` clear with `A_MOVE`, so nothing else clears them: clearing them in
+`scene_start` made a scene change cross one more tick, enough to put the example a tick behind
+the hand-written demo (`phase4_example_project_plays_like_the_phase3_demo`). A patrol's leg count (`A_MTIMER`) is left alone while it chases or flees, so
+back at the point where it noticed the player it carries on between its two points.
+
+Cost: the engine bank's part is ASENSE's handler (it shares `op_next`'s jump with its
+neighbours) and the `vm_ops` entry; the tick loop is unchanged (`update` farcalls
+`mo_move_actor` itself, in place of a `move_actor` stub), so the engine stays inside its
+budget: 10,239 bytes of 10,240. The motion bank is 4,214 bytes, its budget raised from 4,096
+to 4,608 (`layout.rs`); it has a memory bank to itself. `crates/gc-studio/tests/actors.rs` plays it: two patrols between two
+points that start at either end, and one up and down; a hen that runs into the far corner and
+stays; a guard that notices the player within 24 pixels, chases at half their speed, runs its
+script once, gives up when they walk off, goes back to its post at its own speed and notices
+them again; one looking ahead that doesn't see the player behind it while another, ahead,
+follows twice as fast and for good; and the compiler's checks and operands.
 
 ## Hits
 

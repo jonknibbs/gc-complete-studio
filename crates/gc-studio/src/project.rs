@@ -389,12 +389,51 @@ pub enum MoveKind {
     Zigzag = 6,
     /// A moving platform: back and forth through everything, carrying the player.
     Platform = 7,
+    /// Walks away from the player.
+    Flee = 8,
 }
 
 impl MoveKind {
     /// Walks (and in a platformer falls), rather than flying through everything.
     pub fn walks(self) -> bool {
-        matches!(self, MoveKind::Wander | MoveKind::Follow | MoveKind::Patrol)
+        matches!(self, MoveKind::Wander | MoveKind::Follow | MoveKind::Patrol | MoveKind::Flee)
+    }
+
+    /// From its name in a scene file (scene.schema.json, actor movement).
+    pub fn named(s: &str) -> Option<MoveKind> {
+        Some(match s {
+            "static" => MoveKind::Static,
+            "wander" => MoveKind::Wander,
+            "follow" => MoveKind::Follow,
+            "flee" => MoveKind::Flee,
+            "patrol" => MoveKind::Patrol,
+            "fly" => MoveKind::Fly,
+            "zigzag" => MoveKind::Zigzag,
+            "platform" => MoveKind::Platform,
+            _ => return None,
+        })
+    }
+}
+
+/// How an actor notices the player (scene.schema.json, actor `notice`; engine/ram.s, S_*).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Notice {
+    /// Pixels between its hitbox and the player's (1-255).
+    pub distance: u8,
+    /// How it moves once it has noticed the player.
+    pub movement: MoveKind,
+    /// Only the player in front of it (the way it faces).
+    pub ahead: bool,
+    /// Far enough again, it walks back and moves as before.
+    pub returns: bool,
+    /// Twice its speed while it has noticed the player.
+    pub faster: bool,
+}
+
+impl Notice {
+    /// ASENSE's flags byte (S_AHEAD, S_RETURN, S_FASTER).
+    pub fn flags(&self) -> u8 {
+        self.ahead as u8 | (self.returns as u8) << 1 | (self.faster as u8) << 2
     }
 }
 
@@ -544,8 +583,11 @@ pub struct Actor {
     pub group: u8,
     /// GROUP_* bits that set off `hit`.
     pub hit_by: u8,
-    /// A zigzag's sway, in pixels.
+    /// A zigzag's sway, a platform's range or a patrol's (0: walls turn it), in pixels.
     pub width: u8,
+    /// Noticing the player (`notice`), and the script it starts then (`scripts.notice`).
+    pub notice: Option<Notice>,
+    pub on_notice: Option<Script>,
 }
 
 pub struct Trigger {
@@ -879,6 +921,8 @@ fn expand_collectables(p: &mut Project, r: &mut Report) -> BTreeMap<String, Kind
                 group: 0,
                 hit_by: GROUP_PLAYER,
                 width: DEFAULT_SWAY,
+                notice: None,
+                on_notice: None,
             });
         }
         if !start.is_empty() {
@@ -1568,30 +1612,43 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
     let mut actors = vec![];
     if let Some(a) = n.get("actors") {
         for (id, a) in a.obj()? {
-            // A zigzag's sway, or a platform's range: the pixels before it turns back.
+            // A zigzag's sway, or a platform's or patrol's range: the pixels before it turns
+            // back (a patrol without one turns at walls).
             let width = match a.get("movement") {
                 Some(m) if m.get("type").is_some_and(|t| t.str().ok() == Some("platform")) => {
                     m.opt_int_in("range", 1, 255)?.map_or(DEFAULT_RANGE, |w| w as u8)
                 }
+                Some(m) if m.get("type").is_some_and(|t| t.str().ok() == Some("patrol")) => {
+                    m.opt_int_in("range", 1, 255)?.map_or(0, |w| w as u8)
+                }
                 Some(m) => m.opt_int_in("width", 1, 255)?.map_or(DEFAULT_SWAY, |w| w as u8),
                 None => DEFAULT_SWAY,
+            };
+            let move_kind = |t: &N| -> Result<MoveKind, String> {
+                MoveKind::named(t.str()?).ok_or_else(|| t.err(format!("unknown movement \"{}\"", t.str().unwrap_or(""))))
             };
             let (movement, speed) = match a.get("movement") {
                 None => (MoveKind::Static, 0),
                 Some(m) => {
-                    let t = m.req("type")?;
-                    let kind = match t.str()? {
-                        "static" => MoveKind::Static,
-                        "wander" => MoveKind::Wander,
-                        "follow" => MoveKind::Follow,
-                        "patrol" => MoveKind::Patrol,
-                        "fly" => MoveKind::Fly,
-                        "zigzag" => MoveKind::Zigzag,
-                        "platform" => MoveKind::Platform,
-                        s => return Err(t.err(format!("unknown movement \"{s}\""))),
-                    };
+                    let kind = move_kind(&m.req("type")?)?;
                     let sp = m.get("speed").map(|s| speed(&s)).transpose()?;
                     (kind, sp.unwrap_or(if kind == MoveKind::Static { 0 } else { DEFAULT_MOVE_SPEED }))
+                }
+            };
+            let notice = match a.get("notice") {
+                None => None,
+                Some(n) => {
+                    let m = move_kind(&n.req("movement")?)?;
+                    if matches!(m, MoveKind::Platform) {
+                        return Err(n.err("an actor can't become a moving platform when it notices the player"));
+                    }
+                    Some(Notice {
+                        distance: n.req("distance")?.int_in(1, 255)? as u8,
+                        movement: m,
+                        ahead: n.opt_bool("ahead", false)?,
+                        returns: n.opt_bool("returns", true)?,
+                        faster: n.opt_bool("faster", false)?,
+                    })
                 }
             };
             let scripts = a.get("scripts");
@@ -1629,6 +1686,8 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                 group: a.get("collisionGroup").map(|g| group_bit(&g)).transpose()?.unwrap_or(0),
                 hit_by: group_mask(a.get("hitBy"), GROUP_PLAYER)?,
                 width,
+                on_notice: notice.and(slot("notice")),
+                notice,
             });
         }
     }

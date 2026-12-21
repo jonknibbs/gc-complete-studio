@@ -463,6 +463,68 @@ pub fn set_movement(actor: &mut Value, ty: &str) {
     actor["movement"] = json!({ "type": ty, "speed": speed });
 }
 
+/// The way an actor goes along its patrol in a scene of `kind`: (1, 0) right, (-1, 0) left,
+/// (0, 1) down, (0, -1) up. In a platformer it walks across: up and down become right, as the
+/// compiler has it.
+fn patrol_way(actor: &Value, kind: &str) -> (i64, i64) {
+    match actor["direction"].as_str().unwrap_or("down") {
+        "left" => (-1, 0),
+        "right" => (1, 0),
+        _ if kind == "platformer" => (1, 0),
+        "up" => (0, -1),
+        _ => (0, 1),
+    }
+}
+
+/// A patrol between two points (phase 33): the far point's offset from where it starts, its
+/// range the way it faces. None: not a patrol, or one only walls turn back.
+pub fn patrol_end(actor: &Value, kind: &str) -> Option<(i64, i64)> {
+    let m = &actor["movement"];
+    if m["type"] != "patrol" {
+        return None;
+    }
+    let r = m["range"].as_i64()?;
+    let (wx, wy) = patrol_way(actor, kind);
+    Some((wx * r, wy * r))
+}
+
+/// Move a patrol's far point to (dx, dy) from where it starts: it faces that way (across or up
+/// and down, whichever is further; across only in a platformer) and its range is as far,
+/// 1-255 pixels.
+pub fn set_patrol_end(actor: &mut Value, kind: &str, dx: i64, dy: i64) {
+    let across = kind == "platformer" || dx.abs() >= dy.abs();
+    let (way, d) = match (across, if across { dx } else { dy }) {
+        (true, d) if d < 0 => ("left", -d),
+        (true, d) => ("right", d),
+        (false, d) if d < 0 => ("up", -d),
+        (false, d) => ("down", d),
+    };
+    actor["direction"] = way.into();
+    actor["movement"]["range"] = d.clamp(1, 255).into();
+}
+
+/// Where an actor notices the player (phase 33), in scene pixels: its hitbox (`hitbox`, from
+/// its sprite, at its position) grown by `notice.distance` each way, or with `ahead` the part
+/// of that the way it faces from its hitbox's middle (the engine compares centres). None
+/// without `notice`.
+pub fn notice_box(actor: &Value, hitbox: (i64, i64, i64, i64)) -> Option<(i64, i64, i64, i64)> {
+    let n = &actor["notice"];
+    let d = n["distance"].as_i64()?;
+    let (x, y) = (actor["x"].as_i64().unwrap_or(0) + hitbox.0, actor["y"].as_i64().unwrap_or(0) + hitbox.1);
+    let (w, h) = (hitbox.2, hitbox.3);
+    let all = (x - d, y - d, w + 2 * d, h + 2 * d);
+    if n["ahead"] != true {
+        return Some(all);
+    }
+    let (cx, cy) = (x + w / 2, y + h / 2);
+    Some(match actor["direction"].as_str().unwrap_or("down") {
+        "left" => (all.0, all.1, cx - all.0, all.3),
+        "right" => (cx, all.1, all.0 + all.2 - cx, all.3),
+        "up" => (all.0, all.1, all.2, cy - all.1),
+        _ => (all.0, cy, all.2, all.1 + all.3 - cy),
+    })
+}
+
 /// Insert into a keyed collection (actors, triggers), creating it if needed.
 fn insert(scene: &mut Value, key: &str, id: &str, v: Value) {
     if !scene[key].is_object() {
@@ -1061,6 +1123,38 @@ mod tests {
         let mut fitted = scene.clone();
         fit_collision(&mut fitted, 2, 1);
         assert_eq!(fitted, scene, "already that size: unchanged");
+    }
+
+    #[test]
+    fn a_patrol_between_two_points_and_where_an_actor_notices_the_player() {
+        let mut a = json!({ "x": 100, "y": 50, "direction": "right", "movement": { "type": "patrol", "speed": 0.5 } });
+        assert_eq!(patrol_end(&a, "topdown"), None, "only walls turn it");
+        a["movement"]["range"] = 40.into();
+        assert_eq!(patrol_end(&a, "topdown"), Some((40, 0)));
+        // Dragging the far point: up and further up than across faces up; left faces left;
+        // in a platformer across only; at most 255.
+        set_patrol_end(&mut a, "topdown", 5, -30);
+        assert_eq!((a["direction"].clone(), patrol_end(&a, "topdown")), (json!("up"), Some((0, -30))));
+        set_patrol_end(&mut a, "topdown", -300, 20);
+        assert_eq!((a["direction"].clone(), patrol_end(&a, "topdown")), (json!("left"), Some((-255, 0))));
+        set_patrol_end(&mut a, "platformer", 3, 80);
+        assert_eq!((a["direction"].clone(), patrol_end(&a, "platformer")), (json!("right"), Some((3, 0))));
+        a["direction"] = "down".into();
+        assert_eq!(patrol_end(&a, "platformer"), Some((3, 0)), "a platformer's patrol walks across");
+        a["movement"]["type"] = "follow".into();
+        assert_eq!(patrol_end(&a, "topdown"), None);
+
+        // Its hitbox (8x8 at -4, -8 from its origin) grown by the distance; ahead, the half the
+        // way it faces from its middle.
+        let mut g = json!({ "x": 100, "y": 50, "direction": "left" });
+        let hb = (-4, -8, 8, 8);
+        assert_eq!(notice_box(&g, hb), None);
+        g["notice"] = json!({ "distance": 20, "movement": "follow" });
+        assert_eq!(notice_box(&g, hb), Some((76, 22, 48, 48)));
+        g["notice"]["ahead"] = true.into();
+        assert_eq!(notice_box(&g, hb), Some((76, 22, 24, 48)), "left of its middle (x 100)");
+        g["direction"] = "down".into();
+        assert_eq!(notice_box(&g, hb), Some((76, 46, 48, 24)), "below its middle (y 46)");
     }
 
     #[test]

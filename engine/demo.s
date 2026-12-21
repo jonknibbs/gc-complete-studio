@@ -169,7 +169,7 @@ PANEL_X = 0
 PANEL_Y = 0
 
 ; ---------------------------------------------------------------- the motion bank
-        .bank $2B               ; run at 6000 through MMU3 (engine.s, move_actor)
+        .bank $2B               ; run at 6000 through MMU3 (engine.s, update)
         .org $6000
         .include "motion.s"
 
