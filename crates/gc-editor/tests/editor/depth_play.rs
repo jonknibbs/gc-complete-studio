@@ -217,8 +217,13 @@ impl Pair {
         let (y0, y1) = (unlike.iter().map(|i| i / 200).min().unwrap_or(1), unlike.iter().map(|i| i / 200).max().unwrap_or(0));
         let boxed = |i: usize| (x0..=x1).contains(&(i % 200)) && (y0..=y1).contains(&(i / 200));
         let printed = self.byte("text_open") != 0 && self.plain.sys.peek(self.b.label("text_open").unwrap()) != 0;
+        // Which cart is ahead while the box prints depends on their phase, which moves with
+        // the BIOS's timing: where the plain cart still shows its canvas inside the box, this
+        // one may show the box already, so a pen the box shows.
+        let box_pens: std::collections::BTreeSet<u8> = unlike.iter().map(|&i| plain[i]).collect();
+        let ahead = |i: usize| !printed && plain[i] == plain_want[i] && box_pens.contains(&got[i]);
         let wrong: Vec<(usize, usize)> = (0..200 * 160)
-            .filter(|&i| if boxed(i) { got[i] != plain[i] && (printed || got[i] != want[i]) } else { got[i] != want[i] })
+            .filter(|&i| if boxed(i) { got[i] != plain[i] && (printed || got[i] != want[i]) && !ahead(i) } else { got[i] != want[i] })
             .map(|i| (i % 200, i / 200))
             .collect();
         if !wrong.is_empty() {

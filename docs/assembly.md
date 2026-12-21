@@ -17,6 +17,12 @@ no studio engine. It works through a complete game, **Starfall**
 | A high score in battery RAM | `load_best`, `save_best` | [Saving](#saving) |
 | Random numbers, BCD scores | `random`, `caught` | [Arithmetic](#arithmetic-tricks) |
 
+A second example, the **ring demo** (`examples/asm/ring/ring.s`), uses what Starfall doesn't:
+the link port. Two to four consoles, on a ring of link cables, find each other, take seats
+and play one game in lockstep. It drives the UART with its own interrupt handler, and its
+header comment explains the protocol. COMplete's `docs/link-play-research.md` (section 7)
+has the wiring and the tests.
+
 If you'd rather not write assembly, the editor (`docs/editor.md`) builds games on the studio
 engine (`docs/engine.md`), which already does all of this. Read this guide to learn the
 hardware, to write something the engine can't do, or to work on the engine itself.
