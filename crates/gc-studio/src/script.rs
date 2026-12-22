@@ -837,6 +837,17 @@ impl Sc<'_, '_, '_> {
                 self.op("LINK", 0);
                 self.b("2");
             }
+            "link.turn" => {
+                // LINK 4 or 5: this script is player 1's or player 2's (engine/link.s, lk_op).
+                self.g.link = true;
+                let n = e.req("player")?;
+                let player = n.int()?;
+                if !(1..=2).contains(&player) {
+                    return Err(n.err("player is 1 or 2"));
+                }
+                self.op("LINK", 0);
+                self.b((3 + player).to_string());
+            }
             "hud.show" | "hud.hide" => {
                 let id = match e.get("element") {
                     None => "$FF".to_owned(),
@@ -1359,10 +1370,15 @@ impl Sc<'_, '_, '_> {
         }
     }
 
-    fn actor(&self, n: &N) -> Result<&'static str, String> {
+    fn actor(&mut self, n: &N) -> Result<&'static str, String> {
         Ok(match n.str()? {
             "$self" => "SELF",
             "$player" => "0",
+            "$player2" => {
+                // Player 2's actor in link play (engine/ram.s LK_P2_SLOT).
+                self.g.link = true;
+                "15"
+            }
             id => match self.sym(n, id)? {
                 Sym::Actor { scene, index } if Some(scene.as_str()) == self.cx.scene => {
                     // Leaked strings stay small: one per actor index.
@@ -1378,7 +1394,7 @@ impl Sc<'_, '_, '_> {
     /// in a custom script, which any actor may call).
     fn sprite_of(&self, n: &N) -> Result<Option<String>, String> {
         Ok(match n.str()? {
-            "$player" => Some(self.g.player_sprite.clone()),
+            "$player" | "$player2" => Some(self.g.player_sprite.clone()),
             "$self" if self.cx.custom.is_some() => None,
             "$self" => match self.cx.actor {
                 Some(a) => self.g.actor_sprites.get(a).cloned(),
@@ -1516,6 +1532,13 @@ impl Sc<'_, '_, '_> {
         }
         if name == "link" {
             self.g.link = true;
+        }
+        if name == "who" {
+            // 1 or 2: the player whose action started this script (LINK 3, engine/link.s).
+            self.g.link = true;
+            self.op("LINK", 1);
+            self.b("3");
+            return Ok(());
         }
         let op = match name {
             "link" => "ENGINE_LINK",

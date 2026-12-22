@@ -75,6 +75,7 @@ pub const KINDS: &[Kind] = &[
     k("input.detach", "Forget a button", "Input"),
     k("link.wait", "Wait for player 2", "Link"),
     k("link.close", "Back to one player", "Link"),
+    k("link.turn", "Whose turn", "Link"),
     k("sound.music", "Play music", "Sound"),
     k("sound.stop_music", "Stop the music", "Sound"),
     k("sound.effect", "Play a sound effect", "Sound"),
@@ -164,6 +165,7 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
         "text.clear" => json!({}),
         "hud.show" | "hud.hide" => json!({}),
         "link.wait" | "link.close" => json!({}),
+        "link.turn" => json!({ "player": 2 }),
         "menu" => json!({ "options": [{ "text": "Start" }, { "text": "Options" }], "row": 7, "var": number }),
         "scene.change" => {
             let s = model::scenes(p).first().map_or(String::new(), |s| s.id().to_owned());
@@ -357,6 +359,7 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
             None => "Wait for player 2".into(),
         },
         "link.close" => "Back to one player (close the link)".into(),
+        "link.turn" => format!("Player {}'s turn: this script takes their buttons", e["player"].as_i64().unwrap_or(1)),
         "text.clear" => {
             let (from, to) = (e["from"].as_i64().unwrap_or(0), e["to"].as_i64().unwrap_or(gc_studio::engine::PT_ROWS as i64 - 1));
             if from == 0 && to == gc_studio::engine::PT_ROWS as i64 - 1 {

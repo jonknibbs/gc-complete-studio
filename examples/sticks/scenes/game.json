@@ -1,0 +1,192 @@
+{
+  "$schema": "../../../schemas/scene.schema.json",
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_game",
+  "name": "Game",
+  "type": "pointclick",
+  "world": {
+    "x": 480,
+    "y": 0
+  },
+  "background": "bg_room",
+  "scripts": {
+    "init": [
+      {
+        "id": "e_s14",
+        "type": "comment",
+        "text": "The game: whose turn it is takes the menu (Whose turn hands the script to that player's buttons). Both consoles run it in lockstep, so both show the same."
+      },
+      {
+        "id": "e_s15",
+        "type": "var.set",
+        "var": "v_left",
+        "value": 15
+      },
+      {
+        "id": "e_s16",
+        "type": "var.set",
+        "var": "v_turn",
+        "value": 1
+      },
+      {
+        "id": "e_s17",
+        "type": "control.loop",
+        "body": [
+          {
+            "id": "e_s18",
+            "type": "text.clear",
+            "from": 0,
+            "to": 12
+          },
+          {
+            "id": "e_s19",
+            "type": "text.print",
+            "text": "STICKS LEFT: {$v_left}",
+            "row": 1
+          },
+          {
+            "id": "e_s20",
+            "type": "control.if",
+            "condition": {
+              "op": "==",
+              "args": [
+                {
+                  "var": "v_turn"
+                },
+                1
+              ]
+            },
+            "then": [
+              {
+                "id": "e_s21",
+                "type": "link.turn",
+                "player": 1
+              },
+              {
+                "id": "e_s22",
+                "type": "text.print",
+                "text": "PLAYER 1'S TURN",
+                "row": 3
+              }
+            ],
+            "else": [
+              {
+                "id": "e_s23",
+                "type": "link.turn",
+                "player": 2
+              },
+              {
+                "id": "e_s24",
+                "type": "text.print",
+                "text": "PLAYER 2'S TURN",
+                "row": 3
+              }
+            ]
+          },
+          {
+            "id": "e_s25",
+            "type": "menu",
+            "options": [
+              {
+                "text": "Take 1"
+              },
+              {
+                "text": "Take 2",
+                "if": {
+                  "op": ">=",
+                  "args": [
+                    {
+                      "var": "v_left"
+                    },
+                    2
+                  ]
+                }
+              },
+              {
+                "text": "Take 3",
+                "if": {
+                  "op": ">=",
+                  "args": [
+                    {
+                      "var": "v_left"
+                    },
+                    3
+                  ]
+                }
+              }
+            ],
+            "row": 6,
+            "spacing": 2,
+            "wrap": true
+          },
+          {
+            "id": "e_s26",
+            "type": "var.set",
+            "var": "v_left",
+            "value": {
+              "op": "-",
+              "args": [
+                {
+                  "var": "v_left"
+                },
+                {
+                  "op": "+",
+                  "args": [
+                    {
+                      "engine": "choice"
+                    },
+                    1
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "e_s27",
+            "type": "control.if",
+            "condition": {
+              "op": "<=",
+              "args": [
+                {
+                  "var": "v_left"
+                },
+                0
+              ]
+            },
+            "then": [
+              {
+                "id": "e_s28",
+                "type": "var.set",
+                "var": "v_loser",
+                "value": {
+                  "var": "v_turn"
+                }
+              },
+              {
+                "id": "e_s29",
+                "type": "scene.change",
+                "scene": "sc_over",
+                "transition": "fade"
+              }
+            ]
+          },
+          {
+            "id": "e_s30",
+            "type": "var.set",
+            "var": "v_turn",
+            "value": {
+              "op": "-",
+              "args": [
+                3,
+                {
+                  "var": "v_turn"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

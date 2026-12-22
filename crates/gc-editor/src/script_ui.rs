@@ -1310,6 +1310,25 @@ impl Cx<'_> {
             "link.close" => {
                 ui.weak("Closes the link port: back to one player. Sample effects play again.");
             }
+            "link.turn" => {
+                let cur = e["player"].as_i64().unwrap_or(1);
+                let l = ui.label("Player").id;
+                ComboBox::from_id_salt("player")
+                    .selected_text(format!("Player {cur}"))
+                    .show_ui(ui, |ui| {
+                        for n in [1, 2] {
+                            if ui.selectable_label(cur == n, format!("Player {n}")).clicked() {
+                                self.set(id, "player", |e| e["player"] = n.into());
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+                ui.weak(
+                    "From here, this script's text boxes, choices, menus and button waits take that player's buttons. \
+                     A script player 2 starts (talking, a trigger, a tap or a button of theirs) is theirs already.",
+                );
+            }
             "hud.show" | "hud.hide" => {
                 // The whole HUD (no element), or one element by its id.
                 let cur = e["element"].as_str().map(str::to_owned);

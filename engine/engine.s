@@ -108,7 +108,20 @@ main:   mov r0, ticks           ; ticks due = ticks - done_ticks
 .run:   add r1, r2
         mov done_ticks, r1
         mov r6, r2
-.tick:  call update
+.tick:
+        .if LINK
+        farcall lk_gate         ; the link: may this tick run? (link.s)
+        br nc, .go
+        mov r0, done_ticks      ; not yet: the ticks left stay due
+        sub r0, r6
+        mov done_ticks, r0
+        movw rr0, next_scene    ; (joining's start, or the lost scene)
+        cmpw rr0, #0
+        br nz, .change
+        br .draw
+.go:
+        .endif
+        call update
         movw rr0, next_scene
         cmpw rr0, #0
         br nz, .change
@@ -380,9 +393,26 @@ lk_next:
 
 ; LINK (link play): link.s's lk_op reads the operands and does it; carry set: the same op
 ; again next tick (it has put the PC back).
+; Player 2's turn (link.s, lk_p2_in): it moves as the player, and the checks for it, with
+; the engine's tables mapped.
+; r0 = 0: a scene without a player (its taps and buttons only).
+lk_pass:
+        cmp r0, #0
+        br z, .taps
+        mov r0, grid_bank       ; the collision grid (the checks map their own banks)
+        mov MMU4, r0
+        movw rr10, #actors
+        call move_player
+        call check_triggers
+        call check_talk
+.taps:  call check_tap
+        jmp check_keys
+
 op_link:
         farcall lk_op
         jmp c, vm_yield
+        cmp r3, #3              ; who: push it
+        jmp z, push_next
         jmp vm_next
         .endif
 
@@ -1183,12 +1213,12 @@ change_scene:
 
 ; ---------------------------------------------------------------- logic (one tick)
 update:
-        .if LINK
-        farcall lk_tick         ; the link: what has arrived, the search, keeping it (link.s)
-        .endif
         mov r0, grid_bank       ; the collision grid, for the actors' moves
         mov MMU4, r0
         call read_input
+        .if LINK
+        farcall lk_input        ; linked: this tick's inputs, both players' (link.s)
+        .endif
         mov r0, shake_t         ; the shake's countdown
         cmp r0, #0
         br z, .calm
@@ -1228,6 +1258,12 @@ update:
         call check_talk
         call check_tap
         call check_keys
+        .if LINK
+        farcall lk_p2_in        ; linked: player 2's turn, swapped in as the player (link.s)
+        br nc, .held
+        call lk_pass
+        farcall lk_p2_out
+        .endif
 .held:  call sound_tick
         movw rr0, tick_count
         addw rr0, #1

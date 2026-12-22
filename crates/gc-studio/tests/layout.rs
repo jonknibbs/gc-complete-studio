@@ -324,18 +324,21 @@ fn link_game() -> Build {
 }
 
 /// Bytes of the link bank (engine/link.s, run at $6000 through MMU3) its code may take: a
-/// memory bank of its own, which milestone 2's lockstep will fill further.
-const LINK_BANK_BUDGET: i64 = 2_048;
+/// memory bank of its own (8 KiB), half kept for online play's milestones.
+const LINK_BANK_BUDGET: i64 = 4_096;
 
-/// Bytes link play adds to the engine's banks (the UART handler, lk_next, op_link and the
-/// hooks), over ENGINE_BUDGET, in a game with it.
-const LINK_ENGINE_EXTRA: i64 = 192;
+/// Bytes link play adds to the engine's banks (the UART handler, lk_next, op_link, lk_pass
+/// and the hooks), over ENGINE_BUDGET, in a game with it.
+const LINK_ENGINE_EXTRA: i64 = 288;
 
 /// The link bank runs in place of bank $21 and is entered only through the farcalls of
-/// lk_boot (boot), lk_tick (update) and lk_op (op_link). It calls the engine only at lk_next,
-/// below $6000, and names no label of the engine's banks but uart_irq (its address, for the
-/// vector). The UART's handler is below $6000 in bank $20, where the BIOS's stub maps it; a
-/// game without link play has none of it. Its RAM is in F700-F7FF.
+/// lk_boot (boot), lk_gate (the main loop), lk_input, lk_p2_in and lk_p2_out (update) and
+/// lk_op (op_link). It calls the engine only at lk_next, below $6000, and names no label of
+/// the engine's banks but uart_irq (its address, for the vector): player 2's moves and
+/// checks, which need the engine's tables, run in the engine (lk_pass) between lk_p2_in and
+/// lk_p2_out. The UART's handler is below $6000 in bank $20, where the BIOS's stub maps it; a
+/// game without link play has none of it. Its RAM is in F600-F7FF. The save bank's tables
+/// stay in the save bank.
 #[test]
 fn the_link_bank_is_apart_and_reaches_the_engine_only_below_6000() {
     let b = link_game();
@@ -344,13 +347,13 @@ fn the_link_bank_is_apart_and_reaches_the_engine_only_below_6000() {
         let (bank, addr) = line.split_once(' ').unwrap().0.split_once(':').unwrap();
         (bank.to_owned(), u16::from_str_radix(addr, 16).unwrap())
     };
-    let link_bank = at("lk_tick").0;
-    assert!(at("lk_tick").1 >= 0x6000 && link_bank != at("mo_move_actor").0 && link_bank != at("show_text").0, "a bank of its own, at 6000");
+    let link_bank = at("lk_gate").0;
+    assert!(at("lk_gate").1 >= 0x6000 && link_bank != at("mo_move_actor").0 && link_bank != at("show_text").0, "a bank of its own, at 6000");
     let size = label(&b, "link_end") - 0x6000;
     assert!(size <= LINK_BANK_BUDGET, "the link bank takes {size} bytes, over its budget of {LINK_BANK_BUDGET}");
     // What must sit below $6000 (the motion bank's entries, up to tx_end; the interrupts'
     // handlers) still does, with the handler and op_link pushing the rest of bank $20 along.
-    for name in ["uart_irq", "lk_next", "op_link", "update", "dma_go", "start", "tick_irq", "smp_irq", "amo", "tx_end"] {
+    for name in ["uart_irq", "lk_next", "lk_pass", "op_link", "update", "dma_go", "start", "tick_irq", "smp_irq", "amo", "tx_end"] {
         let (bank, addr) = at(name);
         assert!(bank == "20" && addr < 0x6000, "{name} at {bank}:{addr:04X} is below $6000");
     }
@@ -387,7 +390,10 @@ fn the_link_bank_is_apart_and_reaches_the_engine_only_below_6000() {
         }
     }
     assert!(calls.contains(&"lk_next") && calls.contains(&"uart_irq"), "the check sees link.s's names: {calls:?}");
-    assert!(label(&b, "lk_ram") >= 0xF700 && label(&b, "lk_end") <= 0xF800, "the link's RAM is in F700-F7FF");
+    assert!(label(&b, "lk_ram") >= 0xF600 && label(&b, "lk_end") <= 0xF800, "the link's RAM is in F600-F7FF");
+    for table in ["g_save", "g_pass", "g_obj"] {
+        assert_eq!(at(table).0, at("sv_pw_tick").0, "{table} is in the save bank, which reads it");
+    }
     let end = |b: &Build| {
         let line = b.sym.lines().find(|l| l.ends_with(" engine_end")).unwrap();
         let bank = i64::from_str_radix(&line[0..2], 16).unwrap();

@@ -58,8 +58,8 @@ pub struct Scope {
 pub const KEYWORDS: [&str; 13] =
     ["and", "or", "not", "min", "max", "abs", "rnd", "true", "false", "self", "player", "engine", "this"];
 const PROPS: [&str; 6] = ["x", "y", "direction", "visible", "near", "sees"];
-const ENGINE: [&str; 13] =
-    ["scene", "room", "tick", "touch_col", "touch_row", "touch_held", "tap", "choice", "saved", "level", "carried", "linked", "link"];
+const ENGINE: [&str; 14] =
+    ["scene", "room", "tick", "touch_col", "touch_row", "touch_held", "tap", "choice", "saved", "level", "carried", "linked", "link", "who"];
 /// What an object can be asked: where it is, and whether it was picked in the inventory.
 const OBJECT_PROPS: [&str; 6] = ["carried", "here", "gone", "used", "near", "in"];
 /// What a kind of collectable can be asked: how many.
@@ -128,6 +128,7 @@ impl Scope {
             s.actors.push(("self".into(), "$self".into(), "this actor".into()));
         }
         s.actors.push(("player".into(), "$player".into(), "the player".into()));
+        s.actors.push(("player2".into(), "$player2".into(), "player 2 (link play)".into()));
         if let Some(sc) = &scene {
             for (id, a) in sc.scene["actors"].as_object().into_iter().flatten() {
                 let name = a["name"].as_str().unwrap_or(id);
@@ -159,6 +160,7 @@ impl Scope {
         match r {
             "$self" => "self".into(),
             "$player" => "player".into(),
+            "$player2" => "player2".into(),
             _ => self.actors.iter().find(|a| a.1 == r).map_or_else(|| format!("?{r}"), |a| a.0.clone()),
         }
     }

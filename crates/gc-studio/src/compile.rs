@@ -33,6 +33,22 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     }
     let huds = huds(p, &sy, &sheets, &mut spr.t, r);
     let sc = scripts(p, &sy, &sv, &names, spr.launch_sprites.clone(), &scene_size, &huds, r)?;
+    if sc.link {
+        // Link play: the last actor slot is player 2's (engine/ram.s LK_P2_SLOT).
+        for s in &p.scenes {
+            let starting = p.objects.iter().filter(|o| o.scene == s.id).count();
+            if s.actors.len() + s.areas.len() + 1 + starting > engine::ram::MAX_ACTORS - 1 {
+                r.error(&s.file, format!("in link play, the players, actors, animated areas and objects that start here take more than {} slots", engine::ram::MAX_ACTORS));
+            }
+        }
+        if !r.errors.is_empty() {
+            return None;
+        }
+        // Timer0 is the UART's baud clock while the link is open (docs/link.md, (b)).
+        if let Some(s) = p.sounds.iter().find(|s| s.sample.is_some()) {
+            r.warn(&s.file, "a sample, in a game with link play: samples are silent while the link is open (from Wait for player 2 to Back to one player)".into());
+        }
+    }
     let mut ib = image_banks(files, p, &mut spr.t, backgrounds, icon, sc.panels, r)?;
     let world = World { scene_bg, scene_size, scene_grid, scene_actors: spr.scene_actors, front };
     let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, &huds, r);
@@ -1861,11 +1877,6 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
     line(&format!("        .bank ${save_bank:02X}"));
     line("        .org $6000");
     line("        .include \"save.s\"");
-    if let Some(lb) = link_bank {
-        line(&format!("        .bank ${lb:02X}"));
-        line("        .org $6000");
-        line("        .include \"link.s\"");
-    }
     // The save table, read by save.s in the save bank, so it is there too.
     line("g_save:");
     line(&format!("        .dw ${:04X}", p.program_id));
@@ -1897,6 +1908,12 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
         bytes.push(0);
         line(&format!("g_oname_{}:", o.id));
         line(&script::db_string(&bytes));
+    }
+    // After the save bank's tables, which are read with it mapped.
+    if let Some(lb) = link_bank {
+        line(&format!("        .bank ${lb:02X}"));
+        line("        .org $6000");
+        line("        .include \"link.s\"");
     }
     for (mb, _, lines) in &data_banks {
         line(&format!("        .bank ${mb:02X}"));

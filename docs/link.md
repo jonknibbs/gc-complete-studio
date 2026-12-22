@@ -59,23 +59,22 @@ in a game whose scripts use link play (the compiler's `LINK`; `.if LINK` in the 
   calls: boot's `lk_boot`, the tick's `lk_tick` and the `LINK` opcode's `lk_op`.
 
 A game without link play has none of it: its engine is byte for byte what it was. A game
-with it has 184 more bytes in the engine's banks (`layout.rs` allows 192 over the budget)
-and the link bank, 906 bytes of a budgeted 2,048.
+with it has 273 more bytes in the engine's banks (the handler, `lk_next`, `op_link`,
+`lk_pass` and the hooks; `layout.rs` allows 288 over the budget), which come out of the
+room its tables have, and the link bank, 2,582 bytes of a budgeted 4,096 (half its bank,
+the rest kept for online play).
 
 **RAM.** The engine's RAM, `E004-F3FB`, has 6 bytes free (`E8FA-E8FF`). The link takes
-`F700-F7FF`, the top quarter of the 1 KiB left to the game (`F400-F7FF`, phase 15's user
-RAM, still unused), so phase 15 keeps `F400-F6FF` in one piece:
+`F600-F7FF`, the top half of the 1 KiB left to the game (`F400-F7FF`, phase 15's user
+RAM, still unused), so phase 15 keeps `F400-F5FF` in one piece. It uses about 350 bytes:
 
 | Bytes | What |
 |---|---|
 | 64 | the receive ring |
 | 64 | the transmit ring |
-| 20 | the packet being received and the one being queued |
-| about 25 | state: the link's state, the seat, IE0 as it runs, the lost scene, both HELLO numbers, timers, the bad-packet and lost-byte counters, the rings' heads and tails |
-
-Milestone 2 adds the inputs for 8 ticks for each player (the pad, `pad2` and the touched
-cell, with each slot's tick tag and hash: about 64 bytes), the link tick, the delay and the
-desync counters, in the same 256 bytes.
+| 70 | the packet being received and the one being queued (up to a DATA's 35) |
+| 88 | the inputs for 8 ticks: each console's own and the other's, each slot's tick tag, pad, `pad2`, cell and hash, and our own state's hash for each tick |
+| about 60 | state: the link's state and mode, the seat, IE0 as it runs, the lost scene, both HELLO numbers, timers, the link tick, player 2's input this tick, trigger bits and fraction of a pixel, whose each script is, and the counters (bad packets, lost bytes, waits, resends, desyncs) |
 
 **Overruns.** The engine's `dma_go` masks every interrupt but DMA's while a blit runs, as
 the BIOS's blit routine does. The UART keeps one received byte: a byte that arrives during
@@ -162,12 +161,12 @@ What changes:
 - **Saves.** Saving works on each console (each keeps its own copy). Loading a save while
   linked is refused, since each console would load its own. The build warns about load events
   in linked scenes. Passwords work, since what is typed is lockstepped.
-- **The desync check.** Each packet carries a byte of a running hash of the logic state for
-  an earlier tick: the variables, flags, `rng`, `tick_count` and every actor's flags and
-  position. The hash adds up a part of it each tick, so the cost spreads over 16 ticks. A
-  hash that differs is a desync. The game stops on the lost-connection screen with
-  "desync", and the watch in Play shows the tick and the counters. The emulator tests
-  treat one as a failure.
+- **The desync check.** Each INPUT carries a byte hashing the sender's state at the start
+  of an earlier tick (tick - D): `rng`, `tick_count`, both players' positions and a
+  sixteenth of the variables and flags, a different sixteenth each tick, so all of them are
+  covered every 16 ticks for 40 bytes' work a tick. A hash that differs is a desync: the
+  link closes, `engine.link` says 6, and the game goes to the Wait event's lost scene.
+  `lk_desyncs` counts them for the watch, and the emulator tests treat one as a failure.
 - **No rollback.** Rolling back means keeping and restoring the logic state, about 4 KB,
   and the RAM has nowhere to put it. Lockstep with D = 2 is about 2 frames of extra latency
   on a cable, and two-player Game.com games play like that.
@@ -179,22 +178,35 @@ scene, either player crossing an exit changes the screen for both, and player 2 
 beside player 1. A scrolling scene follows player 1. Keeping both players in view is left
 for later; the build can't promise it in every scene.
 
-**Player 2** is an actor slot (slot 1, so the scene's own actors start at 2 when linked),
-moved by the player's code with player 2's pad: walking, collisions, hits, talking with
-A, triggers (`trig_in` has a second set of bits for player 2) and, in platformers, the
-jump. Noticing the player and `near` look at the nearer of the two. Shmups keep one player
-in this phase. All of this needs room in the engine bank, and milestone 2 starts by finding
-it.
+**Player 2** is an actor slot: the last, slot 15 (`$player2`), so the scene's own actors
+keep their slots and a game with link play has one fewer for them (the compiler counts it).
+When a scene with a player starts, player 2's actor comes in 16 pixels to the right of
+player 1's, a copy of it drawn a shade darker. Each tick, after the actors' moves and the
+checks, it takes its turn: swapped into slot 0 with player 2's buttons, its own trigger
+bits and its own fraction of a pixel, it is moved by the player's code (walking, collisions
+and, in platformers, the jump) and the triggers, talking, taps and button scripts are
+checked for it, then swapped back. That swap keeps player 2 out of the engine bank: only
+the swap is in the link bank, and the engine runs the moves and checks (`lk_pass`). In a
+scene with no player, only the buttons are swapped, so player 2's taps and button scripts
+still work. Shmups keep one player in this phase. Noticing the player and `near` still
+look at player 1 only.
 
 **Joining.** **Wait for player 2** (`link.wait`, with a scene to go to if it's given up or
 the link is lost) waits while both consoles send HELLOs. There is no search screen of the
 engine's: the scene the event is in goes on, so a game shows its own, and can say what
 `engine.link` says (searching, another game, another build). When each has the other's
 HELLO and they match (below), the console with the lower HELLO number is player 1
-(milestone 1). From milestone 2, player 1 then sends its variables, flags, objects' places
-and the level (about 900 bytes, half a second at the line's speed), and both start the
-next scene at link tick 0 with the seed agreed. Whatever each console did before it
-waited, they start the same.
+(milestone 1). Player 1 then sends its level, variables and flags, its objects' places and
+what it carries (about 900 bytes, in 32-byte chunks each acknowledged: about a second and
+a half on the emulator's cable), while both consoles' logic holds still. Then START: the
+seed (both HELLO numbers XORed), the scene playing on player 1's console, where its player
+is, and its tick count. Both start that scene at link tick 0, so Wait for player 2 runs
+again in its script, is over at once, and the script goes on in step on both. Whatever
+each console did before it waited, they start the same.
+
+Two consoles switched on in the same frame with the same cart are twins: their HELLO
+numbers come out the same for ever. Real consoles never are; the emulator's are, so the
+tests and **Play two** start player 2's console a few frames after player 1's.
 
 **When a byte is late or lost.**
 
@@ -202,10 +214,14 @@ waited, they start the same.
   linked consoles send an ALIVE every 20 ticks), or at once when the other console's DTR
   goes high (the cable pulled, or it closed its link), the link closes and the game goes to
   the Wait event's lost scene.
-- *Corrupt*: packets are a fixed size with a type byte and a checksum (as the ring's). On a
-  bad one the receiver drops bytes until it lines up again, and asks for a resend from the
-  tick it lacks. Each console keeps its last 8 ticks of input, more than D, for resends. The
-  ring found a lost byte fatal (7.6), so the resend has to be there before hardware.
+- *Corrupt or lost*: packets are a fixed size with a type byte and a checksum (as the
+  ring's). On a bad one the receiver drops bytes until it lines up again. A tick that has
+  waited 10 ticks for the other's input asks for it again (RESEND), and the answer is that
+  tick's input and the two after it. Each console keeps its last 8 ticks of input, more
+  than D, for resends. Joining resends a DATA, ACK or START unanswered for 30 ticks. While
+  playing, a console whose DTR goes high loses the link only once a tick has to wait, so
+  both consoles closing the link on the same tick (Back to one player) isn't taken for a
+  pulled cable.
 
 **Is player 2 here** is `engine.linked`: 1 while linked. Being linked means the other
 console has been heard within the last two seconds and its DTR is low.
@@ -219,9 +235,11 @@ to check in the handler's spare time, and easy to line up after a bad byte.
 |---|---|
 | HELLO | `F0`, protocol version, program id (2), build hash (2), HELLO number (2), heard (1 once it has heard the other console), sum |
 | ALIVE | `F4`, sum: every 20 ticks while linked |
-| START | `F1`, the seed (2), D, sum, then the state copy: length (2), the bytes, a CRC-16 (milestone 2) |
-| INPUT | `E0` + the tick's low 4 bits, pad, `pad2`, touched cell (`FF`: none), hash byte, sum (milestone 2) |
-| RESEND | `F2`, the tick wanted (low byte), sum (milestone 2) |
+| DATA | `F5`, the chunk's number, 32 bytes of the copy, sum: player 1 to player 2 while joining |
+| ACK | `F6`, the chunk's number, sum: player 2's answer |
+| START | `F1`, the seed (2), D, the scene (2), player 1's x and y (2 each), the tick count (2), sum |
+| INPUT | `E0`, the tick (low byte), pad, `pad2`, touched cell (column and row, 4 bits each), the hash of this console's state at the start of tick - D, sum |
+| RESEND | `F2`, the tick wanted (low byte), sum |
 
 The checksum is the packet's other bytes added up, XOR `$5A`, as the ring demo's. A
 console leaving says nothing: its DTR going high says it.
@@ -230,7 +248,7 @@ console leaving says nothing: its DTR going high says it.
   over the game's whole source (`LK_HASH`: CRC-16/CCITT of everything but the pictures' and
   samples' bytes), so two builds of the same game refuse to pair. `engine.link` says 3 for
   another game, 4 for another build, and the search goes on.
-- An INPUT is 6 bytes a tick, 362 bytes a second of the line's 2,200.
+- An INPUT is 7 bytes a tick, 422 bytes a second of the line's 2,200.
 - The two handshake lines: P3.0 (DTR, to the other's CTS) and P3.1 (RTS, to the other's
   DSR) are driven low while the link is open, and go back to inputs, reading high, when it
   closes. Linked, a CTS that reads high loses the link at once.
@@ -306,6 +324,26 @@ are silent while linked and play once the link closes. They pass under the conso
 What it left to milestone 2: making room in the engine bank for player 2 (a game with link
 play runs 184 bytes over the engine's budget, which `layout.rs` allows for now), and the
 build warning for samples.
+
+**Milestone 2 is done (2026-12-22).** Lockstep with D = 2: the main loop asks the link bank
+before each logic tick (`lk_gate`), and a tick runs only once both consoles' inputs for it
+are in; `lk_input` sends this console's input for tick + 2 and hands the engine player 1's;
+`lk_p2_in`, `lk_pass` and `lk_p2_out` give player 2 its turn. Joining copies player 1's
+state and starts both at link tick 0. The desync check hashes, each tick, the random
+number, the tick count, both players' positions and a sixteenth of the variables and flags
+(all of them every 16 ticks); a hash that differs closes the link (`engine.link` 6) and
+goes to the lost scene. Text boxes, choices, menus, entries and button waits are answered
+by the player whose script it is (who started it, or **Whose turn**, `link.turn`), and
+`engine.who` says which. `$player2` names player 2's actor. The build warns about samples.
+**Play two** in the editor runs two consoles on the cable side by side. `examples/quest`
+has Two players in its menu, and `examples/sticks` is a turn-based game. `tests/link.rs`
+also checks both players moving the same on both consoles, a slow cable (three frames each
+way: ticks wait, and stay in step), a lost burst of input asked for again, a desync caught,
+player 2 answering its own text box, the quest for two and sticks' turns. Found on the way:
+the save bank's tables had gone into the link bank in milestone 1 (now after it, checked by
+`layout.rs`). Left for later: noticing the player and `near` looking at the nearer player,
+two players in shmups, keeping both players in view in a scrolling scene, and refusing
+loads while linked.
 
 Milestone 2 drops **Send** and **On received** for link play: under lockstep both consoles
 already run the same scripts on the same inputs, so a value one sends, the other has.

@@ -348,7 +348,7 @@ smp_start:
         cmp r0, #LK_SEARCH
         br c, .go
         cmp r0, #LK_LOST
-        br z, .go
+        br nc, .go              ; (and LK_DESYNC)
         ret
 .go:
         .endif

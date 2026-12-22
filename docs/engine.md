@@ -155,7 +155,7 @@ battery RAM kept and loads the save; `layout.rs` checks every block is inside `E
 | `F0FE-F1FF` | `cur_room` and the objects' places, 4 bytes each (Objects, below) |
 | `F200-F2AA` | the objects' working bytes, the inventory's menu and its names, and TAP's (Objects, below) |
 | `F2AB-F3FB` | the HUD: its state and the view, 16 elements of 10 bytes, 144 bytes of their text and pictures' bytes, their 16 ids and the hidden flag (HUD, below) |
-| `F700-F7FF` | link play, in a game with it: the link's state and the UART's two rings (Link play, below), in the top quarter of the RAM left to the game |
+| `F600-F7FF` | link play, in a game with it: the link's state, both consoles' inputs and the UART's two rings (Link play, below), in the top half of the RAM left to the game |
 
 Actor layout, offsets in `ram.s`:
 
@@ -1718,16 +1718,20 @@ Depth in the inspector.
 
 Two consoles on a Compete.com cable. The design is `docs/link.md`. Milestone 1 (2026-12-22)
 is the link itself: the UART driven by the engine, the handshake, and losing the link.
-Lockstep and player 2 are milestone 2.
+Milestone 2 (the same day) is lockstep and player 2.
 
 All of it is assembled only when `LINK` is 1, which the compiler sets for a game whose
-scripts use `link.wait`, `link.close`, `engine.link` or `engine.linked`. Every hook in the
-engine is inside `.if LINK`, so a game without link play is byte for byte what it was.
+scripts use `link.wait`, `link.close`, `link.turn`, `engine.link`, `engine.linked`,
+`engine.who` or `$player2`. Every hook in the engine is inside `.if LINK`, so a game without
+link play is byte for byte what it was.
 
 - **The link bank** (`link.s`), a memory bank of its own run at `$6000` through MMU3 (the
-  save bank's other half): `lk_boot` at boot (the link's RAM cleared, since `F700` is
-  battery RAM), `lk_tick` at the start of each logic tick (`update`), and `lk_op` for the
-  `LINK` opcode. It calls the engine only at `lk_next`, below `$6000` (`layout.rs`).
+  save bank's other half, after the save bank's tables): `lk_boot` at boot (the link's RAM
+  cleared, since `F600` is battery RAM), `lk_gate` in the main loop before each logic tick,
+  `lk_input` in `update` after `read_input`, `lk_p2_in` and `lk_p2_out` in `update` after the
+  checks, and `lk_op` for the `LINK` opcode. It calls the engine only at `lk_next`, below
+  `$6000`, and reads no table of the engine's (`layout.rs`): what needs them (player 2's
+  moves and checks) is `lk_pass`, in the engine.
 - **The UART's handler** (`uart_irq`) and `lk_next` are in bank `$20` below `$6000`, since
   the BIOS's stub maps the handler's bank (`$A5`) at MMU2 and calls it on the interrupted
   register bank, as Timer0's. It takes a received byte into a 64-byte ring and sends the
@@ -1749,14 +1753,18 @@ engine is inside `.if LINK`, so a game without link play is byte for byte what i
 | 0 | the lost scene (word, 0: none) | Open the link and start searching (an open link is left as it is) |
 | 1 | | Wait while searching: the op runs again next tick (`lk_op` puts the PC back and returns carry set, so `op_link` yields). Not linked at the end (B gave up), it goes to the lost scene |
 | 2 | | Close the link |
+| 3 | | Push 1 or 2: the player whose script this is (`engine.who`) |
+| 4, 5 | | This script is player 1's (4) or player 2's (5) from now (`link.turn`) |
 
-`link.wait` compiles to `LINK 0` and `LINK 1`, `link.close` to `LINK 2`.
+`link.wait` compiles to `LINK 0` and `LINK 1`, `link.close` to `LINK 2`. `LINK 1` waits
+until the consoles play in lockstep: it runs again after joining, when the scene restarts,
+and is over at once.
 
 **`engine.link`** (`ENGINE` 9) is `lk_state`: 0 off, 1 searching, 2 linked, 3 searching
-with another game answering, 4 with another build of this one, 5 given up or lost.
-`engine.linked` compiles to `engine.link == 2`.
+with another game answering, 4 with another build of this one, 5 given up or lost, 6 a
+desync. `engine.linked` compiles to `engine.link == 2`.
 
-**The handshake** (`lk_tick`, once a logic tick). Searching, the console sends a HELLO every
+**The handshake** (`lk_gate`, before each logic tick while searching). Searching, the console sends a HELLO every
 30 ticks (`docs/link.md`, (d)): its program id (`LK_PID`), the build's hash (`LK_HASH`,
 which the compiler takes over the game's source) and a number of its own (the tick it
 opened, with bit 15 set). B gives up. A HELLO of the same game and build is noted, and
@@ -1767,17 +1775,44 @@ an ALIVE every 20 ticks. The link is lost after 120 ticks with nothing heard, at
 CTS reads high, or on a HELLO without `heard` (the other console started again). Lost, it
 closes and goes to the lost scene, the player where they are.
 
-**Cost.** In a game with link play, the engine's banks take 184 bytes more (10,410 of
-10,240: `layout.rs` allows `LINK_ENGINE_EXTRA`, 192, over the budget for now), and the
-link bank 906 bytes of its 2,048. A tick with the link closed costs the far call and two
-compares.
+**Joining** (`lk_mode` 1). Linked, the logic holds still (the gate says no to every tick)
+while player 1 sends its level, variables and flags (`cur_level` to the end of `flags`) and
+its room, objects and what it carries (`cur_room` to the end of `inv_list`) in 32-byte DATA
+chunks, each acknowledged, then START. `lk_begin` sets `rng`, `tick_count` and the scene to
+start (player 1's, with its player where it was), and the gate holds one more tick so the
+main loop starts it before link tick 0.
+
+**Lockstep** (`lk_mode` 2). The gate lets tick `lk_t` run only once both consoles' inputs
+for it are in their slots (8 a console, by the tick's low byte); otherwise the tick stays
+due, and the gate asks again next frame. `lk_input`, after `read_input`, hashes the state,
+compares the other console's hash for tick - 2, sends this console's input for tick + 2
+(INPUT), and sets `pad`, `pad2`, `pad_new`, `pad2_new`, `touch_col` and `touch_row` to
+player 1's input for this tick (what was new worked out from that player's buttons the
+tick before), keeping player 2's in `lk_p2in`. While a thread of player 2's (`lk_thr2`) waits
+on a button, text box, choice, password, number or menu, the two are swapped, so player 2
+answers it. After the checks, `lk_p2_in` swaps player 2 in (its actor, slot 15, into slot 0
+with `F_PLAYER`; its input, trigger bits and `speed_acc`), `lk_pass` runs `move_player`,
+`check_triggers`, `check_talk`, `check_tap` and `check_keys`, and `lk_p2_out` swaps back and
+marks the threads that started meanwhile as player 2's. With no player in the scene, only
+the input is swapped, and `lk_pass` checks taps and buttons. Player 2's actor is spawned
+(player 1's copied, 16 pixels right, `A_PAL` `$F8`) the first tick a scene with a player
+runs.
+
+**Cost.** In a game with link play, the engine's banks take 273 bytes more (`layout.rs`
+allows `LINK_ENGINE_EXTRA`, 288, over the budget), and the link bank 2,582 bytes of its
+4,096. A tick with the link closed costs the far calls and a few compares. Lockstep costs a
+hash of 48 bytes and the swaps a tick.
 
 `crates/gc-studio/tests/link.rs` pairs two consoles with COMplete's `PairClock` and
-`Cable`: they find each other, take seats and stay linked for ten seconds with no bad packet
-or lost byte; pulling the cable loses the link on both at once and goes to the lost scene;
-a lone console sends its HELLOs (checked byte for byte), and B gives up and sends nothing
-more; another build, then another game, refuses to pair; and a sample effect is silent
-while linked (Timer0 the UART's, the DAC off) and plays once `link.close` runs.
+`Cable`: they find each other, take seats, join and run in lockstep for ten seconds with no
+bad packet, lost byte or desync; pulling the cable loses the link on both at once and goes
+to the lost scene; a lone console sends its HELLOs (checked byte for byte), and B gives up
+and sends nothing more; another build, then another game, refuses to pair; a sample effect
+is silent while linked (Timer0 the UART's, the DAC off) and plays once `link.close` runs.
+Both players move, the same on both consoles; a slow cable makes ticks wait and they stay in
+step; a lost burst of input is asked for again; a desync is caught; player 2 talks
+(`engine.who` 2) and only player 2 closes the text box; `examples/quest` plays for two and
+`examples/sticks` takes turns.
 
 ## Milestone 1 (2026-11-30)
 

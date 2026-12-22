@@ -1,14 +1,18 @@
 //! Link play (phase 26, engine/link.s; docs/link.md): two consoles on a cable (COMplete's
 //! `Cable` and `PairClock`, as `gc-cli link`), each running the same game under the BIOS the
-//! tests boot (`boot::bios`). They find each other with Wait for player 2, take seats, keep
-//! the link alive, and lose it when the cable is pulled or a console gives up; a console of
-//! another game, or another build, refuses to pair; a lone console says HELLO on its own.
+//! tests boot (`boot::bios`). They find each other with Wait for player 2, take seats, join
+//! (player 1's state copied to player 2) and play in lockstep: both players move, the same on
+//! both consoles, a slow cable makes ticks wait, a lost input is asked for again, a desync is
+//! caught, and a text box opened by player 2 is player 2's to answer. The link is lost when
+//! the cable is pulled or a console gives up; a console of another game, or another build,
+//! refuses to pair; a lone console says HELLO on its own.
 
 mod common;
 
 use common::*;
 use gc_core::System;
 use gc_core::bus::button;
+use gc_core::uart::Uart;
 use gc_host::link::cable::Cable;
 use gc_host::link::pair::PairClock;
 use gc_studio::json::Value;
@@ -65,6 +69,21 @@ impl Console {
         let a = self.at(name);
         u16::from_be_bytes([self.sys.peek(a), self.sys.peek(a + 1)])
     }
+
+    /// Actor `slot`'s position (its hitbox's top-left, whole pixels).
+    fn pos(&self, slot: u16) -> (u16, u16) {
+        let a = self.at("actors") + slot * 32;
+        let e = a + 0x800;
+        (u16::from_be_bytes([self.sys.peek(e + 25), self.sys.peek(a + 2)]), u16::from_be_bytes([self.sys.peek(e + 26), self.sys.peek(a + 4)]))
+    }
+
+    fn playing(&self) -> bool {
+        self.byte("lk_state") == LK_ON && self.byte("lk_mode") == LM_PLAY
+    }
+
+    fn hold(&mut self, buttons: u16) {
+        self.sys.input_mut().buttons = buttons;
+    }
 }
 
 const SGC: u16 = 0x40;
@@ -74,26 +93,53 @@ const LK_ON: u8 = 2;
 const LK_OTHER: u8 = 3;
 const LK_BUILD: u8 = 4;
 const LK_LOST: u8 = 5;
+const LK_DESYNC: u8 = 6;
+const LM_PLAY: u8 = 2;
+const P2: u16 = 15;
 
-/// Two consoles on a cable with `delay` CPU cycles of it, B started `phase` frames after A.
+/// Two consoles on a cable, B started `phase` frames after A.
 struct Pair {
     c: [Console; 2],
     clock: PairClock,
     cable: Cable,
     plugged: bool,
+    /// Frames for which what console 1 sends is lost on the way.
+    mute: u32,
 }
 
 impl Pair {
     fn new(a: &Build, b: &Build, phase: u32) -> Pair {
+        Pair::with_delay(a, b, phase, 100)
+    }
+
+    /// A cable whose bytes take `delay` CPU cycles to cross it.
+    fn with_delay(a: &Build, b: &Build, phase: u32, delay: u64) -> Pair {
         let mut c = [Console::new(a), Console::new(b)];
         for _ in 0..phase {
             c[1].sys.run_frame();
         }
         let clock = PairClock::plug_in([&c[0].sys, &c[1].sys], 512);
-        let mut cable = Cable::new(100);
+        let mut cable = Cable::new(delay);
         let [x, y] = &mut c;
         cable.exchange(0, [x.sys.link_mut(), y.sys.link_mut()]);
-        Pair { c, clock, cable, plugged: true }
+        Pair { c, clock, cable, plugged: true, mute: 0 }
+    }
+
+    /// Run until both consoles play in lockstep (joining done), at most `n` frames.
+    fn join(&mut self, n: u32) {
+        for _ in 0..n {
+            self.frames(1);
+            if self.c.iter().all(Console::playing) {
+                return;
+            }
+        }
+        panic!("not playing after {n} frames: {:?}", self.c.iter().map(|c| (c.byte("lk_state"), c.byte("lk_mode"), c.byte("lk_chunk"))).collect::<Vec<_>>());
+    }
+
+    /// The console that is player `n` (1 or 2).
+    fn player(&mut self, n: u8) -> &mut Console {
+        let i = self.c.iter().position(|c| c.byte("lk_seat") == n - 1).unwrap();
+        &mut self.c[i]
     }
 
     fn frames(&mut self, n: u32) {
@@ -101,12 +147,17 @@ impl Pair {
             let [x, y] = &mut self.c;
             if self.plugged {
                 let cable = &mut self.cable;
+                let mute = self.mute > 0;
                 self.clock
-                    .run_frame([&mut x.sys, &mut y.sys], |now, uarts| {
+                    .run_frame([&mut x.sys, &mut y.sys], |now, uarts: [&mut Uart; 2]| {
+                        if mute {
+                            uarts[1].take_wire();
+                        }
                         cable.exchange(now, uarts);
                         Ok::<(), ()>(())
                     })
                     .unwrap();
+                self.mute = self.mute.saturating_sub(1);
             } else {
                 x.sys.run_frame();
                 y.sys.run_frame();
@@ -127,25 +178,34 @@ impl Pair {
 fn two_consoles_find_each_other_and_take_seats() {
     let b = game();
     let mut p = Pair::new(&b, &b, 7);
-    p.frames(120);
+    p.frames(60);
     for (i, c) in p.c.iter().enumerate() {
         assert_eq!(c.byte("lk_state"), LK_ON, "console {i} linked");
-        assert_eq!(c.var("v_a"), 1, "console {i}: engine.linked");
-        assert_eq!(c.var("v_b"), LK_ON as i16, "console {i}: engine.link");
-        assert_eq!(c.var("v_c"), -1, "console {i} didn't go to the lost scene");
-        assert_eq!(c.word("lk_bad"), 0, "console {i}: no bad packets");
-        assert_eq!(c.word("lk_over"), 0, "console {i}: no bytes lost");
+        assert_eq!(c.var("v_a"), -1, "console {i}: Wait for player 2 waits while they join");
     }
     let seats = [p.c[0].byte("lk_seat"), p.c[1].byte("lk_seat")];
     assert!(seats == [0, 1] || seats == [1, 0], "one player 1, one player 2: {seats:?}");
     let lower = if p.c[0].word("lk_num") < p.c[1].word("lk_num") { 0 } else { 1 };
     assert_eq!(p.c[lower].byte("lk_seat"), 0, "the lower number is player 1");
-    // Kept alive: still linked ten seconds on, with nothing lost.
-    p.frames(600);
+    // Joined: the scene starts again on both, and Wait for player 2 goes on.
+    p.join(300);
+    p.frames(10);
     for (i, c) in p.c.iter().enumerate() {
-        assert_eq!(c.byte("lk_state"), LK_ON, "console {i} still linked");
+        assert_eq!(c.var("v_a"), 1, "console {i}: engine.linked");
+        assert_eq!(c.var("v_b"), LK_ON as i16, "console {i}: engine.link");
+        assert_eq!(c.var("v_c"), -1, "console {i} didn't go to the lost scene");
+    }
+    assert_eq!(p.c[0].word("rng"), p.c[1].word("rng"), "the same random numbers");
+    // In lockstep ten seconds on, with nothing lost, no tick waiting and no desync.
+    p.frames(600);
+    let t = [p.c[0].word("lk_t"), p.c[1].word("lk_t")];
+    assert!(t[0].abs_diff(t[1]) <= 2 && t[0] > 550, "both run every tick: {t:?}");
+    for (i, c) in p.c.iter().enumerate() {
+        assert!(c.playing(), "console {i} still linked");
         assert_eq!(c.word("lk_bad"), 0);
         assert_eq!(c.word("lk_over"), 0);
+        assert_eq!(c.word("lk_desyncs"), 0);
+        assert!(c.word("lk_waits") < 10, "console {i}: few waits ({})", c.word("lk_waits"));
     }
 }
 
@@ -153,8 +213,7 @@ fn two_consoles_find_each_other_and_take_seats() {
 fn pulling_the_cable_loses_the_link_and_goes_to_the_lost_scene() {
     let b = game();
     let mut p = Pair::new(&b, &b, 3);
-    p.frames(120);
-    assert_eq!(p.c[0].byte("lk_state"), LK_ON);
+    p.join(300);
     p.unplug();
     p.frames(10);
     for (i, c) in p.c.iter().enumerate() {
@@ -175,7 +234,7 @@ fn a_lone_console_says_hello_until_b_gives_up() {
     // F0, the version, the program id, the build's hash, our number, heard (0), the sum.
     let num = c.word("lk_num").to_be_bytes();
     let hash = (b.constant("LK_HASH").unwrap() as u16).to_be_bytes();
-    let mut hello = vec![0xF0, 1, 0, 0, hash[0], hash[1], num[0], num[1], 0];
+    let mut hello = vec![0xF0, 2, 0, 0, hash[0], hash[1], num[0], num[1], 0];
     hello.push(hello.iter().fold(0u8, |s, b| s.wrapping_add(*b)) ^ 0x5A);
     assert!(sent.len() >= 20, "a HELLO every half second: {sent:02X?}");
     for packet in sent.chunks(10) {
@@ -240,12 +299,18 @@ fn samples_are_silent_while_linked_and_play_once_it_closes() {
     );
     f.0.insert("sounds/boom.wav".into(), gc_studio::sound::wav_16(8000, &wave));
     let b = compiled(&f);
+    assert!(
+        b.warnings.iter().any(|w| w.message.contains("samples are silent while the link is open")),
+        "the build says so: {:?}",
+        b.warnings.iter().map(|w| &w.message).collect::<Vec<_>>()
+    );
+    assert!(game().warnings.is_empty(), "and only with a sample");
     let mut p = Pair::new(&b, &b, 4);
     let mut linked_with_effect = false;
-    for _ in 0..400 {
+    for _ in 0..600 {
         p.frames(1);
         let c = &p.c[0];
-        if c.var("v_d") == 1 && c.var("v_e") == -1 && c.byte("lk_state") == LK_ON {
+        if c.var("v_d") == 1 && c.var("v_e") == -1 && c.playing() {
             linked_with_effect = true;
             assert_eq!(c.byte("smp_state"), 0, "no sample plays while linked");
             assert_eq!(c.sys.peek(TM0C) & 0x80, 0x80, "Timer0 runs the UART");
@@ -261,4 +326,233 @@ fn samples_are_silent_while_linked_and_play_once_it_closes() {
     assert_eq!(c.var("v_e"), 0, "the link closed (LK_OFF)");
     assert_ne!(c.byte("smp_state"), 0, "and the sample plays");
     assert_eq!(c.sys.peek(SGC), 0x88, "through the DAC");
+}
+
+
+/// A top-down scene for two: Wait for player 2 notes engine.linked in a; an actor to the
+/// right of where player 2 comes in notes who talked to it in d, says hello, and then sets e.
+fn duo() -> Build {
+    let mut f = project_scenes(&[
+        (
+            "sc_main",
+            r#"{ "id": "w", "type": "link.wait", "lost": "sc_lost" },
+               { "id": "a", "type": "var.set", "var": "v_a", "value": { "engine": "linked" } }"#,
+        ),
+        ("sc_lost", r#"{ "id": "c", "type": "var.set", "var": "v_c", "value": 1 }"#),
+    ]);
+    let scene = String::from_utf8(f.0["scenes/sc_main.json"].clone()).unwrap();
+    let scene = scene.replace(r#""type": "pointclick""#, r#""type": "topdown""#).replace(
+        r#""scripts":"#,
+        r#""actors": { "a_npc": { "name": "Npc", "sprite": "sp_box", "x": 150, "y": 80, "scripts": { "interact": [
+             { "id": "n1", "type": "var.set", "var": "v_d", "value": { "engine": "who" } },
+             { "id": "n2", "type": "text.show", "pages": ["Hello"] },
+             { "id": "n3", "type": "var.set", "var": "v_e", "value": 1 } ] } } },
+           "scripts":"#,
+    );
+    f.0.insert("scenes/sc_main.json".into(), scene.into_bytes());
+    compiled(&f)
+}
+
+/// Both run until neither moves: the consoles are at the same tick, give or take.
+fn settle(p: &mut Pair) {
+    for c in &mut p.c {
+        c.hold(0);
+    }
+    p.frames(20);
+}
+
+fn same_on_both(p: &Pair) {
+    for slot in [0, P2] {
+        assert_eq!(p.c[0].pos(slot), p.c[1].pos(slot), "actor {slot} is in the same place on both consoles");
+    }
+    assert_eq!(p.c[0].word("rng"), p.c[1].word("rng"));
+    for (i, c) in p.c.iter().enumerate() {
+        assert_eq!(c.word("lk_desyncs"), 0, "console {i}: no desync");
+        assert!(c.playing(), "console {i} still playing");
+    }
+}
+
+#[test]
+fn both_players_move_the_same_on_both_consoles() {
+    let b = duo();
+    let mut p = Pair::new(&b, &b, 5);
+    p.join(300);
+    p.frames(5);
+    let (p1, p2) = (p.c[0].pos(0), p.c[0].pos(P2));
+    assert_eq!(p2, (p1.0 + 16, p1.1), "player 2 comes in beside player 1");
+    assert_eq!(p.c[0].byte("actors") & 4, 4, "slot 0 is the player");
+    assert_eq!(p.c[0].sys.peek(p.c[0].at("actors") + P2 * 32) & 5, 1, "player 2's actor is active, and not the player");
+    same_on_both(&p);
+    // Player 1 goes up, player 2 down.
+    p.player(1).hold(button::UP);
+    p.player(2).hold(button::DOWN);
+    p.frames(30);
+    settle(&mut p);
+    let c = &p.c[0];
+    assert!(c.pos(0).1 < p1.1 - 20, "player 1 went up: {:?} from {p1:?}", c.pos(0));
+    assert_eq!(c.pos(0).0, p1.0);
+    assert!(c.pos(P2).1 > p2.1 + 20, "player 2 went down: {:?} from {p2:?}", c.pos(P2));
+    assert_eq!(c.pos(P2).0, p2.0);
+    same_on_both(&p);
+}
+
+#[test]
+fn a_slow_cable_makes_ticks_wait_and_they_stay_in_step() {
+    let b = duo();
+    // Three frames each way: more than the two ticks an input is sent ahead.
+    let mut p = Pair::with_delay(&b, &b, 5, 3 * 92_160);
+    p.join(600);
+    p.player(1).hold(button::LEFT);
+    p.player(2).hold(button::DOWN);
+    p.frames(60);
+    settle(&mut p);
+    p.frames(20);
+    for (i, c) in p.c.iter().enumerate() {
+        assert!(c.word("lk_waits") > 20, "console {i}: ticks waited ({})", c.word("lk_waits"));
+        assert_eq!(c.word("lk_bad"), 0);
+    }
+    same_on_both(&p);
+    let t = p.c[0].word("lk_t");
+    assert!(t > 40, "and they went on: tick {t}");
+}
+
+#[test]
+fn a_lost_input_is_asked_for_again() {
+    let b = duo();
+    let mut p = Pair::new(&b, &b, 5);
+    p.join(300);
+    p.player(2).hold(button::RIGHT);
+    p.frames(10);
+    p.mute = 4; // what console 1 sends for four frames is lost
+    p.frames(60);
+    settle(&mut p);
+    assert!(p.c[0].word("lk_resends") > 0, "console 0 asked again");
+    assert!(p.c[0].word("lk_waits") >= 10, "and waited meanwhile ({})", p.c[0].word("lk_waits"));
+    same_on_both(&p);
+}
+
+#[test]
+fn a_desync_is_caught_and_goes_to_the_lost_scene() {
+    let b = duo();
+    let mut p = Pair::new(&b, &b, 5);
+    p.join(300);
+    p.frames(10);
+    // A variable differs on one console: a bug, or a cosmic ray.
+    let a = p.c[1].map.get("variables").and_then(|v| v.get("v_e")).and_then(|v| v.get("address")).cloned();
+    let Some(Value::Str(a)) = a else { panic!() };
+    let a = u16::from_str_radix(&a, 16).unwrap();
+    p.c[1].sys.poke(a + 1, 42);
+    p.frames(40);
+    for (i, c) in p.c.iter().enumerate() {
+        assert_eq!(c.byte("lk_state"), LK_DESYNC, "console {i} saw the desync");
+        assert_eq!(c.word("lk_desyncs"), 1);
+        assert_eq!(c.var("v_c"), 1, "console {i} went to the lost scene");
+    }
+}
+
+#[test]
+fn player_2_talks_and_answers_its_own_text_box() {
+    let b = duo();
+    let mut p = Pair::new(&b, &b, 5);
+    p.join(300);
+    // Player 2 walks right, up to the actor, and talks to it.
+    p.player(2).hold(button::RIGHT);
+    p.frames(40);
+    p.player(2).hold(button::A);
+    p.frames(3);
+    settle(&mut p);
+    for (i, c) in p.c.iter().enumerate() {
+        assert_eq!(c.var("v_d"), 2, "console {i}: engine.who is 2");
+        assert_eq!(c.var("v_e"), -1, "console {i}: the text box is open");
+    }
+    // Player 1's A doesn't close it; player 2's does.
+    p.player(1).hold(button::A);
+    p.frames(3);
+    settle(&mut p);
+    assert_eq!(p.c[0].var("v_e"), -1, "player 1 can't answer player 2's text box");
+    p.player(2).hold(button::A);
+    p.frames(3);
+    settle(&mut p);
+    for (i, c) in p.c.iter().enumerate() {
+        assert_eq!(c.var("v_e"), 1, "console {i}: player 2 closed it");
+    }
+    same_on_both(&p);
+}
+
+
+/// `examples/quest`'s Two players: from the title and the menu on each console, Wait for
+/// player 2 joins them, and both play level 1 together, each moving its own player.
+#[test]
+fn the_quest_plays_for_two() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/quest");
+    let b = gc_studio::build(&gc_studio::DirFiles(dir)).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    let mut p = Pair::new(&b, &b, 9);
+    let press = |p: &mut Pair, k: u16| {
+        for c in &mut p.c {
+            c.hold(k);
+        }
+        p.frames(4);
+        for c in &mut p.c {
+            c.hold(0);
+        }
+        p.frames(8);
+    };
+    p.frames(90);
+    // The title, then the menu: Two players is the third option shown (no Continue yet).
+    press(&mut p, button::A);
+    p.frames(40);
+    for _ in 0..2 {
+        press(&mut p, button::DOWN);
+    }
+    press(&mut p, button::A);
+    p.join(600);
+    p.frames(60);
+    let at = |c: &Console, s: &str| c.word("cur_scene") == b.label(&format!("g_sc_{s}")).unwrap();
+    for (i, c) in p.c.iter().enumerate() {
+        assert!(at(c, "sc_room"), "console {i} plays level 1");
+    }
+    let start = (p.c[0].pos(0), p.c[0].pos(P2));
+    p.player(1).hold(button::DOWN);
+    p.player(2).hold(button::UP);
+    p.frames(20);
+    settle(&mut p);
+    let c = &p.c[0];
+    assert!(c.pos(0).1 > start.0.1, "player 1 went down: {:?} from {:?}", c.pos(0), start.0);
+    assert!(c.pos(P2).1 < start.1.1, "player 2 went up: {:?} from {:?}", c.pos(P2), start.1);
+    same_on_both(&p);
+}
+
+/// `examples/sticks`, the turn-based example: Whose turn hands the game's menu from one
+/// player's buttons to the other's; the player whose turn it isn't can't take it.
+#[test]
+fn sticks_takes_turns() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/sticks");
+    let b = gc_studio::build(&gc_studio::DirFiles(dir)).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    let mut p = Pair::new(&b, &b, 6);
+    p.join(600);
+    p.frames(60);
+    let tap = |p: &mut Pair, n: u8, k: u16| {
+        p.player(n).hold(k);
+        p.frames(4);
+        p.player(n).hold(0);
+        p.frames(10);
+    };
+    let both = |p: &Pair, v: &str| {
+        let (a, b) = (p.c[0].var(v), p.c[1].var(v));
+        assert_eq!(a, b, "{v} is the same on both consoles");
+        a
+    };
+    assert_eq!((both(&p, "v_left"), both(&p, "v_turn")), (15, 1));
+    tap(&mut p, 2, button::A);
+    assert_eq!(both(&p, "v_left"), 15, "not player 2's turn");
+    tap(&mut p, 1, button::DOWN);
+    tap(&mut p, 1, button::A);
+    assert_eq!((both(&p, "v_left"), both(&p, "v_turn")), (13, 2), "player 1 took 2");
+    tap(&mut p, 1, button::A);
+    assert_eq!(both(&p, "v_left"), 13, "not player 1's turn");
+    tap(&mut p, 2, button::A);
+    assert_eq!((both(&p, "v_left"), both(&p, "v_turn")), (12, 1), "player 2 took 1");
+    same_on_both(&p);
 }

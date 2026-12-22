@@ -227,6 +227,10 @@ pub struct App {
     /// The project as last seen, and when it changed (seconds): builds wait for a pause.
     seen: Option<(Project, f64)>,
     console: Option<Console>,
+    /// Play two: player 2's console, and the cable from player 1's (once both play).
+    console2: Option<Console>,
+    link: Option<crate::play::Link>,
+    screen2: Option<egui::TextureHandle>,
     /// Music or a sound effect playing in the editor.
     preview: Option<Preview>,
     /// The speakers, opened the first time something is previewed.
@@ -352,6 +356,9 @@ impl App {
             usage: None,
             seen: None,
             console: None,
+            console2: None,
+            link: None,
+            screen2: None,
             preview: None,
             audio: None,
             audition: Default::default(),
@@ -919,6 +926,33 @@ impl App {
         self.play_project(&self.project().clone());
     }
 
+    /// Play two: the game on two consoles joined by a link cable, side by side (link play).
+    pub fn play_two(&mut self) {
+        let p = self.project().clone();
+        self.play_project_two(&p);
+    }
+
+    fn play_project_two(&mut self, p: &Project) {
+        self.play_project(p);
+        let Some(Ok(b)) = &self.build else { return };
+        let (rom, linked) = (b.rom.clone(), b.label("lk_gate").is_some());
+        let Some(c) = &mut self.console else { return };
+        // No script trace: its breakpoints would stop the pair part way through a frame.
+        c.trace = None;
+        match Console::new(&self.bios(), &rom) {
+            Ok(c2) => self.console2 = Some(c2),
+            Err(e) => self.say_error(format!("The second console couldn't start: {e}")),
+        }
+        if !linked {
+            self.tell(crate::theme::Tone::Warning, "This game has no link play: each console plays alone. Wait for player 2 (in Link) joins them.", None);
+        }
+    }
+
+    /// Player 2's console in Play two.
+    pub fn console2(&self) -> Option<&Console> {
+        self.console2.as_ref()
+    }
+
     /// Play from here: the game from `scene`, the player standing at x, y.
     pub fn play_from(&mut self, scene: &str, x: i64, y: i64) {
         let values = self.scene_ui.as_ref().map(|s| s.start_with.clone()).unwrap_or_default();
@@ -1049,6 +1083,8 @@ impl App {
 
     fn play_project(&mut self, p: &Project) {
         self.stop_preview();
+        self.console2 = None;
+        self.link = None;
         let Some(rom) = self.compile(p) else {
             self.build_stopped("Play");
             return;
@@ -1218,11 +1254,15 @@ impl App {
 
     fn play_view(&mut self, ui: &mut Ui) {
         let dt = ui.input(|i| i.stable_dt) as f64;
-        let buttons = if ui.ctx().egui_wants_keyboard_input() {
-            0
-        } else {
-            ui.input(|i| KEYS.iter().filter(|(k, _)| i.key_down(*k)).fold(0, |b, (_, bit)| b | bit))
+        let held = |keys: &[(egui::Key, u16)]| {
+            if ui.ctx().egui_wants_keyboard_input() {
+                0
+            } else {
+                ui.input(|i| keys.iter().filter(|(k, _)| i.key_down(*k)).fold(0, |b, (_, bit)| b | bit))
+            }
         };
+        let buttons = held(&KEYS);
+        let buttons2 = held(&crate::play::KEYS2);
         let p = self.project().clone();
         let Some(c) = &mut self.console else { return };
         let launched = c.launched();
@@ -1233,11 +1273,20 @@ impl App {
         match act {
             Some(PlayAct::Restart) => {
                 if let Some(q) = self.played.clone() {
-                    self.play_project(&q);
+                    if self.console2.is_some() {
+                        self.play_project_two(&q);
+                    } else {
+                        self.play_project(&q);
+                    }
                 }
             }
             Some(PlayAct::Screenshot) => self.save_screenshot(),
-            Some(PlayAct::Step) => c.step(buttons),
+            Some(PlayAct::Step) => match &mut self.console2 {
+                Some(c2) if c.launched() && c2.launched() => {
+                    crate::play::frame_two(c, c2, &mut self.link, buttons, buttons2);
+                }
+                _ => c.step(buttons),
+            },
             Some(PlayAct::Muted) => self.quiet(),
             None => {}
         }
@@ -1248,7 +1297,10 @@ impl App {
         let watch = egui::Panel::right("live-watch").resizable(true).default_size(crate::panel_sizes::size(ui, "live-watch", 240.0));
         let shown = watch.min_size(180.0).max_size(480.0).show(ui, |ui| live_watch(ui, c, &p));
         crate::panel_sizes::note(ui, "live-watch", 240.0, &shown.response, false);
-        c.advance(dt, buttons);
+        match &mut self.console2 {
+            Some(c2) => crate::play::advance_two(c, c2, &mut self.link, dt, buttons, buttons2),
+            None => c.advance(dt, buttons),
+        }
         // The game's sound, to the speakers unless muted (taken either way, so none piles up).
         let sound = c.sound();
         if !sound.is_empty()
@@ -1263,28 +1315,56 @@ impl App {
             Some(t) => t.set(image, TextureOptions::NEAREST),
             None => self.screen = Some(ui.ctx().load_texture("screen", image, TextureOptions::NEAREST)),
         }
-        let launched = c.launched();
-        let progress = c.progress();
+        if let Some(c2) = &mut self.console2 {
+            c2.sound(); // (player 1's console is the one heard)
+            let image = c2.image();
+            match &mut self.screen2 {
+                Some(t) => t.set(image, TextureOptions::NEAREST),
+                None => self.screen2 = Some(ui.ctx().load_texture("screen2", image, TextureOptions::NEAREST)),
+            }
+        }
+        let two = self.console2.is_some();
+        let launched = c.launched() && self.console2.as_ref().is_none_or(Console::launched);
+        let progress = c.progress().min(self.console2.as_ref().map_or(1.0, Console::progress));
         let lcd = self.play_lcd;
         ui.vertical_centered(|ui| {
             // A whole number of the screen's own pixels to each of the game's, so every pixel
-            // is the same size at any UI size; `scale` is that in points.
+            // is the same size at any UI size; `scale` is that in points. Play two shows the
+            // consoles side by side, player 1's on the left.
             use egui::emath::GuiRounding;
             let ppp = ui.pixels_per_point();
-            let fits = ((ui.available_width() / 200.0).min((ui.available_height() - 40.0) / 160.0) * ppp).floor();
+            let gap = if two { 16.0 } else { 0.0 };
+            let across = if two { 400.0 } else { 200.0 };
+            let fits = (((ui.available_width() - gap) / across).min((ui.available_height() - 40.0) / 160.0) * ppp).floor();
             let scale = fits.clamp(1.0, (4.0 * ppp).round()) / ppp;
-            let (space, resp) = ui.allocate_exact_size(egui::vec2(200.0 * scale, 160.0 * scale), egui::Sense::drag());
-            let rect = egui::Rect::from_min_size(space.min.round_to_pixels(ppp), space.size());
-            let tex = self.screen.as_ref().unwrap();
-            egui::Image::new((tex.id(), rect.size())).paint_at(ui, rect);
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "The console's screen (the mouse is the stylus)"));
-            if lcd && scale * ppp >= 3.0 {
-                lcd_grid(ui.painter(), rect, scale, ppp);
+            let size = egui::vec2(200.0 * scale, 160.0 * scale);
+            let mut screens = vec![];
+            let mut draw = |ui: &mut Ui, tex: &egui::TextureHandle, name: &str| {
+                let (space, resp) = ui.allocate_exact_size(size, egui::Sense::drag());
+                let rect = egui::Rect::from_min_size(space.min.round_to_pixels(ppp), space.size());
+                egui::Image::new((tex.id(), rect.size())).paint_at(ui, rect);
+                let name = name.to_owned();
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &name));
+                if lcd && scale * ppp >= 3.0 {
+                    lcd_grid(ui.painter(), rect, scale, ppp);
+                }
+                screens.push(egui::Response { rect, ..resp });
+            };
+            if two {
+                let width = 2.0 * size.x + gap;
+                ui.allocate_ui_with_layout(egui::vec2(width, size.y), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    draw(ui, self.screen.as_ref().unwrap(), "Player 1's console's screen (the mouse is the stylus)");
+                    draw(ui, self.screen2.as_ref().unwrap(), "Player 2's console's screen (the mouse is the stylus)");
+                });
+            } else {
+                draw(ui, self.screen.as_ref().unwrap(), "The console's screen (the mouse is the stylus)");
             }
-            let resp = egui::Response { rect, ..resp };
-            self.screen_rect = Some((rect, scale));
-            // The mouse is the stylus.
-            if let Some(c) = &mut self.console {
+            self.screen_rect = Some((screens[0].rect, scale));
+            // The mouse is the stylus, on the screen it's on.
+            for (k, resp) in screens.iter().enumerate() {
+                let c = if k == 0 { self.console.as_mut() } else { self.console2.as_mut() };
+                let Some(c) = c else { continue };
                 match resp.interact_pointer_pos().filter(|_| resp.is_pointer_button_down_on()) {
                     Some(pos) => {
                         let x = ((pos.x - resp.rect.min.x) / scale).clamp(0.0, 199.0) as u32;
@@ -1295,10 +1375,12 @@ impl App {
                     None => {}
                 }
             }
-            if launched {
-                ui.weak("Arrows: D-pad, Z: A, X: B, C: C, V: D, Enter: the console's Pause, click: tap");
+            if !launched {
+                ui.add(egui::ProgressBar::new(progress).text("Starting the console...").desired_width(size.x));
+            } else if two {
+                ui.weak("Player 1: arrows, Z: A, X: B, C: C, V: D, Enter: Pause. Player 2: I J K L, U: A, O: B, Y: C, P: D, Backspace: Pause. Click: tap");
             } else {
-                ui.add(egui::ProgressBar::new(progress).text("Starting the console...").desired_width(200.0 * scale));
+                ui.weak("Arrows: D-pad, Z: A, X: B, C: C, V: D, Enter: the console's Pause, click: tap");
             }
         });
         ui.ctx().request_repaint();

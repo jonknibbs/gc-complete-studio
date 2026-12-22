@@ -755,14 +755,20 @@ get foot lines and **Stands in front** in a new revision.
 
 ## Link play (phase 26)
 
-The design is `docs/link.md`, the engine's side `docs/engine.md`, Link play. Milestone 1
-(2026-12-22):
+The design is `docs/link.md`, the engine's side `docs/engine.md`, Link play. Milestones 1
+and 2 (2026-12-22):
 
 - **Events**: `link.wait` (Wait for player 2), with an optional `lost` scene (to go to if B
   gives up or the link is lost later), compiled to `LINK 0` with the scene and `LINK 1`;
-  `link.close` (back to one player), `LINK 2`.
-- **Engine values**: `engine.link` (the link's state, 0-5) and `engine.linked` (1 while
-  linked: `engine.link == 2`).
+  `link.close` (back to one player), `LINK 2`; `link.turn` (Whose turn), with `player` 1 or
+  2, `LINK 4` or `LINK 5`.
+- **Engine values**: `engine.link` (the link's state, 0-6) and `engine.linked` (1 while
+  linked: `engine.link == 2`); `engine.who` (`LINK 3`: 1 or 2, whose the script is).
+- **Player 2's actor**: `$player2` in an actorRef is slot 15 (its sprite the player's). In a
+  game with link play, a scene's player, actors, animated areas and starting objects must
+  fit in 15 slots.
+- **Samples**: a game with link play and a sample warns that samples are silent while the
+  link is open.
 - **The build**: any of these sets `Gen::link`, and the game is built with `LINK = 1`: the
   link bank (`engine/link.s`) in the save bank's other half, and the engine's link hooks.
   `LK_PID` is the program id; `LK_HASH`, a CRC-16 of the generated source, which the build
@@ -772,9 +778,11 @@ The design is `docs/link.md`, the engine's side `docs/engine.md`, Link play. Mil
 ## Tests
 
 - `crates/gc-studio/tests/link.rs`: two consoles on an emulated cable (COMplete's `PairClock`
-  and `Cable`): finding each other and taking seats, staying linked with nothing lost,
+  and `Cable`): finding each other, taking seats and joining, lockstep with nothing lost,
   pulling the cable, a lone console's HELLOs and B giving up, another game or build refusing
-  to pair, and samples silent while linked.
+  to pair, samples silent while linked (and the build's warning), both players moving the
+  same on both consoles, a slow cable, a lost input asked for again, a desync, player 2's
+  text box, `examples/quest` for two and `examples/sticks`' turns.
 - `crates/gc-studio/src/*`: the JSON parser, image conversion and dithering, the packer, text
   layout.
 - `crates/gc-studio/tests/animation.rs`: scripts' animations, frame events, signals and

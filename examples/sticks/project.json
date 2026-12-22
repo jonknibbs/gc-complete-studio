@@ -1,0 +1,34 @@
+{
+  "$schema": "../../schemas/project.schema.json",
+  "format": "gcs-project",
+  "version": 1,
+  "cart": {
+    "name": "STICKS",
+    "programId": "5717"
+  },
+  "start": {
+    "scene": "sc_wait",
+    "x": 100,
+    "y": 80
+  },
+  "player": {
+    "sprite": "sp_hero",
+    "speed": 1
+  },
+  "variables": {
+    "v_left": {
+      "name": "left",
+      "kind": "number",
+      "initial": 15
+    },
+    "v_turn": {
+      "name": "turn",
+      "kind": "number",
+      "initial": 1
+    },
+    "v_loser": {
+      "name": "loser",
+      "kind": "number"
+    }
+  }
+}
