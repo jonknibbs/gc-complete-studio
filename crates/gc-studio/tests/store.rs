@@ -74,7 +74,7 @@ fn every_example_leaves_the_store_whole() {
         assert_empty_and_signed(&sys, &name);
         played += 1;
     }
-    assert_eq!(played, 6, "the example projects");
+    assert_eq!(played, 7, "the example projects");
 }
 
 fn with_entry(sys: &mut System) {

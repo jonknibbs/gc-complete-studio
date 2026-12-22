@@ -1927,8 +1927,10 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
     }
     // The build's hash, which a HELLO carries, so two builds of a game refuse to pair: of the
     // whole source but the pictures' and samples' bytes (in their own files).
-    let hash = crc16(s.as_bytes());
-    s.push_str(&format!("LK_HASH = ${hash:04X}\n"));
+    if link {
+        let hash = crc16(s.as_bytes());
+        s.push_str(&format!("LK_HASH = ${hash:04X}\n"));
+    }
     Some((s, DataBanks { count: data_banks.len(), image_banks: data_image_banks }))
 }
 
