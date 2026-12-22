@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/objects/moving_platform",
+  "name": "Moving platform",
+  "kind": "sprite",
+  "category": "object",
+  "tags": [
+    "platformer"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "moving_platform.png": "sprites/moving_platform.png",
+    "moving_platform.json": "sprites/moving_platform.json"
+  }
+}

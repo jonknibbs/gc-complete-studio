@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/enemies/knight",
+  "name": "Knight",
+  "kind": "sprite",
+  "category": "enemy",
+  "tags": [
+    "dungeon",
+    "castle",
+    "platformer"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "knight.png": "sprites/knight.png",
+    "knight.json": "sprites/knight.json"
+  }
+}

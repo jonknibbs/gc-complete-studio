@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/enemies/floating_eye",
+  "name": "Floating eye",
+  "kind": "sprite",
+  "category": "enemy",
+  "tags": [
+    "dungeon",
+    "cave",
+    "shmup"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "floating_eye.png": "sprites/floating_eye.png",
+    "floating_eye.json": "sprites/floating_eye.json"
+  }
+}

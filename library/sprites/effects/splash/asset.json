@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/effects/splash",
+  "name": "Splash",
+  "kind": "sprite",
+  "category": "effect",
+  "tags": [
+    "platformer",
+    "beach",
+    "top-down"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "splash.png": "sprites/splash.png",
+    "splash.json": "sprites/splash.json"
+  }
+}

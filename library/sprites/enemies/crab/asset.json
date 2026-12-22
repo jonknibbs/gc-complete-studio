@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/enemies/crab",
+  "name": "Crab",
+  "kind": "sprite",
+  "category": "enemy",
+  "tags": [
+    "platformer",
+    "top-down",
+    "beach"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "crab.png": "sprites/crab.png",
+    "crab.json": "sprites/crab.json"
+  }
+}

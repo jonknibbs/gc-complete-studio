@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/hud/hud_crown",
+  "name": "HUD crown",
+  "kind": "sprite",
+  "category": "hud",
+  "tags": [
+    "rpg",
+    "platformer"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "hud_crown.png": "sprites/hud_crown.png",
+    "hud_crown.json": "sprites/hud_crown.json"
+  }
+}

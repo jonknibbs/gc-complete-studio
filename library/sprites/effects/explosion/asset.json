@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/effects/explosion",
+  "name": "Explosion",
+  "kind": "sprite",
+  "category": "effect",
+  "tags": [
+    "shmup",
+    "platformer",
+    "top-down"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "explosion.png": "sprites/explosion.png",
+    "explosion.json": "sprites/explosion.json"
+  }
+}

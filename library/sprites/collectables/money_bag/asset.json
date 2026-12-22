@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/collectables/money_bag",
+  "name": "Money bag",
+  "kind": "sprite",
+  "category": "collectable",
+  "tags": [
+    "top-down",
+    "platformer",
+    "rpg"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "money_bag.png": "sprites/money_bag.png",
+    "money_bag.json": "sprites/money_bag.json"
+  }
+}

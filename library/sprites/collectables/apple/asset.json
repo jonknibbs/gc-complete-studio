@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/collectables/apple",
+  "name": "Apple",
+  "kind": "sprite",
+  "category": "collectable",
+  "tags": [
+    "top-down",
+    "platformer",
+    "food"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "apple.png": "sprites/apple.png",
+    "apple.json": "sprites/apple.json"
+  }
+}
