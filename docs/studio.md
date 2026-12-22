@@ -775,6 +775,70 @@ and 2 (2026-12-22):
   adds at its end, tells builds apart, so two builds of a game refuse to pair.
 - A game without link play builds as before: `LINK = 0`, and no link bank.
 
+## Particles (phase 24)
+
+Milestone 0, the design (2026-12-22); the engine's side is `docs/engine.md`, Particles. The
+plan is `docs/plan.md`, phase 24.
+
+**The files.** An effect is `particles/<name>.json`, checked by
+`schemas/particles.schema.json`:
+
+```json
+{
+  "shape": { "frames": ["sparkle_0", "sparkle_1", "sparkle_2"], "ticks": 4 },
+  "burst": 8,
+  "from": { "kind": "point", "dx": 0, "dy": -4 },
+  "direction": 0, "spread": 32, "speed": [1.0, 2.5],
+  "gravity": 0.125, "drag": 4,
+  "life": [12, 20],
+  "walls": "pass",
+  "layer": "above",
+  "paused": "freeze"
+}
+```
+
+- `shape`: the frames played over each particle's life, a frame every `ticks`, the last kept
+  to its end. A frame is either a picture (1x1 to 8x8, in `particles/<name>.png`, cut like a
+  sprite sheet: `frames` are names or numbers) or a `{ "shade": 0-3, "size": 1-8 }` square,
+  which the compiler draws, so a spark needs no picture at all.
+- `burst`: how many particles a burst makes (1-16). An emitter adds `every` (ticks between
+  bursts, 1-255) and `count` (bursts in all, 0 for ever, the default).
+- `from`: `point` (the place or the actor's middle, moved by `dx`, `dy`), `box` (`w`, `h`
+  around it) or `top` (a line across the top of the camera's view: rain and snow).
+- `direction` (0-31, 0 is up, 8 right: the engine's table of 32), `spread` (0-32, the
+  directions either side picked from), `speed` (pixels a tick, a range picked from, steps of
+  1/256), `gravity` (added to the speed down each tick), `drag` (0: none, else the speed
+  loses 1/2^drag of itself each tick).
+- `life`: ticks, a range picked from (1-255).
+- `walls`: `pass`, `stop` (a particle ends in a wall) or `bounce`, from the scene's
+  collision grid.
+- `layer`: `above` the actors (the default) or `behind` them.
+- `paused`: `freeze` (the default: still while the game is paused or the text box is open)
+  or `run`.
+
+**The events.**
+
+| Event | Fields | Compiled to |
+|---|---|---|
+| `particles.burst` (Particles burst) | `effect`, and `actor`, or `x` and `y`, or `at: "touch"` | `PART 1`, `PART 0` or `PART 2` |
+| `particles.emit` (Start emitter) | `effect`, and `actor` (it follows), or `x` and `y` | `PART 3` |
+| `particles.stop` (Stop emitter) | `effect` or `actor`, or neither for all | `PART 4` |
+
+`engine.particles` is the particles alive (`ENGINE 10`). A scene's **weather**,
+`"weather": "snow"`, starts an emitter of that effect with the scene; its `from` is usually
+`top`.
+
+**The build.** Any of these sets `Gen::particles`, and the game is built with `PARTICLES =
+1`: the particle bank, the effects' table and their pictures, and the engine's hooks. The
+budget counts the pool (16) and, for each scene, the most particles its bursts, emitters and
+weather can have at once, and their blits a frame; a scene that can pass either is a
+problem in the build's report and the budget bar. A game without particles builds as before.
+
+**In the libraries.** Effects are assets like any other (phase 23): the studio's library has
+presets (a spark, a hit, an explosion, dust, smoke, fire, a sparkle, a splash, confetti,
+rain, snow and falling leaves), they go on the shelf, and **Save to My library** keeps one
+with its picture.
+
 ## Tests
 
 - `crates/gc-studio/tests/link.rs`: two consoles on an emulated cable (COMplete's `PairClock`

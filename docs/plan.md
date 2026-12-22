@@ -25,7 +25,7 @@ the BIOS's store, is done (2026-12-17): a studio game no longer wipes the consol
 Phase 23, a starter library for new users (assets to browse and add, props drawn into the
 background, example backgrounds), is done (2026-12-18). Phase 24, particle effects
 (bursts, emitters and weather drawn by the engine, designed in the editor), is planned
-(2026-12-17). Phase 26,
+(2026-12-17); its design, milestone 0, is done (2026-12-22). Phase 26,
 link play and online play over the link port, is planned too (2026-12-17), and so is phase 27,
 a HUD (text, values, bars and icons that keep themselves up to date, 2026-12-18), and phase
 28, drawing walls faster (shapes, copy and paste, wall stamps, and the wall grid over a
@@ -895,13 +895,22 @@ emulator's DMA model, and the budget bar said so before Play.
 
 | # | What | State |
 |---|---|---|
-| 0 | The pool, the drawing, the code's place, the random generator and the files: (a)-(e) above, written in `docs/engine.md` and `docs/studio.md` | Planned |
+| 0 | The pool, the drawing, the code's place, the random generator and the files: (a)-(e) above, written in `docs/engine.md` and `docs/studio.md` | Done (2026-12-22) |
 | 1 | Bursts in the engine: the pool, moving, gravity and drag, life and frames over life, drawing and restoring on both pages, cut at the screen's edges and the scene's, and right while the camera scrolls; PBURST from a script at a point or an actor | Planned |
 | 2 | Emitters and weather: PEMIT and PSTOP, an emitter following an actor (and stopping when it's removed), a rate in ticks, a total or for ever; a scene's weather started with the scene and spread across the camera's view; walls (stop, bounce, pass) from the collision grid | Planned |
 | 3 | The compiler: `particles/` files and their errors, the events (**Particles burst**, **Start emitter**, **Stop emitter**) and the scene's **Weather**; the build's summary and the budget bar count the pool, the emitters a scene can have at once and their blits a frame at the worst, with a problem when a scene's effects can pass the pool or the frame | Planned |
 | 4 | The Particles editor: a view per effect with a property for each setting (grouped: shape, how many, where from, motion, life), the particle sheet drawn in the pixel editor, and a live preview on the console's screen at its size and shades, over a background picked from the project, with Burst again, emitters running, and the pool's use and the frame's blits shown as it plays; changes seen at once | Planned |
 | 5 | Presets and kits: a spark, a hit, an explosion, dust, smoke, fire, a sparkle, a splash, confetti, rain, snow and falling leaves, in the studio's library with thumbnails that play; **+ Coin**, **+ Enemy** and the platformer's landing use them; particle effects on the shelf and in My library like other assets | Planned |
 | 6 | Tests and the book: a burst in the emulator matches the editor's preview frame for frame, and the screen is the background and actors again after it (`crates/gc-studio/tests/particles.rs`, both BIOSes); an emitter on an actor that walks and is removed, weather while the camera scrolls, the pool full, particles frozen while paused and through a scene change; the frame budget at an effect's worst in the emulator's DMA model; the Particles editor driven in the window (`tests/particles.rs` in gc-editor); a tutorial, "Sparks and smoke", played by `tests/tutorials.rs`, and the book's page on particles | Planned |
+
+Decided in milestone 0 (2026-12-22), with the user: a pool of **16 particles**, and a
+particle made while the pool is full is **dropped** (never one already showing). The RAM
+this section first counted on, `F0FE-F3FB`, has since gone to objects and the HUD, so the
+particles take `F400-F57F` from phase 15's user RAM, in games with particles only, leaving
+it `F580-F5FF` in those. The three opcodes planned became one, `PART` (87), with a byte
+saying which, as `LINK`; the particle code is a bank of its own at MMU3, as link play's; and
+particles have their own generator, seeded at each scene's start, so the game's `rng` and
+link play's lockstep are untouched.
 
 It needs phase 23's libraries only for milestone 5's presets, and phase 15's user RAM only
 for how much of the spare RAM the pool may take, so it can start with either. The phase 15

@@ -155,6 +155,7 @@ battery RAM kept and loads the save; `layout.rs` checks every block is inside `E
 | `F0FE-F1FF` | `cur_room` and the objects' places, 4 bytes each (Objects, below) |
 | `F200-F2AA` | the objects' working bytes, the inventory's menu and its names, and TAP's (Objects, below) |
 | `F2AB-F3FB` | the HUD: its state and the view, 16 elements of 10 bytes, 144 bytes of their text and pictures' bytes, their 16 ids and the hidden flag (HUD, below) |
+| `F400-F57F` | particles, in a game with them: the pool of 16, the emitters and the generator (Particles, below), in phase 15's user RAM |
 | `F600-F7FF` | link play, in a game with it: the link's state, both consoles' inputs and the UART's two rings (Link play, below), in the top half of the RAM left to the game |
 
 Actor layout, offsets in `ram.s`:
@@ -1813,6 +1814,98 @@ Both players move, the same on both consoles; a slow cable makes ticks wait and 
 step; a lost burst of input is asked for again; a desync is caught; player 2 talks
 (`engine.who` 2) and only player 2 closes the text box; `examples/quest` plays for two and
 `examples/sticks` takes turns.
+
+## Particles (phase 24, milestone 0: the design, 2026-12-22)
+
+Sparks, smoke, dust and weather, drawn by the engine without spending actors. Decided with
+the user: a pool of **16 particles**, and when it is full a new particle is **dropped** (an
+effect already on the screen never loses one early). The rest follows from the hardware:
+there are no sprites, so each particle is a small picture blitted with transparency onto the
+back page and restored from the background two frames later, as an actor is; that is two
+blits a particle a frame.
+
+All of it is assembled only when `PARTICLES` is 1, which the compiler sets for a game that
+uses an effect (an event, or a scene's weather), as `LINK` is for link play. A game without
+particles is byte for byte what it was.
+
+**(a) The pool.** The particles' RAM is `F400-F57F`, the first 384 bytes of the 512 left to
+phase 15's user RAM, in a game with particles only (the other 128, `F580-F5FF`, stay phase
+15's; a game without particles keeps all 512). It is battery RAM, so boot clears it. It starts
+with 16 records of 20 bytes (320):
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | 1 | `P_LIFE`: ticks left; 0 is a free record |
+| 1 | 1 | `P_FX`: the effect (an index into the particle bank's effect table) |
+| 2 | 3 | `P_X`: world x, high, low, fraction (8.8 on a 16-bit world) |
+| 5 | 3 | `P_Y`: world y, the same |
+| 8 | 2 | `P_VX`: speed across, 8.8 pixels a tick, signed |
+| 10 | 2 | `P_VY`: speed down |
+| 12 | 1 | `P_FRAME`: the effect's frame showing |
+| 13 | 1 | `P_FT`: ticks left on it |
+| 14 | 3 | the rectangle drawn on page 0: x, y, w and h in a byte (4 bits each; w 0: none) |
+| 17 | 3 | the same on page 1 |
+
+After the pool: 4 **emitters** of 10 bytes (the effect, the actor it follows or `$FF`, a world
+x and y, the ticks between particles and the ticks to the next, the particles left (a word, 0:
+for ever)), the particle generator (2), the particles alive (1), and `p_drop` (2), the
+particles dropped with the pool full, for the tests and Play's watch: about 370 bytes.
+
+**(b) The drawing** (`draw_page`). When the page is drawn in full (the camera moved), the
+particles' rectangles on it are forgotten with the actors'. Otherwise, after the actors'
+restores, each particle's rectangle on this page is restored the same way (`bg_blit`, not
+under the text box, `pt_mark` for printed text) and forgotten. Then an effect drawn **behind**
+draws before the actors, and the default, **above**, after them and before the printed text,
+which stays on top. Each particle is cut at the screen's edges and the view's (`clip`, as
+`draw_actor`), its rectangle kept for its page, and drawn with a transparent blit from its
+frame. Particles don't go behind scenery in front (phase 30): behind means behind the actors
+only. Restores aren't merged in milestone 1: 16 particles cost at most 32 blits a frame on
+top of the actors'. What a blit's fixed cost means against its size waits on the calibration
+ROM; until then the emulator's DMA timing (as `tests/hud_cost.rs` uses it) gives the cost,
+and milestone 6 measures a scene at its effects' worst.
+
+**(c) The code's place.** A **particle bank** of its own, run at `$6000` through MMU3, as the
+link bank is: the engine's banks are kept for the engine, and are nearly full (link play alone
+adds 273 bytes to them). It holds the particle code, the effect table and a table of 32
+directions (sine and cosine, signed bytes), so it reads no table of the engine's. It calls
+only engine routines below `$6000` in bank `$20`: `bg_blit`, `dma_go`, `clip`, `under_box`,
+`pt_mark`, `add_signed` and `cell_at` (with the collision grid mapped at MMU4), which
+`layout.rs` will hold there. The engine enters it through farcalls, each in `.if PARTICLES`:
+boot (clear the pool), the scene's start (clear the pool and the emitters, start the
+weather), `update` (move: after the actors and the checks, not while paused, nor while the
+text box is open unless the effect says so), and `draw_page` (forget, restore, draw behind,
+draw above). The particle pictures are in an image bank like the sprites' frames, so a blit
+needs only DMBR and the frame's place.
+
+One opcode, **`PART`** (87), and a byte saying which, as `LINK`:
+
+| Which | Operands | What |
+|---|---|---|
+| 0 | the effect, x and y (words, world) | A burst at a point |
+| 1 | the effect, an actor | A burst at an actor (its hitbox's middle, with the effect's offset) |
+| 2 | the effect | A burst at the last place touched |
+| 3 | the effect, an actor or `$FF` with x and y | Start an emitter (none free: nothing) |
+| 4 | the effect or `$FF`, an actor or `$FF` | Stop the emitters of that effect, or following that actor, or all |
+
+The op table grows to 88 entries in a game with particles, with a placeholder at 86 when it
+has no link play. **`engine.particles`** (`ENGINE` 10) is the particles alive.
+
+**(d) The random generator.** Particles take their own, `p_rng`, the engine's 16-bit Galois
+LFSR (taps `$B400`, as `random`) set to `$ACE1` when a scene starts. The game's `rng` is
+untouched, so adding a sparkle changes no random event of the game, and link play stays in
+step (both consoles start each scene with the same `p_rng`, and particles never feed back into
+logic). The editor's preview runs the same steps in Rust (`gc_studio::particles`): the same
+LFSR from the same seed, the same 8.8 arithmetic in the same order (speed from the direction
+table times the speed, gravity added to the speed down each tick, drag as the speed less
+itself shifted right, then the move), so a burst in the preview and on the console are the
+same frame for frame.
+
+Each tick, for each particle alive: drag, gravity, move; with walls set to stop or bounce, a
+move into a solid cell of the collision grid ends the particle (stop) or turns that speed
+round (bounce); one that leaves the scene ends. Its frame steps every `P_FT` ticks through the
+effect's frames, the last kept to its end. Then each emitter whose timer runs out makes a
+particle (or the effect's burst count of them), following its actor (stopping if the actor
+is gone) or the camera's top edge for weather.
 
 ## Milestone 1 (2026-11-30)
 
