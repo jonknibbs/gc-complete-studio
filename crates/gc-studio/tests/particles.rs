@@ -241,3 +241,60 @@ fn the_screen_is_whole_again_after_a_scroll_full_of_particles() {
     let differ = with.iter().zip(&without).filter(|(a, b)| a != b).count();
     assert_eq!(differ, 0, "pixels left by particles");
 }
+
+/// What 16 particles cost the CPU, measured with the emulator's DMA timing model on (a blit
+/// charges a machine cycle a pixel): the cycles from each entry into the particle bank to its
+/// return, a frame, for squares of `size`, on a still screen (each particle restored and drawn
+/// again every frame). Hardware numbers wait on the calibration ROM (docs/calibration.md).
+fn cost(size: u8) -> [f64; 4] {
+    let fx = format!(
+        r#"{{ "format": "gcs-particles", "version": 1, "id": "fx_m", "name": "M",
+  "shape": {{ "frames": [{{ "shade": 3, "size": {size} }}] }}, "burst": 16, "spread": 32, "speed": 0.25, "life": 255 }}"#
+    );
+    let events = r#"{ "id": "d", "type": "control.wait", "ticks": 60 },
+        { "id": "b", "type": "particles.burst", "effect": "fx_m", "x": 100, "y": 80 }"#;
+    let b = compiled(&with_effects(events, &[&fx]));
+    let bank = b.sym.lines().find(|l| l.ends_with(" pa_tick")).map(|l| u8::from_str_radix(&l[..2], 16).unwrap()).unwrap();
+    let entries: Vec<u16> = ["pa_tick", "pa_forget", "pa_restore", "pa_draw"].iter().map(|n| b.label(n).unwrap()).collect();
+    let mut sys = common::launch(&b.rom, |sys| sys.set_dma_timing(true));
+    for _ in 0..200 {
+        sys.run_frame();
+    }
+    assert_eq!(sys.peek(POOL + P_SIZE * PA_MAX as u16 + 2), 16, "16 alive");
+    let mut spent = [0u64; 4];
+    let mut open: Option<(usize, u16, u64)> = None;
+    let frames = 120;
+    let start = sys.frame();
+    while sys.frame() < start + frames {
+        let (pc, sp) = (sys.cpu().pc, sys.cpu().sp);
+        match open {
+            Some((i, entry_sp, t)) if sp > entry_sp => {
+                spent[i] += sys.cycles() - t;
+                open = None;
+            }
+            None if sys.peek(0x27) == bank => {
+                if let Some(i) = entries.iter().position(|&e| e == pc) {
+                    open = Some((i, sp, sys.cycles()));
+                }
+            }
+            _ => {}
+        }
+        sys.step();
+    }
+    spent.map(|c| c as f64 / frames as f64)
+}
+
+#[test]
+fn what_16_particles_cost() {
+    // A vblank's machine cycles: 5.5296 MHz / 59.73 Hz.
+    let vblank = 5_529_600.0 / 59.73;
+    for size in [1, 2, 4, 8] {
+        let [tick, forget, restore, draw] = cost(size);
+        let all = tick + forget + restore + draw;
+        eprintln!(
+            "16 squares of {size}x{size}: moving {tick:>6.0}, restoring {restore:>6.0}, drawing {draw:>6.0} (+{forget:.0}) cycles a frame: {all:>6.0}, {:.1}% of a vblank",
+            100.0 * all / vblank
+        );
+        assert!(all < vblank, "16 particles take {all:.0} cycles a frame");
+    }
+}

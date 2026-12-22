@@ -79,6 +79,7 @@ lockstep, Play two) are done the same day.
 | 31 | Guessing the walls from the picture | Planned (2026-12-20; §4), to explore: a scene's walls guessed from its background (contrast and edges, enclosed shapes, the layers and stamps it was built from, the scene's kind), measured first against the examples' hand-painted walls, then shown as a ghost to fix and apply |
 | 32 | A headless mode for AI agents | Planned (2026-12-20; §4): everything a person does in the editor done from the command line or by an agent (commands with `--json`, maybe an MCP server): games from starters, scenes, actors, scripts and the library; checks and the budget as JSON; the cart played headless with scripted input, screenshots and the watch; a guide for agents made from the schemas; an open editor reloading an agent's changes as one undo step |
 | 33 | Actors' behaviour | Done (2026-12-21; §4): a patrol between two points (its far point dragged on the canvas) and paths of up to 16 points, running away from the player (`flee`), and noticing the player within a distance (ahead only, if wanted) to chase, flee, stand or move another way, run a script, and give up and walk back once they get away or after a time; a Set movement event, and `guard.near` and `guard.sees` in expressions |
+| 34 | A CPU budget | Planned (2026-12-22; §4), to explore: what each thing in a scene costs the CPU a frame (actors and how they move, scripts, particles, the HUD, printed text, scrolling, link play), measured in the emulator, added up per scene against the frame and shown on the budget bar and in the scene's inspector, with a problem when a scene can drop frames |
 
 ## 1. What exists today
 
@@ -1414,6 +1415,50 @@ The parts first left for later, done the same day:
 | 8 | Paths (`movement.type` `path`, `points`, `loop`): up to 16 points after its start, back the way it came or round, in the scene's data with an end marker that sends it round again (`path_step`, APATH; the point's address in `A_LIFE`); a point it can't reach is passed by; points kept with any movement, for Set movement's path; the points dragged on the canvas | Done |
 | 9 | Giving up after a time (`notice.giveUp`, 1-60 seconds, in 16-tick beats): then `S_TIRED` until the player is out of its distance, so it doesn't notice them again at once | Done |
 | 10 | Tests: `gc-studio/tests/actors.rs` (paths back and round, a point it can't reach, a path guard that chases and goes back to its path, Set movement in both kinds of scene, the near condition, giving up, the checks), `tests/editor/behaviour.rs` (a path's points dragged, giving up, a Set movement event), the model's and expressions' unit tests | Done |
+
+### Phase 34 milestones (planned 2026-12-22): a CPU budget, to explore
+
+Asked for while measuring phase 24's particles: 16 particles take about 63% of a frame in the
+emulator (about 3,600 cycles each a frame, nearly all of it per particle rather than per
+pixel), and nothing in the editor says so. The budget bar counts what the cart and RAM hold
+(banks, frames, bytes) and phase 27's HUD has an estimate of its worst picture, but nothing
+adds up what a scene asks of the CPU. Someone building a scene should see, before Play, that
+it will slow down, and what to take out.
+
+A frame is about 92,600 machine cycles (5.5296 MHz at 59.73 Hz). A tick of logic and the
+picture both come out of it; past it, the engine runs ticks late (up to `MAX_CATCH_UP`) and
+shows fewer pictures. Hardware numbers wait on the calibration ROM; until then the emulator's
+cycle counts and DMA timing model (`System::set_dma_timing`, as `tests/hud_cost.rs` and
+`tests/particles.rs` use it) are the measure, and the figures are settings, not constants.
+
+The first measurements are in `docs/cpu-costs.md` (2026-12-22, from
+`crates/gc-studio/tests/cpu_cost.rs`): a scene starts to slow down at about 60-65% of a frame
+busy on average, a standing actor costs about 4% of a frame, a moving one 5-9%, a particle
+4-5%, and a sample playing 36%. Its "Possible improvements" lists sixteen ways to make the
+engine cheaper, from per-routine profiles; the small ones (skipping touch, empty slots, a
+silent sound driver, cheap checks first) are worth about 6% of a frame in every game, and
+leaving still actors undrawn is the largest.
+
+To explore and build on:
+
+- **The costs.** Measure in the emulator what each part costs a frame, as a fixed part and a
+  part per thing: the engine's frame with nothing in it; scrolling (a full redraw); an actor
+  drawn and restored, by its size; each movement type and the player's; a script thread's
+  tick and its common events; animated areas; scenery in front; particles (per particle, per
+  emitter); the HUD (phase 27's estimate); printed text; samples and music; link play's tick.
+  A test per figure, so a change to the engine that makes one dearer shows (each within a
+  tolerance, as the HUD's estimate is within 5%).
+- **A scene's worst frame.** The compiler adds up a scene's costs at their worst (every actor
+  on the screen, every emitter running, the pool full, the camera moving) into
+  `Build::usage`, per scene: a figure, a share of the frame, and its biggest parts.
+- **Where it shows.** The budget bar gains a CPU meter for the scene open; the scene's
+  inspector lists what costs most; a problem when a scene's worst passes the frame (or a
+  share of it set in Game settings), naming what to cut. Play's watch could show the frame's
+  real cost as it runs, measured, beside the estimate.
+- **What it changes.** With the costs known, the engine's dearest paths are the ones worth
+  making faster (particles first: restoring through a small-rectangle path rather than
+  `bg_blit`, and less looked up per particle each frame), and limits like the particle pool
+  or the actor slots can be judged by what a scene can afford rather than fixed.
 
 ## 5. Testing
 
