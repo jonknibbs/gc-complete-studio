@@ -753,8 +753,28 @@ passes 30%.
 **Planned (milestone 4).** The library's tall pieces (trees, houses, fences, tables, pillars)
 get foot lines and **Stands in front** in a new revision.
 
+## Link play (phase 26)
+
+The design is `docs/link.md`, the engine's side `docs/engine.md`, Link play. Milestone 1
+(2026-12-22):
+
+- **Events**: `link.wait` (Wait for player 2), with an optional `lost` scene (to go to if B
+  gives up or the link is lost later), compiled to `LINK 0` with the scene and `LINK 1`;
+  `link.close` (back to one player), `LINK 2`.
+- **Engine values**: `engine.link` (the link's state, 0-5) and `engine.linked` (1 while
+  linked: `engine.link == 2`).
+- **The build**: any of these sets `Gen::link`, and the game is built with `LINK = 1`: the
+  link bank (`engine/link.s`) in the save bank's other half, and the engine's link hooks.
+  `LK_PID` is the program id; `LK_HASH`, a CRC-16 of the generated source, which the build
+  adds at its end, tells builds apart, so two builds of a game refuse to pair.
+- A game without link play builds as before: `LINK = 0`, and no link bank.
+
 ## Tests
 
+- `crates/gc-studio/tests/link.rs`: two consoles on an emulated cable (COMplete's `PairClock`
+  and `Cable`): finding each other and taking seats, staying linked with nothing lost,
+  pulling the cable, a lone console's HELLOs and B giving up, another game or build refusing
+  to pair, and samples silent while linked.
 - `crates/gc-studio/src/*`: the JSON parser, image conversion and dithering, the packer, text
   layout.
 - `crates/gc-studio/tests/animation.rs`: scripts' animations, frame events, signals and

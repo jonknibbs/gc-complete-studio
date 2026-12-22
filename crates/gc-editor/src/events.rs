@@ -73,6 +73,8 @@ pub const KINDS: &[Kind] = &[
     k("input.wait", "Wait for a button", "Input"),
     k("input.attach", "When a button is pressed", "Input"),
     k("input.detach", "Forget a button", "Input"),
+    k("link.wait", "Wait for player 2", "Link"),
+    k("link.close", "Back to one player", "Link"),
     k("sound.music", "Play music", "Sound"),
     k("sound.stop_music", "Stop the music", "Sound"),
     k("sound.effect", "Play a sound effect", "Sound"),
@@ -86,7 +88,7 @@ pub const KINDS: &[Kind] = &[
     k("raw.bytecode", "VM bytecode", "Other"),
 ];
 
-pub const GROUPS: [&str; 10] = ["Text", "Control", "Variables", "Actors", "Objects", "Scene", "Input", "Sound", "Save", "Other"];
+pub const GROUPS: [&str; 11] = ["Text", "Control", "Variables", "Actors", "Objects", "Scene", "Input", "Link", "Sound", "Save", "Other"];
 
 pub fn kind(ty: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.ty == ty)
@@ -161,6 +163,7 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
         "text.print" => json!({ "text": "PRESS START", "row": 9 }),
         "text.clear" => json!({}),
         "hud.show" | "hud.hide" => json!({}),
+        "link.wait" | "link.close" => json!({}),
         "menu" => json!({ "options": [{ "text": "Start" }, { "text": "Options" }], "row": 7, "var": number }),
         "scene.change" => {
             let s = model::scenes(p).first().map_or(String::new(), |s| s.id().to_owned());
@@ -346,6 +349,14 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
                 None => format!("{verb} the HUD"),
             }
         }
+        "link.wait" => match e["lost"].as_str() {
+            Some(id) => {
+                let name = model::scene_by_id(p, id).map_or_else(|| format!("?{id}"), |s| s.name().to_owned());
+                format!("Wait for player 2 (given up or lost: go to {name})")
+            }
+            None => "Wait for player 2".into(),
+        },
+        "link.close" => "Back to one player (close the link)".into(),
         "text.clear" => {
             let (from, to) = (e["from"].as_i64().unwrap_or(0), e["to"].as_i64().unwrap_or(gc_studio::engine::PT_ROWS as i64 - 1));
             if from == 0 && to == gc_studio::engine::PT_ROWS as i64 - 1 {

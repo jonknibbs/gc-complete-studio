@@ -21,7 +21,7 @@ packets or desyncs. The engine's driver follows it.
 |---|---|
 | The UART driver | The engine's own, interrupt-driven, in a link bank; no BIOS services |
 | Timer0 | The link's while the link is open; sample effects are silent until it closes |
-| Overruns during blits | Flow control on a handshake line, so no byte arrives while a blit masks the UART |
+| Overruns during blits | `dma_go` serves the UART while it waits for a blit (milestone 1); flow control on a handshake line only if hardware shows overruns |
 | Link play | Lockstep on inputs, 2 ticks of delay on a cable; no rollback |
 | The screen | Shared: both consoles show the same picture, the camera following player 1 |
 | Text boxes and choices | Answered by the player who started the script |
@@ -47,18 +47,20 @@ every 448 µs: **2,477 CPU cycles a byte, 37 bytes a frame** each way (CPU 5.53 
 frames a second). Whether a real console holds that rate is for hardware (g).
 
 **Where the code goes.** The engine's banks have 14 bytes to spare (10,226 of 10,240), so
-nearly all of it goes in banks of its own, as the motion, text and save banks do:
+nearly all of it goes in a bank of its own, as the motion, text and save banks do, and only
+in a game whose scripts use link play (the compiler's `LINK`; `.if LINK` in the engine):
 
-- the **UART handler**, about 100 bytes, assembled at `$4000` in a bank of its own, since
-  the stub maps `$A5`'s bank at MMU2. It moves bytes between the UART and two rings and
-  does nothing else. The rest of that bank holds data the compiler places there;
+- the **UART handler** (`uart_irq`) and `lk_next`, about 90 bytes, in the engine bank below
+  `$6000`, since the stub maps `$A5`'s bank at MMU2. They move bytes between the UART and
+  two rings and do nothing else. (Milestone 0 thought of a bank of its own assembled at
+  `$4000`; the engine bank is simpler, and `dma_go` calls the handler too.)
 - the **link bank** at `$6000` through MMU3, like the motion bank: the handshake, the
-  packets, lockstep, the screens, and the online messages later. It is reached through one
-  far call from the main loop and the opcodes, as AMOVET's group is (`amo`, `engine.md`).
+  packets, and later lockstep and the online messages. It is reached through three far
+  calls: boot's `lk_boot`, the tick's `lk_tick` and the `LINK` opcode's `lk_op`.
 
-Games without link or online play get neither bank. They pay only the few bytes of hooks
-in the engine bank, and milestone 1 finds those bytes by moving something out first, as
-phases 12 and 33 did.
+A game without link play has none of it: its engine is byte for byte what it was. A game
+with it has 184 more bytes in the engine's banks (`layout.rs` allows 192 over the budget)
+and the link bank, 906 bytes of a budgeted 2,048.
 
 **RAM.** The engine's RAM, `E004-F3FB`, has 6 bytes free (`E8FA-E8FF`). The link takes
 `F700-F7FF`, the top quarter of the 1 KiB left to the game (`F400-F7FF`, phase 15's user
@@ -67,11 +69,13 @@ RAM, still unused), so phase 15 keeps `F400-F6FF` in one piece:
 | Bytes | What |
 |---|---|
 | 64 | the receive ring |
-| 32 | the transmit ring |
-| 2 x 8 x 3 | inputs for 8 ticks for each player: the pad, `pad2` and the touched cell |
-| 16 | each slot's tick tag and the hash received with it |
-| 12 | the packet being received and the one being sent |
-| about 40 | state: the link's state, the seat, the link tick, delay, timers, counters (waits, bad packets, resends, desyncs), the hash, player 2's slot and trigger bits |
+| 64 | the transmit ring |
+| 20 | the packet being received and the one being queued |
+| about 25 | state: the link's state, the seat, IE0 as it runs, the lost scene, both HELLO numbers, timers, the bad-packet and lost-byte counters, the rings' heads and tails |
+
+Milestone 2 adds the inputs for 8 ticks for each player (the pad, `pad2` and the touched
+cell, with each slot's tick tag and hash: about 64 bytes), the link tick, the delay and the
+desync counters, in the same 256 bytes.
 
 **Overruns.** The engine's `dma_go` masks every interrupt but DMA's while a blit runs, as
 the BIOS's blit routine does. The UART keeps one received byte: a byte that arrives during
@@ -80,28 +84,27 @@ not yet measured on hardware: `calibration.md`), a 48x48 blit lasts about one by
 full-screen background (32,000 pixels) about 13. A scene change draws two of those. So the
 engine can't simply hope the bytes miss the blits.
 
-The fix is **flow control on a handshake line**, which the cable carries (P3.1, RTS, to the
-other console's P3.3, DSR):
+**What the engine does (milestone 1).** In a game with link play, `dma_go` enables the
+UART's request as well as DMA's while it waits for a blit, so a byte arriving wakes its
+`halt`. With interrupts still off, it runs the handler itself (`call uart_irq`), clears the
+request and halts again until DMA's request comes. A byte is then taken within a few
+instructions of arriving, however long the blit. Whether the CPU can take an interrupt
+while a transfer runs is not known for a real console. If it is stalled for the whole
+transfer, bytes can still be lost on hardware. The handler counts every lost byte (the
+UART's overrun bit, or the receive ring full) in `lk_over`, so the first hardware run will
+show it.
 
-- the receiver holds its ready line low while it can take bytes, and lets it go high
-  around each blit of more than about 1,000 pixels (`dma_go` knows the size);
-- the sender starts a byte only while its DSR reads low, from the transmit interrupt. When
-  the line is high it stops, and the Timer1 tick, and the end of each of its own blits,
-  start it again;
-- a byte already on the wire when the line goes high still arrives, into the empty
-  receive register. One byte can't overrun.
+**What the emulator can't show.** COMplete completes a DMA transfer as soon as it starts
+and charges its time as bus contention afterwards, with interrupts on. So in the emulator
+a blit never holds a byte off, and no test there can make a blit cause an overrun. The
+emulator tests check that nothing is lost (`lk_over` and `lk_bad` stay 0 over ten seconds
+linked), not this case.
 
-The cost is a bit set and cleared around large blits and a bit tested a byte. Traffic is
-far under the pipe (below), so the pauses only add a little latency, which the input delay
-covers. With no cable both lines read high, so an unplugged console looks "not ready" and
-nothing is sent into the void.
-
-Milestone 1 measures it with COMplete's loopback peer and two paired consoles: overruns
-(none allowed) and the handler's cycles while the engine draws a full scene, scrolls and
-changes scene, with the peer sending as fast as the line allows. It also tries leaving the
-UART's interrupt on during blits (re-halting until DMA's request comes). If that measures
-clean in the emulator, it is kept as well, but the ready line stays as the guarantee,
-since whether a real console takes interrupts during a transfer is unknown.
+**If hardware shows overruns**, the fallback is **flow control on a handshake line**, which
+the cable carries (P3.1, RTS, to the other console's P3.3, DSR). The receiver lets its
+ready line go high around long blits. The sender starts a byte only while its DSR reads
+low, and its tick starts it again. The pins are already driven: the link holds both of its
+lines low while open.
 
 ## (b) Timer0
 
@@ -112,12 +115,13 @@ at 152 baud. At the link's setting Timer0 compares every 7 peripheral clocks, 71
 too often to interrupt. There is no other timer to move samples to: Timer1 is the tick and
 the clock timer is the BIOS's.
 
-So **samples are silent while the link is open.** `smp_start` returns at once when the link
-holds Timer0, and opening the link stops a sample that is playing (the DAC ramps down as at
-its end). Music is unaffected: it is the sound chip's channels, stepped by the tick. The build
-warns when a scene that can be linked plays a sample effect, and the editor's sound picker
-marks samples "silent in link play". Online play holds Timer0 only while connected, so a
-game's samples play again once it disconnects.
+So **samples are silent while the link is open.** `smp_start` returns at once while the
+link holds Timer0 (searching or linked), and opening the link cuts a sample that is playing
+(the DAC to 0 and the chip back to the music). Music is unaffected: it is the sound chip's
+channels, stepped by the tick. Once the link closes, or is lost, samples play again
+(`tests/link.rs`). A build warning for sample effects in a linked game, and a mark in the
+editor's sound picker, are left for milestone 2. Online play holds Timer0 only while
+connected.
 
 ## (c) Lockstep
 
@@ -182,26 +186,29 @@ jump. Noticing the player and `near` look at the nearer of the two. Shmups keep 
 in this phase. All of this needs room in the engine bank, and milestone 2 starts by finding
 it.
 
-**Joining.** **Wait for player 2** (an event with a scene to go to and a scene to go to if
-the link is lost) shows the search screen while both consoles send HELLOs. When each has
-the other's HELLO and they match (below), the console with the lower HELLO number is player
-1. It sends its variables, flags, objects' places and the level (about 900 bytes, half a
-second at the line's speed, with the ready line pacing it). Then both start the named scene
-at link tick 0, with the seed agreed. Whatever each console did before it waited, they
-start the same.
+**Joining.** **Wait for player 2** (`link.wait`, with a scene to go to if it's given up or
+the link is lost) waits while both consoles send HELLOs. There is no search screen of the
+engine's: the scene the event is in goes on, so a game shows its own, and can say what
+`engine.link` says (searching, another game, another build). When each has the other's
+HELLO and they match (below), the console with the lower HELLO number is player 1
+(milestone 1). From milestone 2, player 1 then sends its variables, flags, objects' places
+and the level (about 900 bytes, half a second at the line's speed), and both start the
+next scene at link tick 0 with the seed agreed. Whatever each console did before it
+waited, they start the same.
 
 **When a byte is late or lost.**
 
-- *Late*: the tick waits. After 2 seconds of waiting the search screen shows "waiting for
-  player 2". After 10 seconds, or at once when both handshake lines go high (the cable
-  pulled), the link closes and the game goes to the Wait event's lost scene.
+- *Late*: the tick waits (milestone 2). After 2 seconds with nothing heard (milestone 1:
+  linked consoles send an ALIVE every 20 ticks), or at once when the other console's DTR
+  goes high (the cable pulled, or it closed its link), the link closes and the game goes to
+  the Wait event's lost scene.
 - *Corrupt*: packets are a fixed size with a type byte and a checksum (as the ring's). On a
   bad one the receiver drops bytes until it lines up again, and asks for a resend from the
   tick it lacks. Each console keeps its last 8 ticks of input, more than D, for resends. The
   ring found a lost byte fatal (7.6), so the resend has to be there before hardware.
 
-**Is player 2 here** is a condition: the link is open and the far console answered within
-the last second.
+**Is player 2 here** is `engine.linked`: 1 while linked. Being linked means the other
+console has been heard within the last two seconds and its DTR is low.
 
 ## (d) The messages
 
@@ -210,18 +217,23 @@ to check in the handler's spare time, and easy to line up after a bad byte.
 
 | Packet | Bytes |
 |---|---|
-| HELLO | `F0`, protocol version, program id (2), build hash (2), HELLO number (2), D, sum |
-| START | `F1`, the seed (2), D, sum, then the state copy: length (2), the bytes, a CRC-16 |
-| INPUT | `E0` + the tick's low 4 bits, pad, `pad2`, touched cell (`FF`: none), hash byte, sum |
-| RESEND | `F2`, the tick wanted (low byte), sum |
-| BYE | `F3`, sum |
+| HELLO | `F0`, protocol version, program id (2), build hash (2), HELLO number (2), heard (1 once it has heard the other console), sum |
+| ALIVE | `F4`, sum: every 20 ticks while linked |
+| START | `F1`, the seed (2), D, sum, then the state copy: length (2), the bytes, a CRC-16 (milestone 2) |
+| INPUT | `E0` + the tick's low 4 bits, pad, `pad2`, touched cell (`FF`: none), hash byte, sum (milestone 2) |
+| RESEND | `F2`, the tick wanted (low byte), sum (milestone 2) |
+
+The checksum is the packet's other bytes added up, XOR `$5A`, as the ring demo's. A
+console leaving says nothing: its DTR going high says it.
 
 - The **program id** is the cart header's. The **build hash** is a CRC the compiler takes
-  over the game's data and scripts, so two builds of the same game refuse to pair. The
-  search screen says "a different game" or "a different version".
+  over the game's whole source (`LK_HASH`: CRC-16/CCITT of everything but the pictures' and
+  samples' bytes), so two builds of the same game refuse to pair. `engine.link` says 3 for
+  another game, 4 for another build, and the search goes on.
 - An INPUT is 6 bytes a tick, 362 bytes a second of the line's 2,200.
-- The two handshake lines: P3.0 (DTR, to the other's CTS) low while the link is open
-  ("here"), P3.1 (RTS, to the other's DSR) low while ready to take bytes (above).
+- The two handshake lines: P3.0 (DTR, to the other's CTS) and P3.1 (RTS, to the other's
+  DSR) are driven low while the link is open, and go back to inputs, reading high, when it
+  closes. Linked, a CTS that reads high loses the link at once.
 
 **Online play** uses COMplete's `gc-link` online protocol (its `online-plan.md` §6): frames
 with a CRC, sequence numbers, acknowledgements, resends and credits, so the gateway never
@@ -281,9 +293,19 @@ online only through the gateway.
 
 Milestone 1 (the driver, the handshake, Wait for player 2, Is player 2 here, the search and
 lost screens) and milestone 2 (lockstep, player 2, Play two, the examples) need nothing new
-from COMplete: `gc-cli link` and `gc_host::link` already pair two consoles. They start
-next. Milestone 1's first job is the room in the engine bank. Its "done when" includes the
-overrun measurement above.
+from COMplete: `gc_host::link`'s `PairClock` and `Cable` at the pinned tag already pair two
+consoles.
+
+**Milestone 1 is done (2026-12-22).** The link bank (`engine/link.s`), the handler in the
+engine bank, the `LINK` opcode (86) and `engine.link` (9), `link.wait` and `link.close`,
+`engine.linked`, the editor's Link events, and `crates/gc-studio/tests/link.rs`: two
+consoles find each other and take seats and stay linked for ten seconds with nothing lost;
+pulling the cable loses the link at once and goes to the lost scene; a lone console says
+HELLO every half second and B gives up; another game or build refuses to pair; and samples
+are silent while linked and play once the link closes. They pass under the console's BIOS and the open BIOS.
+What it left to milestone 2: making room in the engine bank for player 2 (a game with link
+play runs 184 bytes over the engine's budget, which `layout.rs` allows for now), and the
+build warning for samples.
 
 Milestone 2 drops **Send** and **On received** for link play: under lockstep both consoles
 already run the same scripts on the same inputs, so a value one sends, the other has.

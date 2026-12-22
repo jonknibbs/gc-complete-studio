@@ -60,6 +60,9 @@ start:  di
 .clr:   mov (rr0)+, r2
         cmpw rr0, #ram_end
         br nz, .clr
+        .if LINK
+        farcall lk_boot         ; the link closed, its RAM cleared (link.s)
+        .endif
         movw rr0, #STORE        ; the BIOS's store, empty (F0 00 00 FF), and its signature,
         mov r2, #$F0            ; so the console's BIOS keeps battery RAM at the next power-on
         mov (rr0)+, r2          ; (ram.s)
@@ -316,6 +319,72 @@ smp_irq:
         pop r1
         pop r0
         ret                     ; to the stub, which restores MMU2 and returns from the interrupt
+
+        .if LINK
+; The UART (link play, link.s): a byte has arrived, or one has gone out, or both. Received
+; bytes go in the receive ring (one that arrives with it full is lost, counted in lk_over,
+; as the UART's overruns are); the transmitter, idle, takes the next byte of the transmit
+; ring. Entered as smp_irq is (the stub calls it on the running register bank with its bank
+; at MMU2, below $6000), and by dma_go while a blit holds interrupts off.
+uart_irq:
+        pushw rr0
+        pushw rr2
+        mov r0, URTS            ; (reading it clears its error bits)
+        bbc r0, #4, .rx
+        call .lost              ; an overrun: a byte lost
+.rx:    bbc r0, #0, .tx
+        pushw rr4
+        mov r1, URTR
+        mov r2, lk_rxh
+        movw rr4, #lk_rx
+        add r5, r2
+        adc r4, #0
+        mov @rr4, r1
+        inc r2
+        and r2, #LK_BUF - 1
+        mov r3, lk_rxt
+        cmp r2, r3
+        br z, .full
+        mov lk_rxh, r2
+        br .rxd
+.full:  call .lost              ; the ring is full: the byte is lost
+.rxd:   popw rr4
+.tx:    bbc r0, #1, .done
+        call lk_next
+.done:  popw rr2
+        popw rr0
+        ret
+.lost:  pushw rr0
+        movw rr0, lk_over
+        incw rr0
+        movw lk_over, rr0
+        popw rr0
+        ret
+
+; If the transmit ring isn't empty and the transmitter is idle, send the ring's oldest byte.
+; Uses r1-r3.
+lk_next:
+        mov r1, lk_txt
+        mov r2, lk_txh
+        cmp r1, r2
+        br z, .done
+        movw rr2, #lk_tx
+        add r3, r1
+        adc r2, #0
+        mov r2, @rr2
+        mov URTT, r2
+        inc r1
+        and r1, #LK_BUF - 1
+        mov lk_txt, r1
+.done:  ret
+
+; LINK (link play): link.s's lk_op reads the operands and does it; carry set: the same op
+; again next tick (it has put the PC back).
+op_link:
+        farcall lk_op
+        jmp c, vm_yield
+        jmp vm_next
+        .endif
 
 ; Wait for the next vblank (LCDC request), or 2 ticks if none comes.
 wait_vblank:
@@ -856,14 +925,34 @@ bg_blit:
 
 ; Start a transfer with DMC = r7 and wait for it, as the BIOS blit routine does: only the
 ; DMA request may wake the halt.
+; With LINK, the UART's request wakes it too, and its handler runs here, so a byte that
+; arrives during a long blit isn't overrun by the next (docs/link.md, (a)).
 dma_go: di
+        .if LINK
+        mov IE0, #$80 | IE0_LINK
+        .else
         mov IE0, #$80
+        .endif
         clr IE1
         mov DMC, r7
-        halt
+.h:     halt
+        .if LINK
+        bbc IR0, #3, .d
+        bclr IR0, #3
+        call uart_irq
+        bbc IR0, #7, .h
+.d:
+        .endif
         bclr IR0, #7
         mov IE1, #IE1_RUN
+        .if LINK
+        push r7
+        mov r7, lk_ie0          ; IE0_RUN, or IE0_LINK while the link has Timer0
+        mov IE0, r7
+        pop r7
+        .else
         mov IE0, #IE0_RUN
+        .endif
         ei
         ret
 text_deps_end:
@@ -1093,7 +1182,11 @@ change_scene:
         jmp fx_in
 
 ; ---------------------------------------------------------------- logic (one tick)
-update: mov r0, grid_bank       ; the collision grid, for the actors' moves
+update:
+        .if LINK
+        farcall lk_tick         ; the link: what has arrived, the search, keeping it (link.s)
+        .endif
+        mov r0, grid_bank       ; the collision grid, for the actors' moves
         mov MMU4, r0
         call read_input
         mov r0, shake_t         ; the shake's countdown

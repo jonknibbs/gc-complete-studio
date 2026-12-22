@@ -317,3 +317,84 @@ fn tables_too_big_for_the_fixed_banks_are_an_error() {
         assert!(!e.contains("compiler bug"), "{n} sprites: {e}");
     }
 }
+
+/// A game with link play (a Wait for player 2), so the build has the link bank.
+fn link_game() -> Build {
+    common::compiled(&common::project(r#"{ "id": "w", "type": "link.wait" }"#))
+}
+
+/// Bytes of the link bank (engine/link.s, run at $6000 through MMU3) its code may take: a
+/// memory bank of its own, which milestone 2's lockstep will fill further.
+const LINK_BANK_BUDGET: i64 = 2_048;
+
+/// Bytes link play adds to the engine's banks (the UART handler, lk_next, op_link and the
+/// hooks), over ENGINE_BUDGET, in a game with it.
+const LINK_ENGINE_EXTRA: i64 = 192;
+
+/// The link bank runs in place of bank $21 and is entered only through the farcalls of
+/// lk_boot (boot), lk_tick (update) and lk_op (op_link). It calls the engine only at lk_next,
+/// below $6000, and names no label of the engine's banks but uart_irq (its address, for the
+/// vector). The UART's handler is below $6000 in bank $20, where the BIOS's stub maps it; a
+/// game without link play has none of it. Its RAM is in F700-F7FF.
+#[test]
+fn the_link_bank_is_apart_and_reaches_the_engine_only_below_6000() {
+    let b = link_game();
+    let at = |name: &str| -> (String, u16) {
+        let line = b.sym.lines().find(|l| l.split_once(' ').is_some_and(|(_, n)| n == name)).unwrap_or_else(|| panic!("no {name}"));
+        let (bank, addr) = line.split_once(' ').unwrap().0.split_once(':').unwrap();
+        (bank.to_owned(), u16::from_str_radix(addr, 16).unwrap())
+    };
+    let link_bank = at("lk_tick").0;
+    assert!(at("lk_tick").1 >= 0x6000 && link_bank != at("mo_move_actor").0 && link_bank != at("show_text").0, "a bank of its own, at 6000");
+    let size = label(&b, "link_end") - 0x6000;
+    assert!(size <= LINK_BANK_BUDGET, "the link bank takes {size} bytes, over its budget of {LINK_BANK_BUDGET}");
+    // What must sit below $6000 (the motion bank's entries, up to tx_end; the interrupts'
+    // handlers) still does, with the handler and op_link pushing the rest of bank $20 along.
+    for name in ["uart_irq", "lk_next", "op_link", "update", "dma_go", "start", "tick_irq", "smp_irq", "amo", "tx_end"] {
+        let (bank, addr) = at(name);
+        assert!(bank == "20" && addr < 0x6000, "{name} at {bank}:{addr:04X} is below $6000");
+    }
+    let src = gc_studio::engine::SOURCES.iter().find(|(n, _)| *n == "link.s").unwrap().1;
+    let own: Vec<&str> = src
+        .lines()
+        .filter_map(|l| l.split_once(':').or_else(|| l.split_once(" = ")).map(|(n, _)| n.trim()))
+        .filter(|n| !n.is_empty() && !n.starts_with(';') && !n.starts_with('.') && !n.contains(' '))
+        .collect();
+    let mut calls = vec![];
+    for l in src.lines() {
+        let l = l.split(';').next().unwrap();
+        let l = l.split_once(':').filter(|(n, _)| !n.contains(' ')).map_or(l, |(_, rest)| rest).trim();
+        if l.starts_with('.') || l.is_empty() {
+            continue;
+        }
+        let (op, operands) = l.split_once(char::is_whitespace).unwrap_or((l, ""));
+        for word in operands.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.')) {
+            if word.is_empty() || word.starts_with('.') || own.contains(&word) || word.starts_with(|c: char| c.is_ascii_digit()) {
+                continue;
+            }
+            let Some(line) = b.sym.lines().find(|s| s.split_once(' ').is_some_and(|(_, n)| n == word)) else { continue };
+            if line.starts_with("--") {
+                continue; // RAM, or a constant
+            }
+            let (bank, addr) = at(word);
+            assert!(bank == "20" && addr < 0x6000, "link.s names {word} at {bank}:{addr:04X}, which isn't mapped while it runs");
+            if ["call", "jmp", "br"].contains(&op) {
+                assert_eq!(word, "lk_next", "link.s calls the engine only at lk_next");
+            } else {
+                assert_eq!(word, "uart_irq", "link.s names no engine label but uart_irq");
+            }
+            calls.push(word);
+        }
+    }
+    assert!(calls.contains(&"lk_next") && calls.contains(&"uart_irq"), "the check sees link.s's names: {calls:?}");
+    assert!(label(&b, "lk_ram") >= 0xF700 && label(&b, "lk_end") <= 0xF800, "the link's RAM is in F700-F7FF");
+    let end = |b: &Build| {
+        let line = b.sym.lines().find(|l| l.ends_with(" engine_end")).unwrap();
+        let bank = i64::from_str_radix(&line[0..2], 16).unwrap();
+        (bank - 0x20) * 0x2000 + (i64::from_str_radix(&line[3..7], 16).unwrap() & 0x1FFF) - 0x20
+    };
+    let (with, without) = (end(&b), end(&engine()));
+    assert!(with - without <= LINK_ENGINE_EXTRA, "link play adds {} bytes to the engine, over its {LINK_ENGINE_EXTRA}", with - without);
+    assert!(b.label("uart_irq").is_some() && engine().label("uart_irq").is_none(), "only a game with link play has the handler");
+    println!("link bank: {size} of {LINK_BANK_BUDGET} bytes budgeted; the engine {} bytes more", with - without);
+}

@@ -546,3 +546,40 @@ hud_text:   .ds HUD_TEXT
 hud_ids:    .ds HUD_MAX         ; each element's id, for HUDSHOW and HUDHIDE (0: none)
 hud_hide:   .ds 1               ; not 0: the whole HUD is hidden (HUDHIDE $FF)
 hud_end:
+
+; Link play (phase 26, link.s; docs/link.md): in a game built with LINK only, in the top
+; quarter of the RAM left to the game (F400-F7FF), cleared by lk_boot.
+LK_OFF = 0                      ; lk_state: no link
+LK_SEARCH = 1                   ;   looking for the other console
+LK_ON = 2                       ;   linked
+LK_OTHER = 3                    ;   searching, and the console that answered has another game
+LK_BUILD = 4                    ;   searching, and it has another build of this one
+LK_LOST = 5                     ;   given up (B) or lost: closed
+LK_BUF = 64                     ; each ring's bytes (a power of 2)
+IE0_LINK = $08                  ; IE0 while linked: the UART's interrupt (Timer0's off)
+        .if LINK
+        .org $F700
+lk_ram:
+lk_state:   .ds 1               ; LK_*: engine.link
+lk_seat:    .ds 1               ; linked: 0 player 1, 1 player 2
+lk_ie0:     .ds 1               ; IE0 as it runs (dma_go puts it back): IE0_RUN, or IE0_LINK
+lk_lost:    .ds 2               ; the scene to go to if the link is lost (0: none)
+lk_num:     .ds 2               ; our HELLO number
+lk_peer:    .ds 2               ; the other console's
+lk_heard:   .ds 1               ; 1: we have heard the other console
+lk_timer:   .ds 1               ; ticks to the next HELLO or ALIVE
+lk_quiet:   .ds 1               ; ticks since anything was heard
+lk_bad:     .ds 2               ; packets with a bad checksum
+lk_over:    .ds 2               ; bytes lost: the receive ring full, a packet that didn't fit
+                                ;   in the transmit ring, or the UART's overrun
+lk_rxh:     .ds 1               ; the receive ring: uart_irq writes at its head
+lk_rxt:     .ds 1
+lk_txh:     .ds 1               ; the transmit ring: uart_irq sends from its tail
+lk_txt:     .ds 1
+lk_pkn:     .ds 1               ; bytes of the packet being received
+lk_pk:      .ds 10              ; the packet being received
+lk_out:     .ds 10              ; the packet being queued
+lk_rx:      .ds LK_BUF
+lk_tx:      .ds LK_BUF
+lk_end:
+        .endif

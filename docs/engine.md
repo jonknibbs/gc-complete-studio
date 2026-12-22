@@ -155,6 +155,7 @@ battery RAM kept and loads the save; `layout.rs` checks every block is inside `E
 | `F0FE-F1FF` | `cur_room` and the objects' places, 4 bytes each (Objects, below) |
 | `F200-F2AA` | the objects' working bytes, the inventory's menu and its names, and TAP's (Objects, below) |
 | `F2AB-F3FB` | the HUD: its state and the view, 16 elements of 10 bytes, 144 bytes of their text and pictures' bytes, their 16 ids and the hidden flag (HUD, below) |
+| `F700-F7FF` | link play, in a game with it: the link's state and the UART's two rings (Link play, below), in the top quarter of the RAM left to the game |
 
 Actor layout, offsets in `ram.s`:
 
@@ -1712,6 +1713,71 @@ a scene with no such piece costs exactly what it did.
 `crates/gc-editor/tests/editor/depth.rs`), the walking preview with the pieces as the cart
 will, the foot line on the selected prop, stamp or piece, dragged to set it, and actors'
 Depth in the inspector.
+
+## Link play (phase 26, `engine/link.s`)
+
+Two consoles on a Compete.com cable. The design is `docs/link.md`. Milestone 1 (2026-12-22)
+is the link itself: the UART driven by the engine, the handshake, and losing the link.
+Lockstep and player 2 are milestone 2.
+
+All of it is assembled only when `LINK` is 1, which the compiler sets for a game whose
+scripts use `link.wait`, `link.close`, `engine.link` or `engine.linked`. Every hook in the
+engine is inside `.if LINK`, so a game without link play is byte for byte what it was.
+
+- **The link bank** (`link.s`), a memory bank of its own run at `$6000` through MMU3 (the
+  save bank's other half): `lk_boot` at boot (the link's RAM cleared, since `F700` is
+  battery RAM), `lk_tick` at the start of each logic tick (`update`), and `lk_op` for the
+  `LINK` opcode. It calls the engine only at `lk_next`, below `$6000` (`layout.rs`).
+- **The UART's handler** (`uart_irq`) and `lk_next` are in bank `$20` below `$6000`, since
+  the BIOS's stub maps the handler's bank (`$A5`) at MMU2 and calls it on the interrupted
+  register bank, as Timer0's. It takes a received byte into a 64-byte ring and sends the
+  next byte of the other 64-byte ring when the transmitter is idle. A byte lost (the UART's
+  overrun bit, or the receive ring full) counts in `lk_over`.
+- **Blits.** With `LINK`, `dma_go` enables the UART's request with DMA's, runs the handler
+  itself when that wakes its `halt`, and halts again until the transfer ends. Then it puts
+  back IE0 from `lk_ie0` (`IE0_RUN`, or `IE0_LINK` while the link has Timer0).
+- **Timer0.** Opening the link sets Timer0 to the UART's rate (TM0D 7, selection 0,
+  22 kbaud in COMplete's model) and takes Timer0's interrupt out of IE0. It cuts a sample
+  that is playing, and `smp_start` does nothing until the link closes (`docs/link.md`, (b)).
+- **The lines.** Open, P3.0 and P3.1 (DTR and RTS) are outputs held low. Closed, they are
+  inputs again and read high, as with no cable.
+
+**`LINK` (86)**, a byte, then:
+
+| Which | Operands | What |
+|---|---|---|
+| 0 | the lost scene (word, 0: none) | Open the link and start searching (an open link is left as it is) |
+| 1 | | Wait while searching: the op runs again next tick (`lk_op` puts the PC back and returns carry set, so `op_link` yields). Not linked at the end (B gave up), it goes to the lost scene |
+| 2 | | Close the link |
+
+`link.wait` compiles to `LINK 0` and `LINK 1`, `link.close` to `LINK 2`.
+
+**`engine.link`** (`ENGINE` 9) is `lk_state`: 0 off, 1 searching, 2 linked, 3 searching
+with another game answering, 4 with another build of this one, 5 given up or lost.
+`engine.linked` compiles to `engine.link == 2`.
+
+**The handshake** (`lk_tick`, once a logic tick). Searching, the console sends a HELLO every
+30 ticks (`docs/link.md`, (d)): its program id (`LK_PID`), the build's hash (`LK_HASH`,
+which the compiler takes over the game's source) and a number of its own (the tick it
+opened, with bit 15 set). B gives up. A HELLO of the same game and build is noted, and
+answered at once with `heard` set. One with `heard` set from a console already heard
+links them, and the lower number is player 1 (`lk_seat` 0). Two equal numbers move on by the
+tick, which differs unless two emulated twins opened on the same tick. Linked, it sends
+an ALIVE every 20 ticks. The link is lost after 120 ticks with nothing heard, at once when
+CTS reads high, or on a HELLO without `heard` (the other console started again). Lost, it
+closes and goes to the lost scene, the player where they are.
+
+**Cost.** In a game with link play, the engine's banks take 184 bytes more (10,410 of
+10,240: `layout.rs` allows `LINK_ENGINE_EXTRA`, 192, over the budget for now), and the
+link bank 906 bytes of its 2,048. A tick with the link closed costs the far call and two
+compares.
+
+`crates/gc-studio/tests/link.rs` pairs two consoles with COMplete's `PairClock` and
+`Cable`: they find each other, take seats and stay linked for ten seconds with no bad packet
+or lost byte; pulling the cable loses the link on both at once and goes to the lost scene;
+a lone console sends its HELLOs (checked byte for byte), and B gives up and sends nothing
+more; another build, then another game, refuses to pair; and a sample effect is silent
+while linked (Timer0 the UART's, the DAC off) and plays once `link.close` runs.
 
 ## Milestone 1 (2026-11-30)
 

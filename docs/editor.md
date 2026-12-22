@@ -994,6 +994,14 @@ noticing set to run away and look ahead, and the build's operands; then a path m
 and its second point dragged, giving up after 5 seconds, a Set movement event in the notice
 script, and the build's operands.
 
+### Link play (phase 26, milestone 1)
+
+The events' **Link** group: **Wait for player 2** (`link.wait`), whose form picks the scene to
+go to if B gives up or the link is lost (**Stay here**: none), and **Back to one player**
+(`link.close`). Expressions take `engine.linked` and `engine.link`. Play two, two consoles on a
+cable in the editor, is milestone 2. `tests/editor/link.rs` makes both events and an
+expression with them, and the project validates and builds with the link bank.
+
 ### HUD (phase 27, milestone 4)
 
 The format is in `docs/studio.md`, HUD. The editor's side (`src/hud.rs`, `src/hud_ui.rs`):

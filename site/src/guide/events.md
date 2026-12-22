@@ -124,6 +124,16 @@ says what using it does ([Objects and puzzles](objects.md)).
 | When a button is pressed | From now on, until the scene ends, each press of the button runs the events under **Do**. Not while the text box is open, and not again while they still run. Handy for a menu on Pause, or a jump or an attack of your own |
 | Forget a button | The button no longer runs the events **When a button is pressed** gave it |
 
+## Link
+
+Two consoles on a Compete.com cable, each playing the same game. Two-player play itself
+comes in a later version of the studio; these events find the other console.
+
+| Event | What it does |
+|---|---|
+| Wait for player 2 | Opens the link port and waits until the other console, playing the same build of this game, answers. B gives up. Then the script goes on, and `engine.linked` says whether they are linked. While it waits the scene goes on, so it can show `engine.link`. With **Given up or lost, go to**, that scene is next if B gives up, or if the link is lost later: the cable pulled, or the other console quiet for two seconds. Sample effects are silent while the link is open |
+| Back to one player | Closes the link port. Sample effects play again |
+
 ## Sound
 
 | Event | What it does |

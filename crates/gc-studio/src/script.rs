@@ -104,6 +104,9 @@ pub struct Gen<'a> {
     /// Some printed text or menu is in a panel (`"box": true`): the build adds the panel
     /// sheet (engine::panel_sheet).
     pub panels: bool,
+    /// Some script uses link play (`link.*`, `engine.link`, `engine.linked`): the build has
+    /// the link bank (engine/link.s; docs/link.md).
+    pub link: bool,
     /// Said when using an object fits none of its Use table.
     pub use_text: String,
     /// Each kind of collectable's numbers (project.rs, expand_collectables).
@@ -162,6 +165,7 @@ impl<'a> Gen<'a> {
             no_room_text: String::new(),
             use_tables: HashMap::new(),
             panels: false,
+            link: false,
             use_text: String::new(),
             collectables: BTreeMap::new(),
             hud_ids: HashMap::new(),
@@ -807,6 +811,31 @@ impl Sc<'_, '_, '_> {
                 self.b(column.map_or("$FF".into(), |c| c.to_string()));
                 self.b(row.to_string());
                 self.b((ink | if boxed { 2 } else { 0 }).to_string());
+            }
+            "link.wait" => {
+                // LINK 0 opens the link (with the scene to go to if it's lost), LINK 1 waits
+                // while it searches (engine/link.s, lk_op).
+                self.g.link = true;
+                let lost = match e.get("lost") {
+                    None => "0".to_owned(),
+                    Some(s) => {
+                        let id = s.str()?;
+                        let Sym::Scene(label) = self.sym(&s, id)? else {
+                            return Err(s.err(format!("\"{id}\" is not a scene")));
+                        };
+                        label
+                    }
+                };
+                self.op("LINK", 0);
+                self.b("0");
+                self.w(lost);
+                self.op("LINK", 0);
+                self.b("1");
+            }
+            "link.close" => {
+                self.g.link = true;
+                self.op("LINK", 0);
+                self.b("2");
             }
             "hud.show" | "hud.hide" => {
                 let id = match e.get("element") {
@@ -1476,7 +1505,20 @@ impl Sc<'_, '_, '_> {
             self.w("g_save");
             return Ok(());
         }
+        if name == "linked" {
+            // 1 while linked to player 2's console (LK_ON), else 0.
+            self.g.link = true;
+            self.op("ENGINE", 1);
+            self.b("ENGINE_LINK");
+            self.push_const(2);
+            self.alu("EQ");
+            return Ok(());
+        }
+        if name == "link" {
+            self.g.link = true;
+        }
         let op = match name {
+            "link" => "ENGINE_LINK",
             "touch_col" => "ENGINE_TOUCH_COL",
             "touch_row" => "ENGINE_TOUCH_ROW",
             "touch_held" => "ENGINE_HELD",
