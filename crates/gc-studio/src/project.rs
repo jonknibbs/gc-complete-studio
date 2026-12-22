@@ -307,6 +307,8 @@ pub struct Project {
     pub shelf: Vec<String>,
     /// The game's HUD (`hud`), which every scene of its types shows unless it has its own.
     pub hud: Option<crate::hud::Hud>,
+    /// The particle effects (`particles/`), in the engine's order.
+    pub particles: Vec<crate::particles::Effect>,
 }
 
 pub struct Scene {
@@ -1242,6 +1244,16 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
             }
         }
     }
+    for path in json_files(files, "particles") {
+        let Some(v) = read_json(files, &path, r) else { continue };
+        if on_shelf(&project.shelf, &v) {
+            continue;
+        }
+        match crate::particles::load(&path, &N::root(&v)) {
+            Ok(e) => project.particles.push(e),
+            Err(e) => r.error(&path, e),
+        }
+    }
     for path in json_files(files, "sprites") {
         let Some(v) = read_json(files, &path, r) else { continue };
         if on_shelf(&project.shelf, &v) {
@@ -1570,6 +1582,7 @@ fn load_project(n: &N) -> Result<Project, String> {
             None => vec![],
         },
         hud: n.get("hud").map(|h| crate::hud::parse(&h, true)).transpose()?,
+        particles: vec![],
     })
 }
 

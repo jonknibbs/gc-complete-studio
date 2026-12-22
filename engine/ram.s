@@ -616,3 +616,40 @@ lk_rx:      .ds LK_BUF
 lk_tx:      .ds LK_BUF
 lk_end:
         .endif
+
+; Particles (phase 24, particles.s; docs/engine.md, Particles): in a game built with
+; PARTICLES only, in the first 384 bytes of the RAM left to the game (F400-F57F), cleared at
+; boot and at each scene's start. A record (P_SIZE bytes) a particle; P_LIFE 0 is a free one,
+; whose rectangles may still wait to be restored.
+PA_MAX = 16                     ; particles at once
+P_LIFE = 0                      ; ticks left (0: free)
+P_FX = 1                        ; its effect
+P_XH = 2                        ; world x: pixel (word), then its fraction
+P_XL = 3
+P_XF = 4
+P_YH = 5                        ; world y, the same
+P_YL = 6
+P_YF = 7
+P_VX = 8                        ; speed across, 8.8 pixels a tick, signed (word)
+P_VY = 10                       ; speed down
+P_FRAME = 12                    ; the effect's frame showing
+P_FT = 13                       ; ticks left on it
+P_R0 = 14                       ; the rectangle drawn on page 0: x, y, then w << 4 | h (0: none)
+P_R1 = 17                       ; on page 1
+P_SIZE = 20
+PA_SEED = $ACE1                 ; pa_rng at each scene's start
+        .if PARTICLES
+        .org $F400
+pa_ram:
+pa_pool:    .ds P_SIZE * PA_MAX
+pa_rng:     .ds 2               ; the particles' own random generator (as rng; not the game's)
+pa_alive:   .ds 1               ; particles alive (engine.particles)
+pa_drop:    .ds 2               ; particles dropped with the pool full, since power-on
+pa_x:       .ds 2               ; pa_burst: where, in the world
+pa_y:       .ds 2
+pa_n:       .ds 1               ;   particles left to make
+pa_fxn:     .ds 1               ;   the effect
+pa_t:       .ds 1               ; pa_burst: a value being made
+pa_dr:      .ds 6               ; pa_draw: x, y, w, h on the screen, the source's x and y
+pa_end:
+        .endif

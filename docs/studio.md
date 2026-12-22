@@ -777,15 +777,18 @@ and 2 (2026-12-22):
 
 ## Particles (phase 24)
 
-Milestone 0, the design (2026-12-22); the engine's side is `docs/engine.md`, Particles. The
-plan is `docs/plan.md`, phase 24.
+Milestone 0, the design, and milestone 1, bursts (2026-12-22); the engine's side is
+`docs/engine.md`, Particles. The plan is `docs/plan.md`, phase 24. Milestone 1 has squares
+for shapes, points for `from`, and Particles burst; pictures, `box` and `top`, emitters,
+weather and walls come with milestones 2 and 3.
 
 **The files.** An effect is `particles/<name>.json`, checked by
 `schemas/particles.schema.json`:
 
 ```json
 {
-  "shape": { "frames": ["sparkle_0", "sparkle_1", "sparkle_2"], "ticks": 4 },
+  "format": "gcs-particles", "version": 1, "id": "fx_spark", "name": "Spark",
+  "shape": { "frames": [{ "shade": 3, "size": 3 }, { "shade": 2, "size": 2 }], "ticks": 4 },
   "burst": 8,
   "from": { "kind": "point", "dx": 0, "dy": -4 },
   "direction": 0, "spread": 32, "speed": [1.0, 2.5],
@@ -801,6 +804,8 @@ plan is `docs/plan.md`, phase 24.
   to its end. A frame is either a picture (1x1 to 8x8, in `particles/<name>.png`, cut like a
   sprite sheet: `frames` are names or numbers) or a `{ "shade": 0-3, "size": 1-8 }` square,
   which the compiler draws, so a spark needs no picture at all.
+- `speed` and `life` are a number or a range `[least, most]`; left out, 1 pixel a tick and 20
+  ticks. `gravity` is -4 to 4, `speed` 0 to 16.
 - `burst`: how many particles a burst makes (1-16). An emitter adds `every` (ticks between
   bursts, 1-255) and `count` (bursts in all, 0 for ever, the default).
 - `from`: `point` (the place or the actor's middle, moved by `dx`, `dy`), `box` (`w`, `h`

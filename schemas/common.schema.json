@@ -262,11 +262,11 @@
       "additionalProperties": false
     },
     "exprEngine": {
-      "description": "Read-only values the engine keeps: scene (the scene playing), room (its index, as objects name it), carried (how many objects the player carries), tick (ticks since power-on), touch_col and touch_row (the last tap's cell), touch_held (1 while the stylus is on the screen), choice (the option last picked in a choice or menu, the cancel too), saved (1 if there is a save), level (the level playing: 1 for the first of levels.list, 0 before any and after the last), linked (1 while linked to player 2's console), link (the link's state: 0 none, 1 searching, 2 linked, 3 searching and the console that answered has another game, 4 another build of this one, 5 given up or lost, 6 the consoles fell out of step), who (in link play, 1 or 2: the player whose action started this script).",
+      "description": "Read-only values the engine keeps: scene (the scene playing), room (its index, as objects name it), carried (how many objects the player carries), tick (ticks since power-on), touch_col and touch_row (the last tap's cell), touch_held (1 while the stylus is on the screen), choice (the option last picked in a choice or menu, the cancel too), saved (1 if there is a save), level (the level playing: 1 for the first of levels.list, 0 before any and after the last), linked (1 while linked to player 2's console), link (the link's state: 0 none, 1 searching, 2 linked, 3 searching and the console that answered has another game, 4 another build of this one, 5 given up or lost, 6 the consoles fell out of step), who (in link play, 1 or 2: the player whose action started this script), particles (the particles alive, 0-16).",
       "type": "object",
       "properties": {
         "engine": {
-          "enum": ["scene", "room", "carried", "tick", "touch_col", "touch_row", "touch_held", "choice", "saved", "level", "linked", "link", "who"]
+          "enum": ["scene", "room", "carried", "tick", "touch_col", "touch_row", "touch_held", "choice", "saved", "level", "linked", "link", "who", "particles"]
         }
       },
       "required": ["engine"],
@@ -333,6 +333,7 @@
             "text.show", "text.choice", "text.number", "text.print", "text.clear", "menu",
             "hud.show", "hud.hide",
             "link.wait", "link.close", "link.turn",
+            "particles.burst",
             "scene.change", "scene.shake", "level.next", "level.go",
             "input.wait", "input.attach", "input.detach",
             "sound.music", "sound.stop_music", "sound.effect",
@@ -394,6 +395,7 @@
         { "if": { "properties": { "type": { "const": "hud.hide" } } }, "then": { "$ref": "#/$defs/ev_hud" } },
         { "if": { "properties": { "type": { "const": "link.wait" } } }, "then": { "$ref": "#/$defs/ev_link_wait" } },
         { "if": { "properties": { "type": { "const": "link.turn" } } }, "then": { "$ref": "#/$defs/ev_link_turn" } },
+        { "if": { "properties": { "type": { "const": "particles.burst" } } }, "then": { "$ref": "#/$defs/ev_particles_burst" } },
         { "if": { "properties": { "type": { "const": "menu" } } }, "then": { "$ref": "#/$defs/ev_menu" } },
         { "if": { "properties": { "type": { "const": "text.choice" } } }, "then": { "$ref": "#/$defs/ev_text_choice" } },
         { "if": { "properties": { "type": { "const": "text.number" } } }, "then": { "$ref": "#/$defs/ev_text_number" } },
@@ -660,6 +662,17 @@
         "player": { "description": "1 or 2.", "enum": [1, 2] }
       },
       "required": ["player"]
+    },
+    "ev_particles_burst": {
+      "description": "Particles burst: a burst of a particle effect (particles/) at an actor's middle or at a point in the scene. The particles are drawn by the engine, not actors: at most 16 at once, and one made while 16 are alive is left out.",
+      "properties": {
+        "effect": { "description": "The effect's id.", "$ref": "#/$defs/id" },
+        "actor": { "description": "Burst at the middle of its hitbox (none if it isn't in the scene).", "$ref": "#/$defs/actorRef" },
+        "x": { "description": "Or at this point in the scene, in pixels.", "$ref": "#/$defs/expr" },
+        "y": { "$ref": "#/$defs/expr" }
+      },
+      "required": ["effect"],
+      "oneOf": [{ "required": ["actor"], "not": { "anyOf": [{ "required": ["x"] }, { "required": ["y"] }] } }, { "required": ["x", "y"], "not": { "required": ["actor"] } }]
     },
     "ev_hud": {
       "description": "hud.show and hud.hide: show or hide the whole HUD, or with element, the element with that id in the HUD the scene shows (each part of a text with values, and a number beside an icon, with it). A hidden element's place is the band's paper, or the scene. An element hidden while the whole HUD is hidden shows when the HUD shows again; one with a condition (when) is shown and hidden by its condition.",

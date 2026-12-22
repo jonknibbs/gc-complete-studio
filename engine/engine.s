@@ -63,6 +63,9 @@ start:  di
         .if LINK
         farcall lk_boot         ; the link closed, its RAM cleared (link.s)
         .endif
+        .if PARTICLES
+        farcall pa_boot         ; the particles' RAM cleared (particles.s)
+        .endif
         movw rr0, #STORE        ; the BIOS's store, empty (F0 00 00 FF), and its signature,
         mov r2, #$F0            ; so the console's BIOS keeps battery RAM at the next power-on
         mov (rr0)+, r2          ; (ram.s)
@@ -413,6 +416,45 @@ op_link:
         jmp c, vm_yield
         cmp r3, #3              ; who: push it
         jmp z, push_next
+        jmp vm_next
+        .endif
+
+        .if PARTICLES
+; PART (particles): which, the effect, then 0: pop y, x (a burst there, in the world); 1: an
+; actor (a burst at its hitbox's middle, found here: actor_box reads the sprites' table; none
+; if it's gone). particles.s's pa_op does it.
+op_part:
+        mov r7, (rr12)+
+        mov r0, (rr12)+
+        push r0                 ; the effect
+        cmp r7, #1
+        br z, .actor
+        call vm_pop
+        movw rr2, rr0
+        call vm_pop
+        br .go
+.actor: call vm_actor
+        mov r0, A_FLAGS(rr10)
+        bbc r0, #0, .none       ; F_ACTIVE
+        call actor_box
+        mov r0, box_y
+        mov r1, box_y+1
+        mov r4, box_h
+        srl r4
+        add r1, r4
+        adc r0, #0
+        movw rr2, rr0
+        mov r0, box_x
+        mov r1, box_x+1
+        mov r4, box_w
+        srl r4
+        add r1, r4
+        adc r0, #0
+        mov r7, #1
+.go:    pop r9
+        farcall pa_op
+        jmp vm_next
+.none:  pop r9
         jmp vm_next
         .endif
 
@@ -1038,6 +1080,9 @@ scene_start:
         mov shake_t, r4
         mov plat_jump, r4       ; a jump ends at an exit (the player stands still there)
         call redraw_all         ; no page shows this scene yet
+        .if PARTICLES
+        farcall pa_scene        ; and no particles (particles.s)
+        .endif
         mov r0, (rr2)+          ; the far pointer
         mov MMU4, r0
         movw rr2, @rr2
@@ -1264,7 +1309,11 @@ update:
         call lk_pass
         farcall lk_p2_out
         .endif
-.held:  call sound_tick
+.held:
+        .if PARTICLES
+        farcall pa_tick         ; the particles move (particles.s; they know when to hold)
+        .endif
+        call sound_tick
         movw rr0, tick_count
         addw rr0, #1
         movw tick_count, rr0
@@ -2524,6 +2573,9 @@ draw_page:
         mov 2(rr12), r4
         addw rr10, #ACTOR_SIZE
         dbnz r5, .fa
+        .if PARTICLES
+        farcall pa_forget       ; and the particles' (particles.s)
+        .endif
         clr r1                  ; every row of printed text, none to wipe
         mov r3, #SCREEN_H
         call pt_mark
@@ -2569,12 +2621,19 @@ draw_page:
         call bg_blit
 .rnext: addw rr10, #ACTOR_SIZE
         dbnz r5, .r
+        .if PARTICLES
+        farcall pa_restore      ; and the particles' (particles.s)
+        .endif
         call pt_restore
 
 .draw:  movw rr0, cam_y          ; the world row at the view's top, for the actors
         add r1, view_y0
         adc r0, #0
         movw view_cy, rr0
+        .if PARTICLES
+        mov r0, #PF_BEHIND      ; the particles behind the actors (particles.s)
+        farcall pa_draw
+        .endif
         mov r0, d_sort
         cmp r0, #0
         br nz, .sorted
@@ -2586,6 +2645,11 @@ draw_page:
         call draw_actor
 .sn:    addw rr10, #ACTOR_SIZE
         dbnz r5, .s
+.above:
+        .if PARTICLES
+        clr r0                  ; the particles above them
+        farcall pa_draw
+        .endif
         jmp tx_print_draw       ; the printed text, last
 .sorted:
         call depth_sort         ; in order of their keys
@@ -2593,7 +2657,7 @@ draw_page:
         clr r5
 .d:     mov r0, d_n             ; the actor whose key is d_key[r5] (draw_actor keeps r5)
         cmp r5, r0
-        jmp z, tx_print_draw
+        jmp z, .above
         clr r8
         mov r9, r5
         sll r9

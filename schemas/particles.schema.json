@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.gcstudio.invalid/v1/particles.schema.json",
+  "title": "GC COMplete Studio particle effect (particles/*.json)",
+  "description": "A particle effect: sparks, smoke, dust or weather, drawn by the engine (not actors) and started by a script's Particles burst. Each particle moves in ticks from its start, slowed by drag and pulled by gravity, showing its frames in turn until its life is over or it leaves the scene. docs/studio.md, Particles.",
+  "type": "object",
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "gcs-particles" },
+    "version": { "const": 1 },
+    "id": { "$ref": "common.schema.json#/$defs/id" },
+    "name": { "type": "string" },
+    "shape": {
+      "description": "What a particle looks like over its life: its frames in turn, each shown for ticks, the last kept to its end.",
+      "type": "object",
+      "properties": {
+        "frames": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "description": "A square of one shade (0 white to 3 black), 1 to 8 pixels, centred on the particle.",
+            "type": "object",
+            "properties": {
+              "shade": { "type": "integer", "minimum": 0, "maximum": 3 },
+              "size": { "type": "integer", "minimum": 1, "maximum": 8 }
+            },
+            "required": ["shade", "size"],
+            "additionalProperties": false
+          }
+        },
+        "ticks": { "description": "Ticks each frame shows.", "type": "integer", "minimum": 1, "maximum": 255, "default": 4 }
+      },
+      "required": ["frames"],
+      "additionalProperties": false
+    },
+    "burst": { "description": "Particles a burst makes.", "type": "integer", "minimum": 1, "maximum": 16, "default": 1 },
+    "from": {
+      "description": "Where they start: the point, or the actor's middle, moved by dx and dy pixels.",
+      "type": "object",
+      "properties": {
+        "kind": { "enum": ["point"], "default": "point" },
+        "dx": { "type": "integer", "minimum": -128, "maximum": 127, "default": 0 },
+        "dy": { "type": "integer", "minimum": -128, "maximum": 127, "default": 0 }
+      },
+      "additionalProperties": false
+    },
+    "direction": { "description": "The way they go: 0 up, 8 right, 16 down, 24 left (32 directions).", "type": "integer", "minimum": 0, "maximum": 31, "default": 0 },
+    "spread": { "description": "Directions either side picked from: 0 all the same way, 32 every way.", "type": "integer", "minimum": 0, "maximum": 32, "default": 0 },
+    "speed": { "description": "Pixels a tick, or a range [slowest, fastest] each particle picks from.", "$ref": "#/$defs/speed" },
+    "gravity": { "description": "Added to the speed down each tick, in pixels a tick (negative: they rise).", "type": "number", "minimum": -4, "maximum": 4, "default": 0 },
+    "drag": { "description": "0: none; else each tick the speed loses 1/2^drag of itself (1 slows hard, 8 barely).", "type": "integer", "minimum": 0, "maximum": 8, "default": 0 },
+    "life": { "description": "Ticks each particle lives, or a range [shortest, longest].", "$ref": "#/$defs/life" },
+    "walls": { "description": "At walls in the scene's collision: pass through, stop (the particle ends) or bounce.", "enum": ["pass", "stop", "bounce"], "default": "pass" },
+    "layer": { "description": "Drawn above the actors or behind them.", "enum": ["above", "behind"], "default": "above" },
+    "paused": { "description": "While the game is paused or the text box is open: freeze, or run on.", "enum": ["freeze", "run"], "default": "freeze" }
+  },
+  "required": ["format", "version", "id", "shape"],
+  "additionalProperties": false,
+  "$defs": {
+    "speed": {
+      "oneOf": [
+        { "type": "number", "minimum": 0, "maximum": 16 },
+        { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 16 }, "minItems": 2, "maxItems": 2 }
+      ],
+      "default": 1
+    },
+    "life": {
+      "oneOf": [
+        { "type": "integer", "minimum": 1, "maximum": 255 },
+        { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 255 }, "minItems": 2, "maxItems": 2 }
+      ],
+      "default": 20
+    }
+  }
+}

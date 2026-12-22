@@ -17,6 +17,7 @@ pub mod pack;
 pub mod password;
 pub mod front;
 pub mod project;
+pub mod particles;
 pub mod props;
 mod puzzles;
 pub mod script;

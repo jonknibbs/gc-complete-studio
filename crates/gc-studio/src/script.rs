@@ -107,6 +107,11 @@ pub struct Gen<'a> {
     /// Some script uses link play (`link.*`, `engine.link`, `engine.linked`): the build has
     /// the link bank (engine/link.s; docs/link.md).
     pub link: bool,
+    /// Some script uses particles (`particles.*`, `engine.particles`): the build has the
+    /// particle bank (engine/particles.s).
+    pub particles: bool,
+    /// The particle effects' ids, numbered (PART's operand).
+    pub effects: HashMap<String, u8>,
     /// Said when using an object fits none of its Use table.
     pub use_text: String,
     /// Each kind of collectable's numbers (project.rs, expand_collectables).
@@ -166,6 +171,8 @@ impl<'a> Gen<'a> {
             use_tables: HashMap::new(),
             panels: false,
             link: false,
+            particles: false,
+            effects: HashMap::new(),
             use_text: String::new(),
             collectables: BTreeMap::new(),
             hud_ids: HashMap::new(),
@@ -847,6 +854,29 @@ impl Sc<'_, '_, '_> {
                 }
                 self.op("LINK", 0);
                 self.b((3 + player).to_string());
+            }
+            "particles.burst" => {
+                // PART 0 (a point: x and y on the stack) or 1 (an actor's middle), then the
+                // effect (engine/particles.s, pa_op).
+                self.g.particles = true;
+                let f = e.req("effect")?;
+                let id = f.str()?;
+                let Some(&fx) = self.g.effects.get(id) else {
+                    return Err(f.err(format!("there is no particle effect \"{id}\"")));
+                };
+                if let Some(a) = e.get("actor") {
+                    let a = self.actor(&a)?;
+                    self.op("PART", 0);
+                    self.b("1");
+                    self.b(fx.to_string());
+                    self.b(a);
+                } else {
+                    self.expr(&e.req("x")?)?;
+                    self.expr(&e.req("y")?)?;
+                    self.op("PART", -2);
+                    self.b("0");
+                    self.b(fx.to_string());
+                }
             }
             "hud.show" | "hud.hide" => {
                 let id = match e.get("element") {
@@ -1533,6 +1563,9 @@ impl Sc<'_, '_, '_> {
         if name == "link" {
             self.g.link = true;
         }
+        if name == "particles" {
+            self.g.particles = true;
+        }
         if name == "who" {
             // 1 or 2: the player whose action started this script (LINK 3, engine/link.s).
             self.g.link = true;
@@ -1542,6 +1575,7 @@ impl Sc<'_, '_, '_> {
         }
         let op = match name {
             "link" => "ENGINE_LINK",
+            "particles" => "ENGINE_PARTICLES",
             "touch_col" => "ENGINE_TOUCH_COL",
             "touch_row" => "ENGINE_TOUCH_ROW",
             "touch_held" => "ENGINE_HELD",

@@ -1815,7 +1815,9 @@ step; a lost burst of input is asked for again; a desync is caught; player 2 tal
 (`engine.who` 2) and only player 2 closes the text box; `examples/quest` plays for two and
 `examples/sticks` takes turns.
 
-## Particles (phase 24, milestone 0: the design, 2026-12-22)
+## Particles (phase 24, `engine/particles.s`)
+
+Milestone 0, the design, below (2026-12-22); milestone 1, bursts, after it.
 
 Sparks, smoke, dust and weather, drawn by the engine without spending actors. Decided with
 the user: a pool of **16 particles**, and when it is full a new particle is **dropped** (an
@@ -1881,7 +1883,7 @@ One opcode, **`PART`** (87), and a byte saying which, as `LINK`:
 
 | Which | Operands | What |
 |---|---|---|
-| 0 | the effect, x and y (words, world) | A burst at a point |
+| 0 | the effect; pops y, x (world) | A burst at a point |
 | 1 | the effect, an actor | A burst at an actor (its hitbox's middle, with the effect's offset) |
 | 2 | the effect | A burst at the last place touched |
 | 3 | the effect, an actor or `$FF` with x and y | Start an emitter (none free: nothing) |
@@ -1906,6 +1908,44 @@ round (bounce); one that leaves the scene ends. Its frame steps every `P_FT` tic
 effect's frames, the last kept to its end. Then each emitter whose timer runs out makes a
 particle (or the effect's burst count of them), following its actor (stopping if the actor
 is gone) or the camera's top edge for weather.
+
+### Milestone 1: bursts (2026-12-22)
+
+`engine/particles.s` is the particle bank: `pa_boot`, `pa_scene`, `pa_tick`, `pa_forget`,
+`pa_restore`, `pa_draw` and `pa_op`, each reached by a farcall in `.if PARTICLES` (boot,
+`scene_start`, `update` after `.held`, `draw_page` twice and its two layers, and `op_part`).
+`op_part` is in the engine, below `$6000`: for a burst at an actor it finds the hitbox's middle
+(`actor_box`, which reads the sprites' table) and passes the place in `rr0`, `rr2`. `PART 0`
+pops its place, so a script's x and y are expressions. Every entry point keeps the registers
+its caller goes on with (`scene_start`'s `rr2`, the main loop's `r6`, the VM's `rr12`).
+
+Its RAM, after the pool: `pa_rng`, `pa_alive` (counted again each tick, and on each particle
+made), `pa_drop` (a word, since power-on) and the burst's and the drawing's scratch, to
+`pa_end`; 338 bytes in all (the emitters come with milestone 2). `pa_tick` holds a particle
+whose effect doesn't have `PF_RUN` while `menu_open` is 2 (paused) or the text box is open.
+
+The effects' table (`pa_fx`, after the code) has 18 bytes an effect: the burst count, `dx`
+and `dy`, the direction and spread, the slowest speed and the span to the fastest (8.8
+words), gravity (an 8.8 word), drag (a shift), the shortest life and the span to the longest,
+the flags (`PF_WALLS`, `PF_BEHIND`, `PF_RUN`), the frames, the ticks a frame and the first
+frame's index in `pa_frames`. A frame is 8 bytes: its image bank, its place in the sheet, its
+size, and its offset from the particle (half its size back, so it is centred). A frame whose
+bank is 0 is a **square**: drawn with an opaque blit from any picture (the scene's background
+bank, at 0, 0) with every pen mapped to its shade, so a square needs no picture in the cart;
+its "sheet x" is that pen map. The squares are milestone 1's shapes; particle pictures come
+with the files in milestone 3.
+
+A particle's three random bytes are drawn in order: its life (`life + rnd * (span + 1) >> 8`),
+its direction (`direction + rnd * (2 * spread + 1) >> 8 - spread`, of 32) and its speed
+(`speed + rnd * span >> 8`); its speed across and down is the speed times the direction
+table's entry (in 1/127ths) >> 7. A tick takes a tick of life (at 0 it ends there), then drag
+(`v -= v >> drag`, arithmetic), gravity, and the move, in 24 bits; leaving the scene (left or
+above it too, unsigned) ends it. `gc_studio::particles::Pool` does the same in Rust, and
+`crates/gc-studio/tests/particles.rs` compares it with the pool in RAM tick by tick.
+
+The bank's code is 1,355 bytes (`particles_end`, budgeted 2,048 in `tests/layout.rs`, which
+also holds it to the routines below `$6000` it may call); particles add 184 bytes to the
+engine's banks in a game with them, and none in one without.
 
 ## Milestone 1 (2026-11-30)
 

@@ -25,7 +25,7 @@ the BIOS's store, is done (2026-12-17): a studio game no longer wipes the consol
 Phase 23, a starter library for new users (assets to browse and add, props drawn into the
 background, example backgrounds), is done (2026-12-18). Phase 24, particle effects
 (bursts, emitters and weather drawn by the engine, designed in the editor), is planned
-(2026-12-17); its design, milestone 0, is done (2026-12-22). Phase 26,
+(2026-12-17); its design and bursts in the engine, milestones 0 and 1, are done (2026-12-22). Phase 26,
 link play and online play over the link port, is planned too (2026-12-17), and so is phase 27,
 a HUD (text, values, bars and icons that keep themselves up to date, 2026-12-18), and phase
 28, drawing walls faster (shapes, copy and paste, wall stamps, and the wall grid over a
@@ -896,7 +896,7 @@ emulator's DMA model, and the budget bar said so before Play.
 | # | What | State |
 |---|---|---|
 | 0 | The pool, the drawing, the code's place, the random generator and the files: (a)-(e) above, written in `docs/engine.md` and `docs/studio.md` | Done (2026-12-22) |
-| 1 | Bursts in the engine: the pool, moving, gravity and drag, life and frames over life, drawing and restoring on both pages, cut at the screen's edges and the scene's, and right while the camera scrolls; PBURST from a script at a point or an actor | Planned |
+| 1 | Bursts in the engine: the pool, moving, gravity and drag, life and frames over life, drawing and restoring on both pages, cut at the screen's edges and the scene's, and right while the camera scrolls; PBURST from a script at a point or an actor | Done (2026-12-22): `PART` 0 and 1, square shapes, `particles.burst`, `engine.particles`; `tests/particles.rs` |
 | 2 | Emitters and weather: PEMIT and PSTOP, an emitter following an actor (and stopping when it's removed), a rate in ticks, a total or for ever; a scene's weather started with the scene and spread across the camera's view; walls (stop, bounce, pass) from the collision grid | Planned |
 | 3 | The compiler: `particles/` files and their errors, the events (**Particles burst**, **Start emitter**, **Stop emitter**) and the scene's **Weather**; the build's summary and the budget bar count the pool, the emitters a scene can have at once and their blits a frame at the worst, with a problem when a scene's effects can pass the pool or the frame | Planned |
 | 4 | The Particles editor: a view per effect with a property for each setting (grouped: shape, how many, where from, motion, life), the particle sheet drawn in the pixel editor, and a live preview on the console's screen at its size and shades, over a background picked from the project, with Burst again, emitters running, and the pool's use and the frame's blits shown as it plays; changes seen at once | Planned |

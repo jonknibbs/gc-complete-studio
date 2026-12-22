@@ -52,7 +52,7 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     let mut ib = image_banks(files, p, &mut spr.t, backgrounds, icon, sc.panels, r)?;
     let world = World { scene_bg, scene_size, scene_grid, scene_actors: spr.scene_actors, front };
     let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, &huds, r);
-    let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, sc.link, r)?;
+    let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, sc.link, sc.particles, r)?;
     let mut b = finish(p, s, &sy, &sv, &spr.t, &ib, data, r)?;
     b.baked = baked;
     for (_, h, recs) in &huds.tables {
@@ -872,6 +872,8 @@ struct Scripts {
     panels: bool,
     /// Some script uses link play: the build has the link bank (engine/link.s).
     link: bool,
+    /// Some script uses particles: the build has the particle bank (engine/particles.s).
+    particles: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -880,6 +882,7 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
     let (save, pass, pass_bytes) = (&sv.save, &sv.pass, sv.pass_bytes);
     let mut g = Gen::new(syms);
     g.hud_ids = huds.ids.clone();
+    g.effects = p.particles.iter().enumerate().map(|(i, e)| (e.id.clone(), i as u8)).collect();
     g.anims = names.anims.clone();
     g.signals = names.signals.clone();
     g.player_sprite = p.player_sprite.clone();
@@ -1074,7 +1077,7 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
     if !r.errors.is_empty() {
         return None;
     }
-    Some(Scripts { bodies, owners, customs, scene_init, panels: g.panels, link: g.link })
+    Some(Scripts { bodies, owners, customs, scene_init, panels: g.panels, link: g.link, particles: g.particles })
 }
 
 /// One scene's scripts: its actors', triggers', touch regions' and its own, and its init
@@ -1451,6 +1454,9 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
     // Link play (engine/link.s; docs/link.md): only in a game whose scripts use it. The
     // program id goes in its HELLO, with the build's hash (LK_HASH, banks_and_data).
     line(&format!("LINK = {}", sc.link as u8));
+    // Particles (engine/particles.s; docs/engine.md, Particles): only in a game whose scripts
+    // use them.
+    line(&format!("PARTICLES = {}", sc.particles as u8));
     line(&format!("LK_PID = ${:04X}", p.program_id));
     line("        .include \"ram.s\"");
     line("        .bank $20");
@@ -1802,7 +1808,7 @@ struct DataBanks {
 /// The rest of the source: the chunks packed into data banks, the text, motion and save
 /// banks (with the save and password tables), the image and sample banks.
 #[allow(clippy::too_many_arguments)]
-fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayout, objects: &[(usize, &str, usize, i32, i32, i32)], ib: &mut ImageBanks, link: bool, r: &mut Report) -> Option<(String, DataBanks)> {
+fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayout, objects: &[(usize, &str, usize, i32, i32, i32)], ib: &mut ImageBanks, link: bool, particles: bool, r: &mut Report) -> Option<(String, DataBanks)> {
     let mut line = |l: &str| {
         s.push_str(l);
         s.push('\n');
@@ -1831,6 +1837,24 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
     // The link bank (engine/link.s), in a game with link play: the save bank's other half,
     // which is the first data bank's otherwise.
     let link_bank = if link { spare.take() } else { None };
+    // The particle bank (engine/particles.s, with the effects' tables), in a game with
+    // particles: the spare half, or an image bank's first half.
+    let particle_bank = if particles {
+        match spare.take() {
+            Some(m) => Some(m),
+            None => {
+                let Some(b) = new_bank() else {
+                    r.error("", "the engine's banks don't fit in a 2 MiB cart".into());
+                    return None;
+                };
+                data_image_banks += 1;
+                spare = Some(2 * b + 1);
+                Some(2 * b)
+            }
+        }
+    } else {
+        None
+    };
     for c in chunks {
         if c.size > DATA_BANK_SIZE {
             r.error("", format!("{} takes {} bytes; a data bank holds {DATA_BANK_SIZE}", c.what, c.size));
@@ -1914,6 +1938,14 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
         line(&format!("        .bank ${lb:02X}"));
         line("        .org $6000");
         line("        .include \"link.s\"");
+    }
+    if let Some(pb) = particle_bank {
+        line(&format!("        .bank ${pb:02X}"));
+        line("        .org $6000");
+        line("        .include \"particles.s\"");
+        for l in crate::particles::tables(&p.particles).lines() {
+            line(l);
+        }
     }
     for (mb, _, lines) in &data_banks {
         line(&format!("        .bank ${mb:02X}"));
