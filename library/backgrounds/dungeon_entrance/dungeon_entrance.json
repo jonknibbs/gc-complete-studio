@@ -1,0 +1,25 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_dungeon_entrance",
+  "name": "Dungeon entrance",
+  "source": "backgrounds/dungeon_entrance.flat.png",
+  "layers": [
+    {
+      "id": "ly_floor",
+      "name": "Floor",
+      "picture": "backgrounds/dungeon_entrance.layers/ly_floor.png"
+    },
+    {
+      "id": "ly_walls_and_stairs",
+      "name": "Walls and stairs",
+      "picture": "backgrounds/dungeon_entrance.layers/ly_walls_and_stairs.png"
+    },
+    {
+      "id": "ly_pillars_and_stores",
+      "name": "Pillars and stores",
+      "picture": "backgrounds/dungeon_entrance.layers/ly_pillars_and_stores.png",
+      "front": true
+    }
+  ]
+}

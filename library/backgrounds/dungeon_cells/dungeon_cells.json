@@ -1,0 +1,25 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_dungeon_cells",
+  "name": "Dungeon cells",
+  "source": "backgrounds/dungeon_cells.flat.png",
+  "layers": [
+    {
+      "id": "ly_floor",
+      "name": "Floor",
+      "picture": "backgrounds/dungeon_cells.layers/ly_floor.png"
+    },
+    {
+      "id": "ly_walls_and_bars",
+      "name": "Walls and bars",
+      "picture": "backgrounds/dungeon_cells.layers/ly_walls_and_bars.png"
+    },
+    {
+      "id": "ly_table_and_stores",
+      "name": "Table and stores",
+      "picture": "backgrounds/dungeon_cells.layers/ly_table_and_stores.png",
+      "front": true
+    }
+  ]
+}

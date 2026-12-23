@@ -1,0 +1,22 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "backgrounds/snowy_wood",
+  "name": "Snowy wood",
+  "kind": "background",
+  "tags": [
+    "top-down",
+    "outdoors",
+    "snow"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "snowy_wood.flat.png": "backgrounds/snowy_wood.flat.png",
+    "snowy_wood.ly_snow.png": "backgrounds/snowy_wood.layers/ly_snow.png",
+    "snowy_wood.ly_pond_and_path.png": "backgrounds/snowy_wood.layers/ly_pond_and_path.png",
+    "snowy_wood.ly_cabin_and_pines.png": "backgrounds/snowy_wood.layers/ly_cabin_and_pines.png",
+    "snowy_wood.json": "backgrounds/snowy_wood.json"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_desert_oasis",
+  "name": "Desert oasis",
+  "source": "backgrounds/desert_oasis.flat.png",
+  "layers": [
+    {
+      "id": "ly_sand",
+      "name": "Sand",
+      "picture": "backgrounds/desert_oasis.layers/ly_sand.png"
+    },
+    {
+      "id": "ly_pool_and_path",
+      "name": "Pool and path",
+      "picture": "backgrounds/desert_oasis.layers/ly_pool_and_path.png"
+    },
+    {
+      "id": "ly_palms_and_cacti",
+      "name": "Palms and cacti",
+      "picture": "backgrounds/desert_oasis.layers/ly_palms_and_cacti.png",
+      "front": true
+    }
+  ]
+}

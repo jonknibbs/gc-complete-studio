@@ -1,0 +1,21 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "backgrounds/dungeon_cells",
+  "name": "Dungeon cells",
+  "kind": "background",
+  "tags": [
+    "top-down",
+    "dungeon"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "dungeon_cells.flat.png": "backgrounds/dungeon_cells.flat.png",
+    "dungeon_cells.ly_floor.png": "backgrounds/dungeon_cells.layers/ly_floor.png",
+    "dungeon_cells.ly_walls_and_bars.png": "backgrounds/dungeon_cells.layers/ly_walls_and_bars.png",
+    "dungeon_cells.ly_table_and_stores.png": "backgrounds/dungeon_cells.layers/ly_table_and_stores.png",
+    "dungeon_cells.json": "backgrounds/dungeon_cells.json"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "scenes/desert_oasis",
+  "name": "Desert oasis",
+  "kind": "scene",
+  "tags": [
+    "top-down",
+    "outdoors",
+    "desert"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "desert_oasis.json": "scenes/desert_oasis.json"
+  },
+  "needs": [
+    "backgrounds/desert_oasis"
+  ]
+}

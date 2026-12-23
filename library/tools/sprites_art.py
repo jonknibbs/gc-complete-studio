@@ -1468,6 +1468,149 @@ asset('HUD potion', 'hud', (8, 8), {'idle': {'all': [["...##...", "..#22#..", ".
 asset('HUD crown', 'hud', (8, 8), {'idle': {'all': [_CROWN]}}, ('rpg', 'platformer'))
 
 
+
+# ============================================================ grown scenery
+# Bigger, rounder things drawn from shapes rather than pixel by pixel: filled in shades,
+# then outlined in black where they meet the see-through, as the hand-drawn ones are.
+
+import math  # noqa: E402
+
+from px import T as _T  # noqa: E402
+
+
+def _outline(g):
+    h, w = len(g), len(g[0])
+    out = [r[:] for r in g]
+    for y in range(h):
+        for x in range(w):
+            if g[y][x] != _T:
+                continue
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                if 0 <= x + dx < w and 0 <= y + dy < h and g[y + dy][x + dx] not in (_T, 3):
+                    out[y][x] = 3
+                    break
+    return out
+
+
+def _canvas(w, h):
+    return [[_T] * w for _ in range(h)]
+
+
+def _dot(g, x, y, pen):
+    if 0 <= y < len(g) and 0 <= x < len(g[0]):
+        g[y][x] = pen
+
+
+def _frond(dx, rise, droop, length, x0=16, y0=10, width=1.9):
+    """A palm leaf, outlined on its own: out from (x0, y0) by dx a step, up by `rise`,
+    bending down by `droop`, its edge notched."""
+    g = _canvas(32, 32)
+    for i in range(length * 4):
+        t = i / 4
+        x = x0 + dx * t
+        y = y0 - rise * t + droop * t * t
+        hw = width * (1 - t / (length + 2))
+        for k in range(-4, 5):
+            off = k * 0.5
+            if abs(off) > hw or (abs(off) > hw - 0.7 and int(t) % 2):
+                continue
+            _dot(g, int(round(x)), int(round(y + off)), 1 if off < 0 else 2)
+    return _outline(g)
+
+
+def _over(dst, src):
+    for y, row in enumerate(src):
+        for x, v in enumerate(row):
+            if v != _T:
+                dst[y][x] = v
+
+
+def _palm():
+    g = _canvas(32, 32)
+    for y in range(11, 31):
+        cx = 14 + int(round(3 * ((30 - y) / 19) ** 2))
+        for x in range(cx - 1, cx + 3):
+            pen = 1 if x == cx - 1 else 2
+            if y % 3 == 0:
+                pen = 2 if x == cx - 1 else 3 if x == cx + 2 else 2
+            _dot(g, x, y, pen)
+    g = _outline(g)
+    # Back to front: the hanging leaves, the arches, then the short ones on top.
+    for f in ((0.85, -0.15, 0.06, 11, 16, 11, 2.3), (-0.85, -0.15, 0.06, 11, 16, 11, 2.3),
+              (0.45, 1.0, 0.075, 9, 16, 10, 2.3), (-0.45, 1.0, 0.075, 9, 16, 10, 2.3),
+              (1, 0.6, 0.075, 15, 16, 10, 2.8), (-1, 0.6, 0.075, 15, 16, 10, 2.8)):
+        _over(g, _frond(*f))
+    nuts = _canvas(32, 32)
+    for x, y in ((14, 11), (17, 11)):
+        for ddx, ddy in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            _dot(nuts, x + ddx, y + ddy, 2)
+        _dot(nuts, x, y, 1)
+    _over(g, _outline(nuts))
+    return g
+
+
+def _branch(g, x0, y0, x1, y1, w0, w1):
+    n = int(max(abs(x1 - x0), abs(y1 - y0)) * 3) + 1
+    for i in range(n + 1):
+        t = i / n
+        x, y = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t
+        hw = (w0 + (w1 - w0) * t) / 2
+        for xx in range(int(x - hw - 1), int(x + hw + 2)):
+            if abs(xx + 0.5 - x) <= hw:
+                pen = 1 if xx + 0.5 < x - hw / 3 else 2
+                _dot(g, xx, int(round(y)), pen)
+
+
+def _dead_tree():
+    g = _canvas(32, 32)
+    _branch(g, 16, 31, 16, 14, 7, 4)
+    _branch(g, 16, 18, 7, 9, 3, 1.4)
+    _branch(g, 9, 11, 5, 4, 1.6, 1)
+    _branch(g, 9, 11, 3, 12, 1.4, 1)
+    _branch(g, 16, 15, 25, 6, 3, 1.4)
+    _branch(g, 23, 8, 27, 2, 1.4, 1)
+    _branch(g, 23, 8, 29, 9, 1.4, 1)
+    _branch(g, 16, 14, 15, 3, 2.4, 1.2)
+    for x in range(10, 23):
+        _dot(g, x, 31, 2)
+    g = _outline(g)
+    # A knot hole and the roots' spread.
+    for x, y, p in ((15, 22, 3), (16, 22, 3), (15, 23, 3), (17, 26, 1), (14, 19, 1)):
+        g[y][x] = p
+    return g
+
+
+def _pine(snow):
+    g = _canvas(32, 32)
+    tiers = ((3, 11, 5), (8, 17, 8), (14, 24, 11), (20, 29, 13))  # top, bottom, half-width at the bottom
+    for top, bottom, hw in tiers:
+        for y in range(top, bottom):
+            half = hw * (y - top + 1) / (bottom - top)
+            for x in range(32):
+                d = x + 0.5 - 16
+                if abs(d) <= half:
+                    pen = 1 if d < -half / 3 else 2
+                    if snow and ((y - top) <= 2 + int(abs(d) / 2.5) or (y == bottom - 1 and (x % 4) != 1)) and (x + y) % 7 != 0:
+                        pen = 0
+                    if not snow and (x * 7 + y * 3) % 11 == 0:
+                        pen = 1 if pen == 2 else 2
+                    g[y][x] = pen
+        # The tier's ragged hem.
+        for x in range(int(16 - hw), int(16 + hw)):
+            if x % 3 == 0:
+                _dot(g, x, bottom, 2)
+    for y in range(29, 32):
+        for x in (14, 15, 16, 17):
+            g[y][x] = 1 if x == 14 else 2
+    return _outline(g)
+
+
+asset('Palm tree', 'object', (32, 32), {'idle': {'all': [_palm()]}}, ('top-down', 'beach', 'desert'))
+asset('Dead tree', 'object', (32, 32), {'idle': {'all': [_dead_tree()]}}, ('top-down', 'graveyard', 'desert'))
+asset('Pine tree', 'object', (32, 32), {'idle': {'all': [_pine(False)]}}, ('top-down', 'forest'))
+asset('Snowy pine', 'object', (32, 32), {'idle': {'all': [_pine(True)]}}, ('top-down', 'snow'))
+
+
 # --------------------------------------------- names, timing, origins, hitboxes
 # The engine picks idle, walk, jump, fall, climb and hurt by name, and an actor stands with
 # idle; other animations are played by scripts (a chest's open, a lever's on).
@@ -1583,6 +1726,10 @@ DURATIONS.update({
     ('Crystal', 'idle'): [60, 8], ('Checkpoint flag', 'idle'): 12,
 })
 _PLACES.update({
+    'Palm tree': ((16, 32), (-4, -6, 8, 6)),
+    'Dead tree': ((16, 32), (-4, -6, 8, 6)),
+    'Pine tree': ((16, 32), (-4, -6, 8, 6)),
+    'Snowy pine': ((16, 32), (-4, -6, 8, 6)),
     'Well': ((16, 32), (-14, -12, 28, 12)),
     'Bookshelf': ((8, 24), (-8, -8, 16, 8)),
     'Bed': ((8, 24), (-8, -22, 16, 22)),

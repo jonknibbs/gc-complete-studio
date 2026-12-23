@@ -915,7 +915,7 @@ mod tests {
 
         // A search: names and sets.
         let found = palette(&p, "TREE");
-        assert_eq!(found.iter().flat_map(|s| &s.choices).map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Small tree", "Big tree", "Tree"]);
+        assert_eq!(found.iter().flat_map(|s| &s.choices).map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Small tree", "Big tree", "Dead tree", "Palm tree", "Pine tree", "Tree"]);
         assert!(palette(&p, "cave").iter().all(|s| s.heading.contains("Cave") || s.choices.iter().all(|c| c.name.to_lowercase().contains("cave"))));
     }
 
@@ -1184,7 +1184,7 @@ mod tests {
         assert!(find(&q, "stamps/pond.png").unwrap().terrain && q.files.contains_key("stamps/grass.png"));
         // Only the terrain brush offers them: the palette's terrains are these.
         let terrains: Vec<String> = palette(&p, "").into_iter().flat_map(|s| s.choices).filter(|c| c.terrain).map(|c| c.name).collect();
-        assert_eq!(terrains, ["Runner", "Rock face", "Pit", "Rug", "Dirt path", "Pond", "Cobbled path", "Hedge", "Ploughed field"]);
+        assert_eq!(terrains, ["Shallows", "Boardwalk", "Runner", "Rock face", "Pit", "Rug", "Dirt path", "Pond", "Cobbled path", "Hedge", "Ploughed field", "Frozen pond", "Snowdrift"]);
     }
 
     #[test]

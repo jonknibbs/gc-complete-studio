@@ -1,0 +1,33 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "stamps/snow",
+  "name": "Snow",
+  "kind": "stamps",
+  "tags": [
+    "top-down",
+    "snow"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "snow.png": "stamps/snow.png",
+    "ice.png": "stamps/ice.png",
+    "frozen_pond.png": "stamps/frozen_pond.png",
+    "snowdrift.png": "stamps/snowdrift.png"
+  },
+  "stamps": {
+    "frozen_pond.png": {
+      "terrain": true,
+      "ground": "snow.png"
+    },
+    "snowdrift.png": {
+      "terrain": true,
+      "ground": "snow.png",
+      "walls": [
+        "#"
+      ]
+    }
+  }
+}

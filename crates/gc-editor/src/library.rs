@@ -674,7 +674,12 @@ fn scene(p: &Project, a: &Asset, ad: &mut Adding) -> Result<(Project, String), S
         own.extend(keys(&file, map));
     }
     own.extend(crate::duplicate::prop_ids(&file));
-    let pairs = rekey(&mut Fresh::new(p), &own);
+    let mut pairs = rekey(&mut Fresh::new(p), &own);
+    // Its id stays its own while no scene has it, even where the game mentions it: those are
+    // the doors of rooms of its set added before it, waiting for it (the library's dungeon).
+    if !old.is_empty() && model::scene_by_id(p, &old).is_none() {
+        pairs[0].1 = old.clone();
+    }
     let new = pairs[0].1.clone();
     let mut all = ad.ids.clone();
     all.extend(pairs);
@@ -799,6 +804,26 @@ mod tests {
         let s = assets::find(&p, Kind::Sprite, &hero2).unwrap();
         assert_eq!(s.name(), "Hero 3", "the demo had a Hero, the library's was Hero 2");
         assert!(s.source().ends_with("hero_3.png"), "{}", s.source());
+        gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    }
+
+    /// The dungeon's rooms, added one by one in any order, join up: each keeps its id, so the
+    /// doors of the rooms added before it go to it, and the game builds with no door astray.
+    #[test]
+    fn the_dungeon_rooms_join_up_as_they_are_added() {
+        let rooms = ["hall", "cells", "vault", "entrance", "pool", "crypt"];
+        let mut p = example("demo");
+        for r in rooms {
+            let (q, id) = add(&p, &format!("scenes/dungeon_{r}")).unwrap();
+            assert_eq!(id, format!("sc_dungeon_{r}"));
+            p = q;
+        }
+        for r in rooms {
+            let s = model::scene_by_id(&p, &format!("sc_dungeon_{r}")).unwrap();
+            let mut to = vec![];
+            missing_scenes(&p, &s.scene, "", &mut to);
+            assert!(to.is_empty(), "{r}'s doors go to {to:?}");
+        }
         gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
     }
 

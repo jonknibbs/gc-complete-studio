@@ -304,6 +304,18 @@ A `gcs-actor` file (`schemas/actor.schema.json`) holds an `id`, a `name` and `ac
 scene's `actors` holds for one, under the id its own scripts use. Only libraries have them;
 placing one copies `actor` into a scene, at the place chosen.
 
+**A set of rooms.** The six dungeon templates (`scenes/dungeon_*`: entrance, hall, cells,
+pool, crypt, vault) are a dungeon whose doors meet. Each room's doors are in the same cells:
+west and east in rows 9-10, north and south in columns 11-13. Each door is a trigger whose
+`scene.change` goes to the room beyond and lands the player just inside its door back, and
+each template has its place on the world map. The rooms don't need each other (a set can't:
+each would need the others first); a template keeps its scene id while no scene in the game
+has it, even where the game's doors already name it, so the rooms join up as they are added,
+in any order, and a room added alone says which scenes it goes to that the game hasn't got.
+The entrance's south door, the stairs out, is a trigger with no script, for the game to lead
+somewhere. `crates/gc-studio/tests/library.rs` checks that every door has its way back and
+lands on open floor, and walks the hero from room to room.
+
 | `asset.json` | What |
 |---|---|
 | `id` | its folder from the library's root (`sprites/enemies/slime`), never changed |

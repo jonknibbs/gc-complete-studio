@@ -1,0 +1,21 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "backgrounds/dungeon_entrance",
+  "name": "Dungeon entrance",
+  "kind": "background",
+  "tags": [
+    "top-down",
+    "dungeon"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "dungeon_entrance.flat.png": "backgrounds/dungeon_entrance.flat.png",
+    "dungeon_entrance.ly_floor.png": "backgrounds/dungeon_entrance.layers/ly_floor.png",
+    "dungeon_entrance.ly_walls_and_stairs.png": "backgrounds/dungeon_entrance.layers/ly_walls_and_stairs.png",
+    "dungeon_entrance.ly_pillars_and_stores.png": "backgrounds/dungeon_entrance.layers/ly_pillars_and_stores.png",
+    "dungeon_entrance.json": "backgrounds/dungeon_entrance.json"
+  }
+}

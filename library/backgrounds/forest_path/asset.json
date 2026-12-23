@@ -11,7 +11,7 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 3,
+  "revision": 4,
   "files": {
     "forest_path.flat.png": "backgrounds/forest_path.flat.png",
     "forest_path.ly_grass.png": "backgrounds/forest_path.layers/ly_grass.png",

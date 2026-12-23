@@ -1,0 +1,19 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_grassy_hills",
+  "name": "Grassy hills",
+  "source": "backgrounds/grassy_hills.flat.png",
+  "layers": [
+    {
+      "id": "ly_sky",
+      "name": "Sky",
+      "picture": "backgrounds/grassy_hills.layers/ly_sky.png"
+    },
+    {
+      "id": "ly_ground_and_ledges",
+      "name": "Ground and ledges",
+      "picture": "backgrounds/grassy_hills.layers/ly_ground_and_ledges.png"
+    }
+  ]
+}

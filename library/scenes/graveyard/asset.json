@@ -1,0 +1,21 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "scenes/graveyard",
+  "name": "Graveyard",
+  "kind": "scene",
+  "tags": [
+    "top-down",
+    "outdoors",
+    "graveyard"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "graveyard.json": "scenes/graveyard.json"
+  },
+  "needs": [
+    "backgrounds/graveyard"
+  ]
+}

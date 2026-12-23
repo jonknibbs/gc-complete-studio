@@ -1,0 +1,25 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_snowy_wood",
+  "name": "Snowy wood",
+  "source": "backgrounds/snowy_wood.flat.png",
+  "layers": [
+    {
+      "id": "ly_snow",
+      "name": "Snow",
+      "picture": "backgrounds/snowy_wood.layers/ly_snow.png"
+    },
+    {
+      "id": "ly_pond_and_path",
+      "name": "Pond and path",
+      "picture": "backgrounds/snowy_wood.layers/ly_pond_and_path.png"
+    },
+    {
+      "id": "ly_cabin_and_pines",
+      "name": "Cabin and pines",
+      "picture": "backgrounds/snowy_wood.layers/ly_cabin_and_pines.png",
+      "front": true
+    }
+  ]
+}
