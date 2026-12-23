@@ -307,6 +307,7 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
                     "update" => "every tick",
                     "animationEnd" => "when an animation ends",
                     "stomped" => "when stomped",
+                    "notice" => "when it notices the player",
                     k => k,
                 })
                 .collect();

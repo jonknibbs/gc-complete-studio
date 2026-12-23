@@ -313,8 +313,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   speed once a button is picked.
 - **Inspector**: the scene (name, background, delete; not the start scene), an actor (name,
   sprite, position, facing, solid, visible, its shades (as drawn, a silhouette, other shades,
-  or a flash), how it moves (stays put, wanders, follows the player, patrols, flies or zigzags
-  round the screen) and its speed (and a zigzag's sway),
+  or a flash), how it moves (stays put, wanders, follows the player, runs away from the player,
+  patrols, flies or zigzags round the screen) and its speed (and a zigzag's sway, a patrol's
+  **Between two points**), how it notices the player (Behaviour, below),
   its group and what runs its "when hit" (checkboxes: the player, groups 1-3), and what it says
   when talked to, in boxes split
   at blank lines, each shown under it as the console draws it ("On the console":
@@ -972,6 +973,60 @@ them over the actors behind them as the cart will. The status bar's **Depth** me
 most pictures of scenery in front any scene shows at once (the engine keeps 17) and about how
 much of a frame drawing them over the actors may take; past 30% the build warns that the
 scene may slow down.
+
+### Behaviour (phase 33)
+
+A patrol's **Between two points** (Moving and hitting) gives it a far point: it walks from
+where it stands to there and back, still turned back early by walls. Selected, the canvas
+draws the route, the actor faint at the far point and a gold handle on it; dragging the handle
+sets the facing (across or up and down, whichever is further; across only in a platformer)
+and the distance, 1-255 pixels (`model::set_patrol_end`, one undo step a drag).
+**Runs away from the player** is the `flee` movement.
+
+**Noticing the player** (its own section) turns on `notice`: **Within** pixels (between their
+hitboxes), **Then it** (chases the player, runs away, stops where it is, wanders, patrols or
+flies), **Only sees what's in front of it**, **Twice as fast once it has seen them** and
+**Gives up when they get away, and goes back** (on by default). The canvas shades where it
+looks for the selected actor (`model::notice_box`: its hitbox grown by the distance, or the
+half in front), and its Scripts gain **When it notices the player**; unticking it drops both.
+**Gives up after a while** adds **After** (1-60 seconds, `notice.giveUp`). An actor on a path
+isn't offered wander or patrol there.
+
+**Walks a path: from point to point** (Moves) starts a path with one point 32 pixels the way the
+actor faces; **Add a point** adds one 32 pixels on, square to the last leg so it turns a
+corner, up to 16, and **Remove the last** takes one off (at least one stays). **Round** goes
+from the last point straight back to the start; off, back the way it came. The canvas draws
+the path from the actor through each point, the actor faint and numbered at each, and the
+handles drag them as a patrol's far point drags (`model::set_path_point`). Another movement
+keeps the points (drawn fainter), for a Set movement event's path.
+
+**Set movement** (Actors events): the actor (not the player), **Movement** (any but the moving
+platform), **Change its speed** (off: the speed it has), and a patrol's **Between two points**
+or a zigzag's sway. Expressions gain `guard.near`, `guard.near(40)`, `guard.sees` and
+`guard.sees(40)` (`expr.rs`).
+
+`tests/editor/behaviour.rs` drives it in the window: a patrol's far point dragged to the left,
+noticing set to run away and look ahead, and the build's operands; then a path made, grown
+and its second point dragged, giving up after 5 seconds, a Set movement event in the notice
+script, and the build's operands.
+
+### Link play (phase 26, milestones 1 and 2)
+
+The events' **Link** group: **Wait for player 2** (`link.wait`), whose form picks the scene to
+go to if B gives up or the link is lost (**Stay here**: none), **Back to one player**
+(`link.close`) and **Whose turn** (`link.turn`, player 1 or 2). Expressions take
+`engine.linked`, `engine.link` and `engine.who`, and `player2` (player 2's actor,
+`$player2`) wherever an actor is picked.
+
+**Play two** (Game menu, Ctrl+F5) plays the game on two consoles joined by a cable, side by
+side, player 1's on the left (`play::advance_two`, COMplete's `PairClock` and `Cable`). Each
+starts its cart alone; once both play, player 2's console runs a few frames on its own (so
+the two aren't twins) and the cable goes in. Player 1 has the usual keys, player 2 I J K L,
+U (A), O (B), Y (C), P (D) and Backspace (Pause); the mouse taps the screen it is on. Player
+1's console is the one heard and watched, and there is no script trace. Restart plays two
+again. A game without link play gets a notice that each console plays alone.
+`tests/editor/link.rs` makes the events and expressions, builds the project with the link
+bank, and links two consoles as Play two runs them; `keys.rs` runs Ctrl+F5.
 
 ### HUD (phase 27, milestone 4)
 

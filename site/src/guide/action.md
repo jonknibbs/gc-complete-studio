@@ -42,8 +42,9 @@ ground and in the air, but climbs ladders at its usual speed.
 If B is the run button, it still talks: pressing it next to a character starts their
 conversation. Pick C or D to keep the two apart.
 
-Actors that wander, follow or patrol fall too, and walk only left and right. A patrol turns
-back at the edge of a ledge, so it walks a platform end to end.
+Actors that wander, follow, run away or patrol fall too, and walk only left and right. A
+patrol turns back at the edge of a ledge, so it walks a platform end to end, or between two
+points (see [Patrolling between two points](actors.md#patrolling-between-two-points)).
 
 ### Stomping
 

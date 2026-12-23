@@ -71,9 +71,9 @@ impl Op {
 }
 
 const SCENE_KINDS: &[&str] = &["topdown", "platformer", "shmup", "pointclick"];
-const MOVEMENTS: &[&str] = &["static", "wander", "follow", "patrol", "fly", "zigzag", "platform"];
+const MOVEMENTS: &[&str] = &["static", "wander", "follow", "flee", "patrol", "path", "fly", "zigzag", "platform"];
 const DIRECTIONS: &[&str] = &["down", "up", "left", "right"];
-const SLOTS: &[&str] = &["init", "update", "touch", "release", "playerHit", "interact", "hit", "touchPlayer", "stomped", "enter", "leave", "tap"];
+const SLOTS: &[&str] = &["init", "update", "touch", "release", "playerHit", "interact", "hit", "touchPlayer", "stomped", "notice", "enter", "leave", "tap"];
 const WALL_KINDS: &[&str] = &["wall", "open", "one-way", "ladder"];
 const SHAPES: &[&str] = &["cell", "line", "rect", "outline", "fill"];
 const HUD_KINDS: &[&str] = &["text", "number", "bar", "icons", "picture"];
@@ -87,7 +87,7 @@ const OWNER: [Arg; 5] = [
     opt("actor", "string", "An actor in the scene (id or name): its script"),
     opt("trigger", "string", "A trigger in the scene (id or name): its script"),
     opt("script", "string", "A custom script (id or name) instead of a scene's"),
-    one_of("slot", false, "When it runs: a scene's init, update, touch, release or playerHit; an actor's interact, hit, touchPlayer, update or stomped; a trigger's enter or leave. Not for a custom script", SLOTS),
+    one_of("slot", false, "When it runs: a scene's init, update, touch, release or playerHit; an actor's interact, hit, touchPlayer, update, stomped or notice (it notices the player: its notice field); a trigger's enter or leave. Not for a custom script", SLOTS),
 ];
 
 /// Every operation.
@@ -483,7 +483,7 @@ fn slot(p: &Project, a: &Args) -> Result<(String, String, Place), String> {
         (Some(_), Some(_)) => return Err("give an actor or a trigger, not both".into()),
         (Some(r), None) => {
             let id = in_scene(&s, "actors", r)?;
-            let allowed = crate::events::ACTOR_SLOTS.iter().map(|x| x.0).chain([crate::events::STOMPED_SLOT.0]).collect();
+            let allowed = crate::events::ACTOR_SLOTS.iter().map(|x| x.0).chain([crate::events::STOMPED_SLOT.0, crate::events::NOTICE_SLOT.0]).collect();
             (format!("/actors/{id}/scripts/{slot}"), Some(id), allowed)
         }
         (None, Some(r)) => (format!("/triggers/{}/scripts/{slot}", in_scene(&s, "triggers", r)?), None, crate::events::TRIGGER_SLOTS.iter().map(|x| x.0).collect()),
@@ -1072,6 +1072,21 @@ mod tests {
         let (p, _) = run(&p, "set-script", json!({ "scene": "Start", "actor": a, "slot": "interact", "events": [{ "type": "control.call", "script": id }] }));
         built(&p);
         assert!(apply(&p, "add-event", &json!({ "script": "Greet", "slot": "init", "event": {} })).unwrap_err().contains("give script alone"));
+    }
+
+    /// The operations' own lists keep up with the editor's movements, and those of phase 33 build.
+    #[test]
+    fn every_movement_and_the_notice_script() {
+        assert_eq!(MOVEMENTS.to_vec(), model::MOVES.iter().map(|m| m.0).collect::<Vec<_>>());
+        let (p, made) = run(&blank_project("T"), "add-actor", json!({ "scene": "Start", "sprite": "sprites/enemies/slime", "movement": "flee" }));
+        let a = made["actor"].as_str().unwrap().to_owned();
+        built(&p);
+        let (p, _) = run(&p, "set-actor", json!({ "scene": "Start", "actor": a, "movement": "path" }));
+        built(&p);
+        let sid = model::scenes(&p)[0].id().to_owned();
+        let p = model::update_scene(&p, &sid, |s| s["actors"][&a]["notice"] = json!({ "distance": 24, "movement": "follow" }));
+        let (p, _) = run(&p, "set-script", json!({ "scene": "Start", "actor": a, "slot": "notice", "events": [{ "type": "actor.set_movement", "actor": "$self", "movement": "flee" }] }));
+        built(&p);
     }
 
     #[test]

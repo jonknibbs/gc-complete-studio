@@ -13,6 +13,10 @@
   "scripts": {
     "init": [
       {
+        "id": "e_q48",
+        "type": "link.close"
+      },
+      {
         "id": "e_q28",
         "type": "text.print",
         "text": "THE END",

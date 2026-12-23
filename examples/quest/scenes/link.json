@@ -1,0 +1,51 @@
+{
+  "$schema": "../../../schemas/scene.schema.json",
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_link",
+  "name": "Two players",
+  "type": "pointclick",
+  "world": {
+    "x": 720,
+    "y": 0
+  },
+  "background": "bg_garden",
+  "scripts": {
+    "init": [
+      {
+        "id": "e_q42",
+        "type": "comment",
+        "text": "Two players: a link cable to another console with this game. Wait for player 2 waits here (B gives up: back to the menu); once joined, this scene starts again on both consoles, the wait is over at once, and both go to level 1. Player 2 walks beside player 1."
+      },
+      {
+        "id": "e_q43",
+        "type": "text.print",
+        "text": "TWO PLAYERS",
+        "row": 3
+      },
+      {
+        "id": "e_q44",
+        "type": "text.print",
+        "text": "LINK THE CONSOLES",
+        "row": 6
+      },
+      {
+        "id": "e_q45",
+        "type": "text.print",
+        "text": "B: BACK",
+        "row": 10
+      },
+      {
+        "id": "e_q46",
+        "type": "link.wait",
+        "lost": "sc_menu"
+      },
+      {
+        "id": "e_q47",
+        "type": "level.go",
+        "level": 1,
+        "transition": "fade"
+      }
+    ]
+  }
+}

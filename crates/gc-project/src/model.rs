@@ -450,17 +450,159 @@ pub fn set_kind(scene: &mut Value, kind: &str) -> usize {
     cleared
 }
 
+/// Movement types (scene.schema.json, actor movement), as the inspector names them.
+pub const MOVES: [(&str, &str); 9] = [
+    ("static", "Stays put (scripts move it)"),
+    ("wander", "Wanders about"),
+    ("follow", "Follows the player"),
+    ("flee", "Runs away from the player"),
+    ("patrol", "Patrols: walks, turns back at walls"),
+    ("path", "Walks a path: from point to point"),
+    ("fly", "Flies straight on, round the screen"),
+    ("zigzag", "Zigzags on, round the screen"),
+    ("platform", "Moving platform: back and forth, carrying the player"),
+];
+
 /// Set how an actor moves itself. Static leaves no `movement` at all; a moving type keeps the
 /// speed it had, or starts at half a pixel a tick.
 pub fn set_movement(actor: &mut Value, ty: &str) {
-    if ty == "static" {
+    // A path's points stay with any movement, for a Set movement event's path (phase 33).
+    let (points, round) = (actor["movement"]["points"].clone(), actor["movement"]["loop"].clone());
+    if ty == "static" && !points.is_array() {
         if let Some(o) = actor.as_object_mut() {
             o.remove("movement");
         }
         return;
     }
     let speed = actor["movement"]["speed"].as_f64().unwrap_or(0.5);
-    actor["movement"] = json!({ "type": ty, "speed": speed });
+    let mut m = if ty == "static" { json!({ "type": ty }) } else { json!({ "type": ty, "speed": speed }) };
+    if points.is_array() {
+        m["points"] = points;
+        if round.is_boolean() {
+            m["loop"] = round;
+        }
+    } else if ty == "path" {
+        // A first point, 32 pixels the way it faces (across in a platformer, as it walks).
+        m["points"] = json!([{ "x": 0, "y": 0 }]);
+        actor["movement"] = m;
+        let (wx, wy) = patrol_way(actor, "");
+        let (x, y) = (actor["x"].as_i64().unwrap_or(0), actor["y"].as_i64().unwrap_or(0));
+        actor["movement"]["points"] = json!([{ "x": x + 32 * wx, "y": y + 32 * wy }]);
+        return;
+    }
+    actor["movement"] = m;
+}
+
+/// The points of an actor's path after where it starts (scene pixels, as its x and y), or
+/// none.
+pub fn path_points(actor: &Value) -> Vec<(i64, i64)> {
+    actor["movement"]["points"].as_array().map_or(vec![], |ps| ps.iter().map(|p| (p["x"].as_i64().unwrap_or(0), p["y"].as_i64().unwrap_or(0))).collect())
+}
+
+/// Move point `i` of an actor's path to (x, y).
+pub fn set_path_point(actor: &mut Value, i: usize, x: i64, y: i64) {
+    if let Some(p) = actor["movement"]["points"].get_mut(i) {
+        *p = json!({ "x": x, "y": y });
+    }
+}
+
+/// Add a point after the last, 32 pixels on the way the last leg went (from where it starts:
+/// the way it faces), up to gc_studio's most.
+pub fn add_path_point(actor: &mut Value) {
+    let mut all = vec![(actor["x"].as_i64().unwrap_or(0), actor["y"].as_i64().unwrap_or(0))];
+    all.extend(path_points(actor));
+    if all.len() > gc_studio::project::MAX_PATH_POINTS {
+        return;
+    }
+    let (x, y) = all[all.len() - 1];
+    let (dx, dy) = match all.len() {
+        1 => {
+            let (wx, wy) = patrol_way(actor, "");
+            (32 * wx, 32 * wy)
+        }
+        n => {
+            let (px, py) = all[n - 2];
+            let (dx, dy) = (x - px, y - py);
+            // Square to the last leg, so a path grows round a corner rather than out of reach.
+            if dx.abs() >= dy.abs() { (0, if dy > 0 { -32 } else { 32 }) } else { (if dx > 0 { -32 } else { 32 }, 0) }
+        }
+    };
+    let pts = &mut actor["movement"]["points"];
+    if !pts.is_array() {
+        *pts = json!([]);
+    }
+    pts.as_array_mut().unwrap().push(json!({ "x": x + dx, "y": y + dy }));
+}
+
+/// Remove an actor's path's last point, keeping at least one.
+pub fn remove_path_point(actor: &mut Value) {
+    if let Some(ps) = actor["movement"]["points"].as_array_mut()
+        && ps.len() > 1
+    {
+        ps.pop();
+    }
+}
+
+/// The way an actor goes along its patrol in a scene of `kind`: (1, 0) right, (-1, 0) left,
+/// (0, 1) down, (0, -1) up. In a platformer it walks across: up and down become right, as the
+/// compiler has it.
+fn patrol_way(actor: &Value, kind: &str) -> (i64, i64) {
+    match actor["direction"].as_str().unwrap_or("down") {
+        "left" => (-1, 0),
+        "right" => (1, 0),
+        _ if kind == "platformer" => (1, 0),
+        "up" => (0, -1),
+        _ => (0, 1),
+    }
+}
+
+/// A patrol between two points (phase 33): the far point's offset from where it starts, its
+/// range the way it faces. None: not a patrol, or one only walls turn back.
+pub fn patrol_end(actor: &Value, kind: &str) -> Option<(i64, i64)> {
+    let m = &actor["movement"];
+    if m["type"] != "patrol" {
+        return None;
+    }
+    let r = m["range"].as_i64()?;
+    let (wx, wy) = patrol_way(actor, kind);
+    Some((wx * r, wy * r))
+}
+
+/// Move a patrol's far point to (dx, dy) from where it starts: it faces that way (across or up
+/// and down, whichever is further; across only in a platformer) and its range is as far,
+/// 1-255 pixels.
+pub fn set_patrol_end(actor: &mut Value, kind: &str, dx: i64, dy: i64) {
+    let across = kind == "platformer" || dx.abs() >= dy.abs();
+    let (way, d) = match (across, if across { dx } else { dy }) {
+        (true, d) if d < 0 => ("left", -d),
+        (true, d) => ("right", d),
+        (false, d) if d < 0 => ("up", -d),
+        (false, d) => ("down", d),
+    };
+    actor["direction"] = way.into();
+    actor["movement"]["range"] = d.clamp(1, 255).into();
+}
+
+/// Where an actor notices the player (phase 33), in scene pixels: its hitbox (`hitbox`, from
+/// its sprite, at its position) grown by `notice.distance` each way, or with `ahead` the part
+/// of that the way it faces from its hitbox's middle (the engine compares centres). None
+/// without `notice`.
+pub fn notice_box(actor: &Value, hitbox: (i64, i64, i64, i64)) -> Option<(i64, i64, i64, i64)> {
+    let n = &actor["notice"];
+    let d = n["distance"].as_i64()?;
+    let (x, y) = (actor["x"].as_i64().unwrap_or(0) + hitbox.0, actor["y"].as_i64().unwrap_or(0) + hitbox.1);
+    let (w, h) = (hitbox.2, hitbox.3);
+    let all = (x - d, y - d, w + 2 * d, h + 2 * d);
+    if n["ahead"] != true {
+        return Some(all);
+    }
+    let (cx, cy) = (x + w / 2, y + h / 2);
+    Some(match actor["direction"].as_str().unwrap_or("down") {
+        "left" => (all.0, all.1, cx - all.0, all.3),
+        "right" => (cx, all.1, all.0 + all.2 - cx, all.3),
+        "up" => (all.0, all.1, all.2, cy - all.1),
+        _ => (all.0, cy, all.2, all.1 + all.3 - cy),
+    })
 }
 
 /// Insert into a keyed collection (actors, triggers), creating it if needed.
@@ -1061,6 +1203,66 @@ mod tests {
         let mut fitted = scene.clone();
         fit_collision(&mut fitted, 2, 1);
         assert_eq!(fitted, scene, "already that size: unchanged");
+    }
+
+    #[test]
+    fn a_patrol_between_two_points_and_where_an_actor_notices_the_player() {
+        let mut a = json!({ "x": 100, "y": 50, "direction": "right", "movement": { "type": "patrol", "speed": 0.5 } });
+        assert_eq!(patrol_end(&a, "topdown"), None, "only walls turn it");
+        a["movement"]["range"] = 40.into();
+        assert_eq!(patrol_end(&a, "topdown"), Some((40, 0)));
+        // Dragging the far point: up and further up than across faces up; left faces left;
+        // in a platformer across only; at most 255.
+        set_patrol_end(&mut a, "topdown", 5, -30);
+        assert_eq!((a["direction"].clone(), patrol_end(&a, "topdown")), (json!("up"), Some((0, -30))));
+        set_patrol_end(&mut a, "topdown", -300, 20);
+        assert_eq!((a["direction"].clone(), patrol_end(&a, "topdown")), (json!("left"), Some((-255, 0))));
+        set_patrol_end(&mut a, "platformer", 3, 80);
+        assert_eq!((a["direction"].clone(), patrol_end(&a, "platformer")), (json!("right"), Some((3, 0))));
+        a["direction"] = "down".into();
+        assert_eq!(patrol_end(&a, "platformer"), Some((3, 0)), "a platformer's patrol walks across");
+        a["movement"]["type"] = "follow".into();
+        assert_eq!(patrol_end(&a, "topdown"), None);
+
+        // Its hitbox (8x8 at -4, -8 from its origin) grown by the distance; ahead, the half the
+        // way it faces from its middle.
+        let mut g = json!({ "x": 100, "y": 50, "direction": "left" });
+        let hb = (-4, -8, 8, 8);
+        assert_eq!(notice_box(&g, hb), None);
+        g["notice"] = json!({ "distance": 20, "movement": "follow" });
+        assert_eq!(notice_box(&g, hb), Some((76, 22, 48, 48)));
+        g["notice"]["ahead"] = true.into();
+        assert_eq!(notice_box(&g, hb), Some((76, 22, 24, 48)), "left of its middle (x 100)");
+        g["direction"] = "down".into();
+        assert_eq!(notice_box(&g, hb), Some((76, 46, 48, 24)), "below its middle (y 46)");
+    }
+
+    #[test]
+    fn a_path_keeps_its_points_and_grows() {
+        let mut a = json!({ "x": 100, "y": 50, "direction": "left" });
+        set_movement(&mut a, "path");
+        assert_eq!(a["movement"], json!({ "type": "path", "speed": 0.5, "points": [{ "x": 68, "y": 50 }] }), "a first point the way it faces");
+        add_path_point(&mut a);
+        assert_eq!(path_points(&a), vec![(68, 50), (68, 82)], "then square to the first leg");
+        add_path_point(&mut a);
+        assert_eq!(path_points(&a)[2], (100, 82));
+        set_path_point(&mut a, 1, 60, 90);
+        remove_path_point(&mut a);
+        assert_eq!(path_points(&a), vec![(68, 50), (60, 90)]);
+        // Another movement, static too, keeps them (for a Set movement event's path).
+        a["movement"]["loop"] = true.into();
+        set_movement(&mut a, "follow");
+        assert_eq!((a["movement"]["type"].clone(), a["movement"]["loop"].clone(), path_points(&a).len()), (json!("follow"), json!(true), 2));
+        set_movement(&mut a, "static");
+        assert_eq!(a["movement"]["type"], "static");
+        assert_eq!(path_points(&a).len(), 2);
+        remove_path_point(&mut a);
+        remove_path_point(&mut a);
+        assert_eq!(path_points(&a).len(), 1, "at least one");
+        for _ in 0..20 {
+            add_path_point(&mut a);
+        }
+        assert_eq!(path_points(&a).len(), 16, "at most 16");
     }
 
     #[test]

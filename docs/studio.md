@@ -204,6 +204,27 @@ falling walkers in a platformer; and the diagonal directions `down_left`, `down_
 `up_left`, `up_right` for `actor.launch` and the shot (`docs/engine.md`, Shmups).
 `examples/shmup` is a one-screen example.
 
+Behaviour (phase 33): movement `flee` walks away from the player (and falls in a platformer,
+as wander, follow and patrol do). A `patrol` with a `range` walks from where it starts that
+many pixels the way it faces and back (left out: only walls and ledges turn it), the range
+going in AMOVET's width byte. `notice` (`distance` 1-255, `movement` any type but `platform`,
+`ahead`, `returns` true when left out, `faster`) and the `notice` script become an ASENSE
+after the actor's AMOVET, the script compiled as `g_notice_<actor>`; a static actor that
+starts to move when it notices the player gets the default speed (ASPEED), and in a platformer
+it falls if either movement walks (`docs/engine.md`, Noticing the player).
+
+A `path` (`points`, 1-16 after where the actor starts, as its x and y are; `loop`: round
+rather than back the way it came) goes in the scene's data as `g_path_<actor>`: the points
+once round, for its hitbox's top-left, then `$8000` and the label (`scene_chunk`); its AMOVET
+(type 9) is followed by APATH to it. `points` are kept with any movement, for an
+`actor.set_movement` to `path`. An actor on a path can't wander, patrol or zigzag when it
+notices the player (they keep their state where a path keeps its point). `notice.giveUp`
+(1-60 seconds) is ASENSE's give-up byte, in 16-tick beats rounded up (`project::beats`).
+`actor.set_movement` (`movement`; `speed`, left out 0, the speed it has; `range` for a patrol,
+`width` for a zigzag) is an AMOVET, and for `path` an APATH to the actor's own path (an error
+if it has none, or for `$self` in a custom script); not for the player or as a platform. An
+expression `{ "actor", "near", "ahead" }` is ANEAR (`docs/engine.md`, Noticing the player).
+
 Touch: `pointclick` scenes (no player), `touchRegions` (cells of the 13x10 grid) with `tap`
 scripts, the scene's `touch` script for a tap outside them, `release` scripts (the scene's
 and each region's) for letting the stylus go, `input.wait` with `"touch": true` or
@@ -732,8 +753,36 @@ passes 30%.
 **Planned (milestone 4).** The library's tall pieces (trees, houses, fences, tables, pillars)
 get foot lines and **Stands in front** in a new revision.
 
+## Link play (phase 26)
+
+The design is `docs/link.md`, the engine's side `docs/engine.md`, Link play. Milestones 1
+and 2 (2026-12-22):
+
+- **Events**: `link.wait` (Wait for player 2), with an optional `lost` scene (to go to if B
+  gives up or the link is lost later), compiled to `LINK 0` with the scene and `LINK 1`;
+  `link.close` (back to one player), `LINK 2`; `link.turn` (Whose turn), with `player` 1 or
+  2, `LINK 4` or `LINK 5`.
+- **Engine values**: `engine.link` (the link's state, 0-6) and `engine.linked` (1 while
+  linked: `engine.link == 2`); `engine.who` (`LINK 3`: 1 or 2, whose the script is).
+- **Player 2's actor**: `$player2` in an actorRef is slot 15 (its sprite the player's). In a
+  game with link play, a scene's player, actors, animated areas and starting objects must
+  fit in 15 slots.
+- **Samples**: a game with link play and a sample warns that samples are silent while the
+  link is open.
+- **The build**: any of these sets `Gen::link`, and the game is built with `LINK = 1`: the
+  link bank (`engine/link.s`) in the save bank's other half, and the engine's link hooks.
+  `LK_PID` is the program id; `LK_HASH`, a CRC-16 of the generated source, which the build
+  adds at its end, tells builds apart, so two builds of a game refuse to pair.
+- A game without link play builds as before: `LINK = 0`, and no link bank.
+
 ## Tests
 
+- `crates/gc-studio/tests/link.rs`: two consoles on an emulated cable (COMplete's `PairClock`
+  and `Cable`): finding each other, taking seats and joining, lockstep with nothing lost,
+  pulling the cable, a lone console's HELLOs and B giving up, another game or build refusing
+  to pair, samples silent while linked (and the build's warning), both players moving the
+  same on both consoles, a slow cable, a lost input asked for again, a desync, player 2's
+  text box, `examples/quest` for two and `examples/sticks`' turns.
 - `crates/gc-studio/src/*`: the JSON parser, image conversion and dithering, the packer, text
   layout.
 - `crates/gc-studio/tests/animation.rs`: scripts' animations, frame events, signals and

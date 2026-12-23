@@ -53,6 +53,7 @@ pub const KINDS: &[Kind] = &[
     k("actor.wait_signal", "Wait for an animation's signal", "Actors"),
     k("actor.set_palette", "Change shades", "Actors"),
     k("actor.set_speed", "Set speed", "Actors"),
+    k("actor.set_movement", "Set movement", "Actors"),
     k("actor.launch", "Launch a projectile", "Actors"),
     k("actor.remove", "Remove", "Actors"),
     k("object.carry", "Give an object", "Objects"),
@@ -72,6 +73,9 @@ pub const KINDS: &[Kind] = &[
     k("input.wait", "Wait for a button", "Input"),
     k("input.attach", "When a button is pressed", "Input"),
     k("input.detach", "Forget a button", "Input"),
+    k("link.wait", "Wait for player 2", "Link"),
+    k("link.close", "Back to one player", "Link"),
+    k("link.turn", "Whose turn", "Link"),
     k("sound.music", "Play music", "Sound"),
     k("sound.stop_music", "Stop the music", "Sound"),
     k("sound.effect", "Play a sound effect", "Sound"),
@@ -85,7 +89,7 @@ pub const KINDS: &[Kind] = &[
     k("raw.bytecode", "VM bytecode", "Other"),
 ];
 
-pub const GROUPS: [&str; 10] = ["Text", "Control", "Variables", "Actors", "Objects", "Scene", "Input", "Sound", "Save", "Other"];
+pub const GROUPS: [&str; 11] = ["Text", "Control", "Variables", "Actors", "Objects", "Scene", "Input", "Link", "Sound", "Save", "Other"];
 
 pub fn kind(ty: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.ty == ty)
@@ -135,6 +139,11 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
             json!({ "actor": a })
         }
         "actor.set_speed" => json!({ "actor": actor, "speed": 1 }),
+        "actor.set_movement" => {
+            // Not the player's: the buttons move it.
+            let a = scope.actors.iter().map(|a| a.1.as_str()).find(|a| *a != "$player").unwrap_or("$self");
+            json!({ "actor": a, "movement": "follow" })
+        }
         "actor.launch" => {
             // A sprite that looks like a projectile: the smallest one.
             let sprites = model::sprites(p);
@@ -155,6 +164,8 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
         "text.print" => json!({ "text": "PRESS START", "row": 9 }),
         "text.clear" => json!({}),
         "hud.show" | "hud.hide" => json!({}),
+        "link.wait" | "link.close" => json!({}),
+        "link.turn" => json!({ "player": 2 }),
         "menu" => json!({ "options": [{ "text": "Start" }, { "text": "Options" }], "row": 7, "var": number }),
         "scene.change" => {
             let s = model::scenes(p).first().map_or(String::new(), |s| s.id().to_owned());
@@ -283,6 +294,12 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
         "actor.hide" => format!("Hide {}", actor()),
         "actor.remove" => format!("Remove {}", actor()),
         "actor.set_speed" => format!("{}'s speed: {} pixels a tick", cap(&actor()), e["speed"].as_f64().map_or("?".into(), |s| s.to_string())),
+        "actor.set_movement" => {
+            let mv = e["movement"].as_str().unwrap_or("?");
+            let how = model::MOVES.iter().find(|m| m.0 == mv).map_or(mv, |m| m.1).to_lowercase();
+            let speed = e["speed"].as_f64().map_or(String::new(), |s| format!(", {s} pixels a tick"));
+            format!("{} from now on: {how}{speed}", cap(&actor()))
+        }
         "actor.launch" => {
             let id = e["sprite"].as_str().unwrap_or("");
             let name = model::sprites(p).iter().find(|s| s["id"] == id).and_then(|s| s["name"].as_str()).map_or_else(|| format!("?{id}"), str::to_owned);
@@ -334,6 +351,15 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
                 None => format!("{verb} the HUD"),
             }
         }
+        "link.wait" => match e["lost"].as_str() {
+            Some(id) => {
+                let name = model::scene_by_id(p, id).map_or_else(|| format!("?{id}"), |s| s.name().to_owned());
+                format!("Wait for player 2 (given up or lost: go to {name})")
+            }
+            None => "Wait for player 2".into(),
+        },
+        "link.close" => "Back to one player (close the link)".into(),
+        "link.turn" => format!("Player {}'s turn: this script takes their buttons", e["player"].as_i64().unwrap_or(1)),
         "text.clear" => {
             let (from, to) = (e["from"].as_i64().unwrap_or(0), e["to"].as_i64().unwrap_or(gc_studio::engine::PT_ROWS as i64 - 1));
             if from == 0 && to == gc_studio::engine::PT_ROWS as i64 - 1 {
@@ -641,6 +667,8 @@ pub const ACTOR_SLOTS: [(&str, &str); 5] = [
 ];
 /// A stompable actor's (platformers), after ACTOR_SLOTS.
 pub const STOMPED_SLOT: (&str, &str) = ("stomped", "when stomped on");
+/// An actor's that notices the player (`notice`, phase 33), after ACTOR_SLOTS.
+pub const NOTICE_SLOT: (&str, &str) = ("notice", "when it notices the player");
 pub const TRIGGER_SLOTS: [(&str, &str); 2] = [("enter", "on entering"), ("leave", "on leaving")];
 pub const SCENE_SLOTS: [(&str, &str); 5] = [
     ("init", "on entering the scene"),
@@ -660,7 +688,8 @@ pub fn slots(p: &Project) -> Vec<Slot> {
         }
         for (id, a) in s.scene["actors"].as_object().into_iter().flatten() {
             let stomp = (a["stompable"] == true).then_some(STOMPED_SLOT);
-            for (slot, when) in ACTOR_SLOTS.into_iter().chain(stomp) {
+            let notice = a["notice"].is_object().then_some(NOTICE_SLOT);
+            for (slot, when) in ACTOR_SLOTS.into_iter().chain(stomp).chain(notice) {
                 let place = format!("{}: {}, {when}", s.name(), a["name"].as_str().unwrap_or(id));
                 out.push(Slot { file: s.path.clone(), list: format!("/actors/{id}/scripts/{slot}"), place, at: at(Some(id)) });
             }
@@ -859,7 +888,7 @@ pub fn locate(p: &Project, file: &str, message: &str) -> Option<Located> {
             toks.next();
             let slot = key(toks.peek())?;
             toks.next();
-            let when = slots.iter().chain([&STOMPED_SLOT]).find(|s| s.0 == slot).map_or(slot.as_str(), |s| s.1);
+            let when = slots.iter().chain([&STOMPED_SLOT, &NOTICE_SLOT]).find(|s| s.0 == slot).map_or(slot.as_str(), |s| s.1);
             names.push(when.to_owned());
             loc.slot = Some((owner_ptr, slot.clone()));
             node.get("scripts")?.get(&slot)

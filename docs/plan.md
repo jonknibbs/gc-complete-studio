@@ -36,7 +36,12 @@ and puzzles across a world) and phase 27 (a HUD). All three are done: phase 29 o
 tables and each other), planned on 2026-12-20, is done the same day (milestones 0-5): actors
 drawn in order of their feet, scenery in front of them, the editor's side, the library, and
 the tests and book. Planned too are phase 31, guessing a scene's walls from its background, to explore, and phase 32, a
-headless mode so AI agents can make and test games for people (2026-12-20).
+headless mode so AI agents can make and test games for people (2026-12-20). Phase 33, actors'
+behaviour (patrols between two points and paths of several, running away, noticing the player
+to chase or flee and give up, a Set movement event and a near-the-player condition), was asked
+for and done on 2026-12-21. Phase 26, link play and online play, started on 2026-12-22 with
+its design (`docs/link.md`); its milestones 1 and 2 (two consoles on a cable, playing in
+lockstep, Play two) are done the same day.
 
 | # | Phase | State |
 |---|---|---|
@@ -66,13 +71,14 @@ headless mode so AI agents can make and test games for people (2026-12-20).
 | 23 | A starter library for new users | Done (2026-12-18; §4): `library/`, original CC0 art (characters, enemies, objects, collectables, backgrounds, stamp sets with variants and terrains, scene templates, ready-made actors); the Library view; the shelf (`shelf` in project.json: imported assets cost nothing until added to the game); **My library**, shared by all of a user's projects, carrying a script's, actor's or scene's needs and variables; New game's starters; props drawn into the background at build, with no actor slot or RAM; the stamp palette, pattern brush and terrain brush, with stamps' walls. A first-time tester made and played a two-room game from the library alone, without drawing a pixel or reading the docs |
 | 24 | Particle effects | Planned (2026-12-17; §4): a particle pool in the engine's spare RAM, drawn with the DMA blitter and restored like actors; bursts (a hit, an explosion, a coin's sparkle), emitters (fire, smoke, a fountain, a trail behind an actor) and weather (rain, snow, dust) from events and scene settings; a Particles editor with a live preview that matches the console, presets, and particle effects in the libraries |
 | 25 | A VS Code extension | Planned (2026-12-17; §4): highlighting for gc-asm's and Tiger's syntax, build and run tasks, `gcs lsp` (problems as you type, go to definition, hover with bytes and cycles) and `gcs dap` (F5 plays the cart in COMplete and stops on a line of the source, bank-aware, with steps, registers and memory), sharing phase 15's code view and breakpoints |
-| 26 | Link play and online play | Planned (2026-12-17; §4): two-player studio games over the Compete.com cable in lockstep (and over the network between two COMplete windows), and online play through a gateway on the link port (COMplete's, or an ESP32 adapter on a real console): score tables, echoes of other players, phrase chat and turn-based games against a server in this repo; Play two and Play online in the editor, offline with a local server |
+| 26 | Link play and online play | Started (2026-12-22; §4; milestones 0 (the design, `docs/link.md`), 1 (the link: Wait for player 2) and 2 (lockstep, player 2, Play two, the examples) done): two-player studio games over the Compete.com cable in lockstep (and over the network between two COMplete windows), and online play through a gateway on the link port (COMplete's, or an ESP32 adapter on a real console): score tables, echoes of other players, phrase chat and turn-based games against a server in this repo; Play two and Play online in the editor, offline with a local server |
 | 27 | A HUD | Done (2026-12-20, merged with PR #5; planned 2026-12-18; §4): a heads-up display laid out in the editor, for the game or a scene: text, numbers, bars (a variable out of its maximum, so health becomes a bar) and icons repeated (hearts for lives), each tied to a variable and redrawn by the engine when it changes, with no script; a band the camera doesn't scroll, or over the scene; shown, hidden and changed from events |
 | 28 | Drawing walls faster | Done (2026-12-20; planned 2026-12-18; §4; `docs/editor.md`, Walls): the Walls tool gains shapes (rectangle, line, fill, brush sizes), a selection to copy, cut, paste, move and flip, within a scene and between scenes, and wall stamps (saved shapes, with presets); the background view shows the 8-pixel wall grid and a scene's walls by kind while the picture is drawn, and can paint the walls there |
 | 29 | Background layers | Done (2026-12-19; §4): a background drawn as layers (the ground, then paths, buildings, scenery), each its own picture with see-through pixels, so drawing, stamping, erasing or moving on one never touches the others; layers shown and hidden, locked, reordered, renamed, merged; stamp layers that keep each stamp placed as an item to move or remove later; the build flattens them, so the cart and its cost don't change |
 | 30 | Depth: walking behind things | Done (2026-12-20; planned the same day; §4): actors drawn in depth order (the one lower on the screen in front), scenery that stands in front of a character above its foot line (a tree's top, a table, a house's roof), set on props, stamps and background layers with a foot line drawn on the canvas, the library's pieces and scene templates given theirs, and the cost measured |
 | 31 | Guessing the walls from the picture | Planned (2026-12-20; §4), to explore: a scene's walls guessed from its background (contrast and edges, enclosed shapes, the layers and stamps it was built from, the scene's kind), measured first against the examples' hand-painted walls, then shown as a ghost to fix and apply |
 | 32 | A headless mode for AI agents | Done (2026-12-23; `docs/headless.md`, §4): everything a person does in the editor done from the command line or by an agent (commands with `--json`, and `gcs mcp`, an MCP server): games from starters, scenes, actors, scripts and the library; checks and the budget as JSON; the cart played headless with scripted input, screenshots and the watch; a guide for agents made from the schemas; an open editor reloading an agent's changes as one undo step |
+| 33 | Actors' behaviour | Done (2026-12-21; §4): a patrol between two points (its far point dragged on the canvas) and paths of up to 16 points, running away from the player (`flee`), and noticing the player within a distance (ahead only, if wanted) to chase, flee, stand or move another way, run a script, and give up and walk back once they get away or after a time; a Set movement event, and `guard.near` and `guard.sees` in expressions |
 
 ## 1. What exists today
 
@@ -1075,14 +1081,20 @@ with the local gateway, under both BIOSes.
 
 | # | What | State |
 |---|---|---|
-| 0 | The driver, the timer 0 clash, lockstep, the messages, the server, safety and hardware: (a)-(g) above, written in a new `docs/link.md`, with COMplete's online plan updated to match | Planned |
-| 1 | The engine's link driver (milestone 0's choice), the cart's id and version in the handshake, **Wait for player 2**, **Is player 2 here**, the search and lost-connection screens; the open BIOS's UART services if milestone 0 puts them there | Planned |
-| 2 | Link play in lockstep: the far pad and stylus as player 2, a player 2 actor and its controls in the editor, the shared random seed, the desync check; **Send** and **On received** for games' own values; **Play two** in the editor; `examples/quest` gains a two-player mode, and a new turn-based example | Planned |
+| 0 | The driver, the timer 0 clash, lockstep, the messages, the server, safety and hardware: (a)-(g) above, written in a new `docs/link.md`, with COMplete's online plan updated to match | Done (2026-12-22; `docs/link.md`): the engine's own UART driver in banks of its own, flow control on a handshake line against overruns during blits, samples silent while linked, lockstep with D = 2 and no rollback, a shared screen, text boxes answered by the player who started the script, player 2 joining player 1's game, Send and On received for online play only, a local server only, phrases only, the modem left to the Internet cart. COMplete's online plan is still to update |
+| 1 | The engine's link driver (milestone 0's choice), the cart's id and version in the handshake, **Wait for player 2**, **Is player 2 here**, the search and lost-connection screens; the open BIOS's UART services if milestone 0 puts them there | Done (2026-12-22; `docs/link.md`, `docs/engine.md`, Link play): the link bank and the UART handler in the engine bank, built only into games that use link play; `dma_go` serves the UART during blits; HELLOs with the program id and the build's hash; `link.wait` (with a scene for given up or lost), `link.close`, `engine.linked` and `engine.link`, in the editor's Link group; no search screen of the engine's (the scene shows its own from `engine.link`); no open BIOS services needed. `tests/link.rs` pairs two consoles. Left to milestone 2: room in the engine bank (a game with link play is 184 bytes over its budget) and the build warning for samples |
+| 2 | Link play in lockstep: the far pad and stylus as player 2, a player 2 actor and its controls in the editor, the shared random seed, the desync check; **Send** and **On received** for games' own values; **Play two** in the editor; `examples/quest` gains a two-player mode, and a new turn-based example | Done (2026-12-22; `docs/link.md`, Milestone 2; `docs/engine.md`, Link play): joining copies player 1's state, then lockstep with D = 2 (inputs sent 2 ticks ahead, a tick waiting until both are in, resends, a hash of the state checked every tick); player 2 is actor slot 15 (`$player2`), taking its turn swapped into slot 0; text boxes, choices, menus and button waits answered by the player whose script it is, **Whose turn** (`link.turn`) and `engine.who`; the samples warning; **Play two** (Ctrl+F5); Two players in `examples/quest`'s menu and `examples/sticks`, a turn-based game. Send and On received dropped for link play (both consoles run the same scripts), kept for milestone 3. Engine 273 bytes over its budget in a link game (`layout.rs` allows 288). Left: noticing the player and `near` for player 2, two players in shmups, both players in view in scrolling scenes, refusing loads while linked |
 | 3 | Online through the gateway with a local server: COMplete's `OnlineGateway` and `LocalBackend` (pinned by a new tag), **Connect**, **Submit score**, **Show scores**, echoes in a scene, **Say** with the game's phrase list; **Play online**; the online settings (server, phrases, rooms) in the editor | Planned |
 | 4 | The server: scores, recorded echoes and phrase chat over HTTP, then live echoes over WebSocket; COMplete's `NetBackend` reaching it; account pairing and rate limits; two emulators on two machines in the same room | Planned |
 | 5 | Hosting and free text, if milestone 0 says yes: a public test server, the keyboard on the 13x10 grid, the word filter, block and report, admin tools | Planned |
 | 6 | Real hardware: the ESP32 gateway on `gc-link` with its Wi-Fi setup page, and two consoles on a Compete.com cable playing a studio game | Planned |
 | 7 | Tests and the book: two paired consoles in emulator tests (both players move, a late byte waits, a desync is caught, a different game refuses to pair), the local gateway in scenarios (a score submitted and shown, an echo walking a path, a phrase sent and seen), the server's own tests with truncated and corrupt messages; the book's pages on two-player games and on going online | Planned |
+
+Decided with milestone 0 (2026-12-22, `docs/link.md`): both consoles show the same screen;
+a text box or choice is answered by the player who started its script; **Send** and **On
+received** are for online play only, since lockstep already shares everything; the server
+runs locally in this phase, so milestone 5 (hosting, free text) moves to a later phase; chat
+is phrases only.
 
 Milestones 1 and 2 need nothing from the emulator repo and no internet, so they can start
 first. Milestones 3 and 4 follow COMplete's online plan (its phases 1 and 2: the protocol
@@ -1370,6 +1382,33 @@ and the person opens it in the editor and finds an ordinary project they can car
 It needs nothing from the other planned phases, but the more of the editor that lives
 outside the window the easier every later phase is to test, so it's worth doing early.
 Later phases add their own operations as they come (phase 31's guess, phase 24's particles).
+
+### Phase 33 milestones (asked for and done 2026-12-21): actors' behaviour
+
+NPCs could wander, follow the player or patrol until a wall turned them. Asked for: a walk
+between two places, and a change of behaviour when the player comes within a distance, so an
+enemy runs towards them or away. Decided with the request: two points rather than a path of
+several, giving up by distance only (no timer), and "only what's in front of it" from the
+start, since it costs a compare.
+
+| # | What | State |
+|---|---|---|
+| 0 | The RAM: 97 bytes of tables (`s_dist`, `s_flags`, `s_move`, `s_home`, `s_scr`, `s_cur`) in the free bytes after depth's, read only for an actor with `MOVE_LOOKS` so they need no clearing; a patrol's range in the bytes a platform's uses, so no new actor field | Done |
+| 1 | The engine: `flee` (sharing follow's `walk_to`), a patrol's range (pixels left on each leg), ASENSE and `look` in the motion bank, walking back with `home_step`; `MOVE_LOOKS` in `A_MOVE` so the tick loop and actors that don't look cost what they did; the engine bank 10,239 of 10,240 bytes (ASENSE's handler shares its neighbours' jump), the motion bank's budget 4,096 to 4,608 | Done (`docs/engine.md`, Noticing the player) |
+| 2 | The compiler and schema: `flee`, a patrol's `range`, `notice` and the `notice` script (`docs/studio.md`) | Done |
+| 3 | The editor: Runs away, Between two points with the far point dragged on the canvas, the Noticing the player section with its box on the canvas and its script slot (`docs/editor.md`, Behaviour) | Done |
+| 4 | Tests and the book: `gc-studio/tests/actors.rs` (patrols between two points, fleeing, noticing, giving up and going back, ahead only, faster, for good, the checks), `tests/editor/behaviour.rs`, the model's unit tests; the guide's Characters page | Done |
+
+The parts first left for later, done the same day:
+
+| # | What | State |
+|---|---|---|
+| 5 | The engine's room: AMOVET's handler moved to the motion bank, and AMOVET, ASENSE, APATH and ANEAR share one entry (`amo`) and one far call, leaving the engine bank at 10,226 of 10,240 bytes; the noticing tables one entry shorter each (the player, slot 0, never looks) and the two movement types in one byte (`s_mv`), so `s_give` and `s_time` fit in the same bytes; the motion bank's budget 4,608 to 5,120 | Done |
+| 6 | A Set movement event (`actor.set_movement`, AMOVET at run time): the actor keeps looking for the player, and one that has noticed them goes back to the new movement when it gives up; no speed keeps its own (half a pixel a tick for one that had none); in a platformer a walking movement falls and faces across | Done |
+| 7 | "Is the player near this actor": `{ "actor", "near", "ahead" }` in expressions (ANEAR, sharing `look`'s test as `near_player`), `guard.near`, `guard.near(40)`, `guard.sees` in the editor | Done |
+| 8 | Paths (`movement.type` `path`, `points`, `loop`): up to 16 points after its start, back the way it came or round, in the scene's data with an end marker that sends it round again (`path_step`, APATH; the point's address in `A_LIFE`); a point it can't reach is passed by; points kept with any movement, for Set movement's path; the points dragged on the canvas | Done |
+| 9 | Giving up after a time (`notice.giveUp`, 1-60 seconds, in 16-tick beats): then `S_TIRED` until the player is out of its distance, so it doesn't notice them again at once | Done |
+| 10 | Tests: `gc-studio/tests/actors.rs` (paths back and round, a point it can't reach, a path guard that chases and goes back to its path, Set movement in both kinds of scene, the near condition, giving up, the checks), `tests/editor/behaviour.rs` (a path's points dragged, giving up, a Set movement event), the model's and expressions' unit tests | Done |
 
 ## 5. Testing
 

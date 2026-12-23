@@ -1,0 +1,42 @@
+{
+  "$schema": "../../../schemas/scene.schema.json",
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_alone",
+  "name": "Alone",
+  "type": "pointclick",
+  "world": {
+    "x": 240,
+    "y": 0
+  },
+  "background": "bg_room",
+  "scripts": {
+    "init": [
+      {
+        "id": "e_s10",
+        "type": "text.print",
+        "text": "NO PLAYER 2",
+        "row": 3
+      },
+      {
+        "id": "e_s11",
+        "type": "text.print",
+        "text": "A: TRY AGAIN",
+        "row": 8
+      },
+      {
+        "id": "e_s12",
+        "type": "input.wait",
+        "buttons": [
+          "a"
+        ]
+      },
+      {
+        "id": "e_s13",
+        "type": "scene.change",
+        "scene": "sc_wait",
+        "transition": "fade"
+      }
+    ]
+  }
+}

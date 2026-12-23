@@ -88,7 +88,7 @@ impl App {
             Cmd::Save | Cmd::SaveAs | Cmd::CloseGame | Cmd::Export => open,
             Cmd::Undo => open && !self.history.past.is_empty(),
             Cmd::Redo => open && !self.history.future.is_empty(),
-            Cmd::Play => editing,
+            Cmd::Play | Cmd::PlayTwo => editing,
             Cmd::Stop => self.console.is_some(),
             Cmd::Duplicate => editing && self.scene_here().is_some_and(|s| matches!(s.sel, Some(scene::Sel::Actor(_) | scene::Sel::Prop(_)))),
             Cmd::Delete => editing && self.scene_here().is_some_and(|s| s.can_remove()),
@@ -136,6 +136,7 @@ impl App {
             Cmd::Undo => self.step(ui, false),
             Cmd::Redo => self.step(ui, true),
             Cmd::Play => self.play(),
+            Cmd::PlayTwo => self.play_two(),
             Cmd::Stop => self.console = None,
             Cmd::Duplicate => {
                 let Some(st) = &mut self.scene_ui else { return };

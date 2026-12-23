@@ -51,6 +51,7 @@ moving about, use its **When talked to** script.
 | When hit | when something in its **Hit by** list starts to touch it |
 | When an animation ends | when an animation that plays once finishes |
 | When stomped on | in a platformer, when the player lands on it, if **Stomped on** is ticked (see [Stomping](action.md#stomping)) |
+| When it notices the player | each time it notices the player, if it does (see [Noticing the player](#noticing-the-player)) |
 
 ## Moving by itself
 
@@ -61,7 +62,9 @@ Under **Moving and hitting**, **Moves** says how an actor gets about without a s
 | Stays put (scripts move it) | nothing, unless a script moves it |
 | Wanders about | every second or so, stands or walks a random way |
 | Follows the player | walks towards the player, and stops when it touches them |
-| Patrols: walks, turns back at walls | walks the way it faces, and turns round when stopped |
+| Runs away from the player | walks away from the player, until a wall or the edge stops it |
+| Patrols: walks, turns back at walls | walks the way it faces, and turns round when stopped. With **Between two points**, walks to a point and back (below) |
+| Walks a path: from point to point | walks to each of its points in turn, then back (see [Walking a path](#walking-a-path)) |
 | Flies straight on, round the screen | flies the way it faces, through walls, and comes back in at the other side |
 | Zigzags on, round the screen | flies like that, swaying from side to side by **Sway** pixels |
 | Moving platform | in a platformer: goes back and forth the way it faces for **Range** pixels, carrying the player (see [Moving platforms](action.md#moving-platforms)) |
@@ -70,8 +73,64 @@ Under **Moving and hitting**, **Moves** says how an actor gets about without a s
 solid actors and the edges of the scene stop actors that walk. Nothing moves while a text
 box is open.
 
-In a platformer, actors that wander, follow or patrol fall, and walk only left and right.
-A patrolling actor turns back at the edge of a ledge.
+In a platformer, actors that wander, follow, run away, patrol or walk a path fall, and walk
+only left and right. A patrolling actor turns back at the edge of a ledge.
+
+### Patrolling between two points
+
+Tick **Between two points** under a patrol. A gold handle appears on the scene where it
+turns back, with the actor drawn faintly there: drag it to where it should go. It walks from
+where it stands to that point and back, across or up and down (in a platformer, across).
+**Distance** sets the same thing in pixels. A wall on the way still turns it back early.
+
+### Walking a path
+
+Pick **Walks a path: from point to point** for a route with corners: a guard doing the
+rounds of a room. Its first point appears 32 pixels the way it faces, numbered, with the actor
+drawn faintly there; drag the gold handles to place the points. **Add a point** adds the
+next one round the corner from the last, up to 16, and **Remove the last** takes one off.
+
+It walks from where it stands to point 1, point 2 and so on, then back the way it came to
+where it started, over and over. Tick **Round** and from the last point it walks straight back
+to its start instead, going round and round. A point it can't reach, because a wall is in the
+way, it gives up on and walks on to the next.
+
+Changing the actor to move another way keeps its points (drawn fainter), so a **Set movement**
+event can send it along them later.
+
+## Noticing the player
+
+Tick **It notices the player when they come close**, under **Noticing the player**, to give
+an actor a mind of its own: a guard who chases you once you're close, a chicken that runs
+off. While it's selected, a gold box on the scene shows where it looks.
+
+| Setting | What |
+|---|---|
+| Within | how close the player has to come, in pixels between the two |
+| Then it | what it does then: chases the player, runs away, stops where it is, wanders, patrols or flies off |
+| Only sees what's in front of it | it notices the player only the way it faces, so you can creep up behind it |
+| Twice as fast once it has seen them | it speeds up while it's after you (or running from you) |
+| Gives up when they get away, and goes back | once you're 16 pixels further away than **Within**, it walks back to where it saw you and carries on as before. Untick it and once it has seen you, it keeps at it until the scene starts again |
+| Gives up after a while | after **After** seconds (1 to 60) it gives up however close you are, and goes back. It won't notice you again until you've gone further than **Within** and come back |
+
+Its **When it notices the player** script runs each time it notices you: play a sound,
+flash it, say something, or add 1 to a variable that counts how often you were spotted.
+
+An actor walking a path can't wander or patrol once it notices you: it would lose its place.
+When it gives up it walks back to where it saw you and on along its path.
+
+Any script can ask too: `guard.near` is 1 while you're within 16 pixels of the actor called
+Guard (`guard.near(40)`: 40), and `guard.sees` only while you're in front of it as well. Use
+them in an **If**, or in an actor's **Every tick** script (see
+[Variables and expressions](variables.md)).
+
+### Changing how an actor moves
+
+The **Set movement** event (Actors) changes how an actor moves from then on: a shopkeeper who
+follows you once you've paid, or a guard who stops walking his rounds. Pick the actor, how it
+moves, and if you like a new speed (otherwise it keeps its own). **Walks a path** sends it
+along the points it was given in the scene. One that notices the player still does, and if
+it has already seen you it moves the new way now and goes back to it when it gives up.
 
 ## Hitting things
 

@@ -444,6 +444,71 @@ impl Console {
     }
 }
 
+/// Two consoles on a Compete.com cable (Play two; link play, `docs/link.md`): COMplete's pair
+/// clock and cable, as `gc-cli link` and the studio's link tests use.
+pub struct Link {
+    clock: gc_host::link::pair::PairClock,
+    cable: gc_host::link::cable::Cable,
+}
+
+/// The cable's delay, in CPU cycles: none beyond the pair clock's slices.
+const LINK_DELAY: u64 = 0;
+/// The pair clock's slice: the consoles run this many cycles in turn between exchanges.
+const LINK_SLICE: u64 = 512;
+
+/// Advance two consoles by `dt` seconds of real time, `ba` and `bb` the buttons held on each:
+/// each starts its cart alone; once both play, the cable is plugged in and they run frame by
+/// frame together, `a`'s clock the pair's. Pausing `a` holds both.
+pub fn advance_two(a: &mut Console, b: &mut Console, link: &mut Option<Link>, dt: f64, ba: u16, bb: u16) {
+    if !a.launched() || !b.launched() {
+        a.advance(dt, ba);
+        b.advance(dt, bb);
+        return;
+    }
+    if a.paused {
+        a.behind = 0.0;
+        return;
+    }
+    a.behind = (a.behind + dt * FPS).min(4.0);
+    while a.behind >= 1.0 {
+        if !frame_two(a, b, link, ba, bb) {
+            break;
+        }
+        a.behind -= 1.0;
+    }
+}
+
+/// Frames player 2's console runs alone before the cable goes in: as if switched on a moment
+/// after player 1's. Two consoles started on the same frame with the same cart are twins,
+/// whose HELLOs pick the same number for ever (engine/link.s); real ones never are.
+const LINK_STAGGER: u32 = 3;
+
+/// One frame of both consoles on the cable (Play two's Step a frame, too); false if a
+/// console stopped (an unknown opcode).
+pub fn frame_two(a: &mut Console, b: &mut Console, link: &mut Option<Link>, ba: u16, bb: u16) -> bool {
+    if link.is_none() {
+        for _ in 0..LINK_STAGGER {
+            b.frame();
+        }
+    }
+    let l = link.get_or_insert_with(|| {
+        let clock = gc_host::link::pair::PairClock::plug_in([&a.sys, &b.sys], LINK_SLICE);
+        let mut cable = gc_host::link::cable::Cable::new(LINK_DELAY);
+        cable.exchange(0, [a.sys.link_mut(), b.sys.link_mut()]);
+        Link { clock, cable }
+    });
+    a.sys.input_mut().buttons = ba;
+    b.sys.input_mut().buttons = bb;
+    let cable = &mut l.cable;
+    let ran = l.clock.run_frame([&mut a.sys, &mut b.sys], |now, uarts| {
+        cable.exchange(now, uarts);
+        Ok::<(), ()>(())
+    });
+    a.frames += 1;
+    b.frames += 1;
+    ran.is_ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

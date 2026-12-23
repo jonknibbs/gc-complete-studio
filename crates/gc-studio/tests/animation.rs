@@ -128,9 +128,11 @@ impl Run {
     fn start(b: &Build) -> Run {
         let sys = common::launch(&b.rom, |_| {});
         let mut run = Run { sys, map: gc_studio::json::parse(&b.map).unwrap() };
-        // Until the game is running: the player is active.
+        // Until the game is running: the player is active, and the frame after, which shows
+        // its first tick.
         for _ in 0..1000 {
             if run.sys.peek(ACTORS) & 1 == 1 {
+                run.sys.run_frame();
                 return run;
             }
             run.sys.run_frame();
