@@ -143,3 +143,25 @@ fn arguments_read_as_json_or_text() {
     assert_eq!(v["text"], "\"5\"", "a JSON string stays the text as typed");
     assert!(gcs::headless::parse_args(&["oops"]).is_err());
 }
+
+/// Headless play (milestone 3): through the door to the other scene, with a screenshot, and a
+/// step that fails saying which.
+#[test]
+fn play_walks_through_the_door() {
+    let root = folder("play");
+    let dir = root.join("game");
+    let d = s(&dir);
+    ok(&["project", "new", d]);
+    ok(&["project", "do", d, "add-scene", "name=Garden"]);
+    ok(&["project", "do", d, "add-door", "scene=Start", "to=Garden"]);
+    let shot = root.join("garden.png");
+    let r = ok(&["play", d, "--bios", "open", "--input", r#"[{"hold": ["right"], "frames": 240}]"#, "--until", "engine.scene == garden", "--shot", s(&shot)]);
+    assert_eq!(r["bios"], "open");
+    assert_ne!(r["scene"], "sc_start", "{r}");
+    assert_eq!(r["actors"][0]["id"], "$player");
+    assert!(std::fs::read(&shot).unwrap().starts_with(b"\x89PNG"));
+    let (good, r) = gcs(&["play", d, "--bios", "open", "--until", "engine.scene == garden", "--within", "30"]);
+    assert!(!good);
+    assert_eq!(r["failed"]["step"], 1);
+    let _ = std::fs::remove_dir_all(&root);
+}

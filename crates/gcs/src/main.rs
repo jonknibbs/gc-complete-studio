@@ -47,7 +47,7 @@ pub fn default_roms_dir() -> Option<PathBuf> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        Some("project" | "library" | "check") => gcs::headless::main(&args),
+        Some("project" | "library" | "check" | "play") => gcs::headless::main(&args),
         Some("cartinfo") => cartinfo(&args[1..]),
         Some("asm") => asm(&args[1..]),
         Some("img") => img(&args[1..]),

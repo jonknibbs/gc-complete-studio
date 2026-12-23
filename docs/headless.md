@@ -255,6 +255,31 @@ differ from the design in two ways:
 `gcs check` also reports each scene's actor slots: the player, actors, animated areas and
 the objects that start there, out of 16.
 
+## As built: headless play (milestone 3, 2026-12-23)
+
+`gc_project::playtest` runs an input script on Play's console. Its steps are `wait`, `hold`,
+`press` (4 frames held, 4 let go), `tap`, `until` (with `within`, 600 frames by default),
+`shot`, `watch` and `actors`. `gcs play DIR` runs them from `--input` (a JSON list, or a
+file of one), then `--until EXPR`, `--frames N` and `--shot FILE`. The result has the frames
+run, the BIOS, the scene playing, every game variable, the player's and the scene's actors'
+places, each shot, watch and set of places, the step that failed and why, and with
+`--trace` the script trace's last 40 events.
+
+- **Places are feet.** Actors are reported where the project files put them: the hitbox's
+  top left from RAM, less the sprite's hitbox offset. So an agent compares like with like.
+  The build's `.map` now lists each scene's actors in the order of their RAM records
+  (`actors`), so each place has its actor's id.
+- **`until`** takes the editor's expressions: the game's variables and constants,
+  `engine.scene == garden`, and `player.x` and `player.y`, with arithmetic, comparisons,
+  `and`, `or`, `not`, `min`, `max` and `abs`. Objects, collectables and other actors' places
+  are refused with a message for now.
+- **Speed.** Under the open BIOS, building and playing 240 frames takes about a second.
+  Under the console's BIOS it takes about 5 seconds, most of it the menu. A second run in
+  the same process starts from the menu's saved state, as Play does.
+- **Talking** needs the player against the actor, facing it, when A is pressed. A
+  character a few pixels away doesn't answer. The guide (milestone 4) says so.
+- **Not done:** the animated clip (`--clip`). Shots at chosen frames do the same job.
+
 ## Decided
 
 1. A new crate, `gc-project`, holding the editor's egui-free modules (b), with the editor

@@ -30,6 +30,13 @@ pub const USAGE: &str = "  gcs project new DIR [--starter KIND] [--name NAME]
                             one asset: what it is, needs and holds; --png writes its picture
   gcs check DIR             the build's errors and warnings, with where and what to do, and
                             the budget (code, image banks, variables, actor slots...)
+  gcs play DIR [--input STEPS] [--until EXPR [--within N]] [--frames N] [--shot FILE]
+               [--bios open|dumps] [--trace]
+                            build and play the game headless: STEPS is a JSON list (or a
+                            file of one) of waits, holds, presses, taps, untils, shots,
+                            watches and actors (docs/headless.md); then wait until EXPR
+                            holds, run N frames, take a screenshot. Prints the variables,
+                            where the actors are, and what the steps found
   With --json, each of these prints one JSON object instead.";
 
 /// What a command gives back: its JSON, and the lines a person reads.
@@ -51,6 +58,7 @@ pub fn main(args: &[String]) -> ExitCode {
         ["library", "list", rest @ ..] => library_list(rest),
         ["library", "show", key, rest @ ..] => library_show(key, rest),
         ["check", dir] => read(dir).map(|p| check(&p)),
+        ["play", dir, rest @ ..] => read(dir).and_then(|p| play(&p, rest)),
         _ => {
             eprintln!("usage:\n{USAGE}");
             return ExitCode::from(2);
@@ -302,4 +310,66 @@ fn check(p: &Project) -> Out {
         }
     }
     Out { json: c, text }
+}
+
+/// `gcs play`: the steps given, then `--until`, `--frames` and `--shot`, in that order.
+fn play(p: &Project, rest: &[&str]) -> Result<Out, String> {
+    use gc_project::play::BiosChoice;
+    use gc_project::playtest;
+    let mut steps: Vec<Value> = vec![];
+    let (mut until, mut within, mut frames, mut shot) = (None, None, None, None);
+    let mut opts = playtest::Options::default();
+    let mut it = rest.iter();
+    let number = |v: Option<&&str>, what: &str| -> Result<u64, String> { v.and_then(|n| n.parse().ok()).ok_or_else(|| format!("{what} needs a number")) };
+    while let Some(a) = it.next() {
+        match *a {
+            "--input" => {
+                let v = it.next().ok_or("--input needs steps: a JSON list, or a file of one")?;
+                let text = if v.trim_start().starts_with('[') { v.to_string() } else { std::fs::read_to_string(v).map_err(|e| format!("{v}: {e}"))? };
+                let list: Value = serde_json::from_str(&text).map_err(|e| format!("--input: {e}"))?;
+                steps.extend(list.as_array().ok_or("--input is a JSON list of steps")?.iter().cloned());
+            }
+            "--until" => until = Some(it.next().ok_or("--until needs an expression")?.to_string()),
+            "--within" => within = Some(number(it.next(), "--within")?),
+            "--frames" => frames = Some(number(it.next(), "--frames")?),
+            "--shot" => shot = Some(it.next().ok_or("--shot needs a file")?.to_string()),
+            "--trace" => opts.trace = true,
+            "--bios" => {
+                opts.bios = match it.next().copied() {
+                    Some("open") => BiosChoice::Open,
+                    Some("dumps") => match BiosChoice::find(None) {
+                        BiosChoice::Open => return Err("no BIOS dumps were found (set GC_ROM_DIR)".into()),
+                        d => d,
+                    },
+                    _ => return Err("--bios is open or dumps".into()),
+                }
+            }
+            a => return Err(format!("`gcs play` doesn't take {a}")),
+        }
+    }
+    if let Some(u) = until {
+        steps.push(json!({ "until": u, "within": within.unwrap_or(600) }));
+    }
+    if let Some(n) = frames {
+        steps.push(json!({ "wait": n }));
+    }
+    if let Some(f) = shot {
+        steps.push(json!({ "shot": f }));
+    }
+    let r = playtest::play(p, &steps, &opts)?;
+    let mut text = format!("played {} frames under the {} BIOS; in {}", r["frames"], if r["bios"] == "open" { "open" } else { "console's" }, r["scene"].as_str().unwrap_or("no scene"));
+    if let Some(f) = r["failed"].as_object() {
+        text += &format!("\nfailed at step {}: {}", f["step"], f["why"].as_str().unwrap_or(""));
+    }
+    let vars: Vec<String> = r["variables"].as_object().into_iter().flatten().filter(|(k, _)| *k != "scene").map(|(k, v)| format!("{k} {v}")).collect();
+    if !vars.is_empty() {
+        text += &format!("\nvariables: {}", vars.join(", "));
+    }
+    for a in r["actors"].as_array().into_iter().flatten() {
+        text += &format!("\n{} at {}, {}", a["name"].as_str().unwrap_or(""), a["x"], a["y"]);
+    }
+    for s in r["shots"].as_array().into_iter().flatten() {
+        text += &format!("\nwrote {}", s["file"].as_str().unwrap_or(""));
+    }
+    Ok(Out { json: r, text })
 }

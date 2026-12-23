@@ -25,6 +25,7 @@ pub mod objects;
 pub mod ops;
 pub mod paint;
 pub mod play;
+pub mod playtest;
 pub mod project;
 pub mod props;
 pub mod report;
