@@ -17,6 +17,7 @@ pub mod guide;
 pub mod history;
 pub mod hud;
 pub mod images;
+pub mod journal;
 pub mod layers;
 pub mod library;
 pub mod model;

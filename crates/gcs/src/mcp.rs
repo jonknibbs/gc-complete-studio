@@ -126,6 +126,7 @@ impl Server {
         let need = |k: &str| a[k].as_str().ok_or_else(|| format!("{name} needs {k}"));
         let cli = |args: &[&str]| headless::run(args).unwrap_or_else(|| Err(format!("{name}: {args:?} isn't a command")));
         let none = vec![];
+        let force = a["force"] == true;
         Ok(match name {
             "guide" => (cli(&["guide", s("part").unwrap_or("start")])?, none),
             "project_new" => {
@@ -139,10 +140,16 @@ impl Server {
                 (cli(&v)?, none)
             }
             "project_show" => (cli(&["project", "show", need("dir")?])?, none),
+            "project_log" => (headless::log(need("dir")?)?, none),
+            "project_undo" => (headless::undo(need("dir")?, force)?, none),
+            "project_restore" => {
+                let n = a["step"].as_u64().ok_or("project_restore needs step, a number from project_log")?;
+                (headless::restore(need("dir")?, &n.to_string(), force)?, none)
+            }
             "check" => (cli(&["check", need("dir")?])?, none),
             "do_ops" => {
                 let list = a["ops"].as_array().ok_or("do_ops needs ops, a list of {\"op\": ..., args}")?;
-                (headless::do_list_value(need("dir")?, list)?, none)
+                (headless::do_list_value(need("dir")?, list, force)?, none)
             }
             "library_list" => {
                 let mut v = vec!["library", "list"];
@@ -219,7 +226,8 @@ impl Server {
                 let dir = need("dir")?.to_owned();
                 let mut args = a.as_object().cloned().unwrap_or_default();
                 args.remove("dir");
-                (headless::do_value(&dir, op.name, &Value::Object(args))?, none)
+                args.remove("force");
+                (headless::do_value(&dir, op.name, &Value::Object(args), force)?, none)
             }
         })
     }
@@ -260,6 +268,7 @@ fn schema(props: &[(&str, &str, &str, bool)]) -> Value {
 const DIR: (&str, &str, &str, bool) = ("dir", "string", "the project's folder (the one holding project.json)", true);
 const STEPS: &str = "the input script: a JSON list of steps, run in order (the guide's part \"play\"): {\"wait\": N}, {\"hold\": [buttons], \"frames\": N}, {\"press\": \"a\"}, {\"tap\": [x, y]}, {\"until\": \"EXPR\", \"within\": N}, {\"shot\": \"FILE.png\"}, {\"watch\": [names]}, {\"actors\": true}";
 const BIOS: (&str, &str, &str, bool) = ("bios", "string", "\"open\" (the open BIOS, about a second to start) or \"dumps\" (the console's own, when its dumps are found); the default is the dumps when found", false);
+const FORCE: (&str, &str, &str, bool) = ("force", "boolean", "change it even though an editor window has it open with unsaved work (refused otherwise: ask the person to save first), or undo over files changed since", false);
 const TRACE: (&str, &str, &str, bool) = ("trace", "boolean", "keep the script trace: the last events each script ran", false);
 
 /// Every tool, with its schema: the commands, the play sessions, then one for each operation.
@@ -269,8 +278,11 @@ pub fn tools() -> Vec<Value> {
         t("guide", "How to make a game with these tools, in parts: start (read it first), operations, events, expressions, limits, play, library.", &[("part", "string", "start, operations, events, expressions, limits, play or library; start when left out", false)]),
         t("project_new", "A new game in an empty folder, from New game's starters. Answers with its files and whether it builds.", &[DIR, ("starter", "string", "room (the default), top-down, platformer, shmup or point-click", false), ("name", "string", "the game's name; the folder's when left out", false)]),
         t("project_show", "The project: its scenes with their actors, triggers and doors, the assets, variables, scripts and HUD, by id and name. Read it before changing things.", &[DIR]),
+        t("project_log", "Every change made to the project through these tools, numbered, and which can still be undone.", &[DIR]),
+        t("project_undo", "Put the latest change back, from its snapshot.", &[DIR, FORCE]),
+        t("project_restore", "Go back to before change N (from project_log), undoing it and every change after it.", &[DIR, ("step", "integer", "the change to go back to before", true), FORCE]),
         t("check", "Build the game without writing it: errors and warnings, each with its file, its path in the file and a fix where one is known, and the budget.", &[DIR]),
-        t("do_ops", "Several operations as one step: each {\"op\": NAME, ...its arguments}, applied in order; the first that fails stops it and nothing is written.", &[DIR, ("ops", "array", "the operations, [{\"op\": \"add-scene\", \"name\": \"Cave\"}, ...]", true)]),
+        t("do_ops", "Several operations as one step: each {\"op\": NAME, ...its arguments}, applied in order; the first that fails stops it and nothing is written.", &[DIR, ("ops", "array", "the operations, [{\"op\": \"add-scene\", \"name\": \"Cave\"}, ...]", true), FORCE]),
         t("library_list", "The studio library's and My library's assets, by key: sprites, backgrounds, scene templates, objects, songs, sounds.", &[("kind", "string", "only this kind (sprite, background, scene, object, song, sound...)", false), ("tag", "string", "only assets with this tag", false)]),
         t("library_show", "One library asset: what it is, what it needs and holds, and its picture.", &[("key", "string", "the asset's key, from library_list", true)]),
         t("play", "Build the game and play it headless through an input script, in one go: the variables, where the actors are and what the steps found, with each shot's picture.", &[DIR, ("steps", "array", STEPS, true), BIOS, TRACE]),
@@ -282,6 +294,7 @@ pub fn tools() -> Vec<Value> {
     for o in ops::OPS {
         let mut s = o.schema();
         s["properties"]["dir"] = json!({ "type": "string", "description": DIR.2 });
+        s["properties"]["force"] = json!({ "type": "boolean", "description": FORCE.2 });
         let mut req = vec![json!("dir")];
         req.extend(s["required"].as_array().cloned().unwrap_or_default());
         s["required"] = req.into();

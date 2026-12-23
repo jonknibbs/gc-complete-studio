@@ -165,3 +165,56 @@ fn play_walks_through_the_door() {
     assert_eq!(r["failed"]["step"], 1);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Milestone 5: each change is journalled with a snapshot, undone and restored from the
+/// command line; and a project an editor window has open with unsaved work isn't written
+/// without `--force`.
+#[test]
+fn changes_are_journalled_undone_and_kept_from_unsaved_work() {
+    let root = folder("journal");
+    let dir = root.join("game");
+    let d = s(&dir);
+    ok(&["project", "new", d]);
+    let v = ok(&["project", "do", d, "add-scene", "name=Cave"]);
+    assert_eq!(v["step"], 2);
+    let v = ok(&["project", "do", d, "add-scene", "name=Lake"]);
+    assert_eq!(v["step"], 3);
+    let log = ok(&["project", "log", d]);
+    let notes: Vec<&str> = log["steps"].as_array().unwrap().iter().map(|e| e["note"].as_str().unwrap()).collect();
+    assert!(notes[1].starts_with("add-scene made scene"), "{notes:?}");
+    assert_eq!(log["undoable"], serde_json::json!([2, 3]));
+    let journal = std::fs::read_to_string(dir.join(".gcstudio/journal.jsonl")).unwrap();
+    assert_eq!(journal.lines().count(), 3);
+
+    let u = ok(&["project", "undo", d]);
+    assert!(u["undone"]["note"].as_str().unwrap().contains("undid step 3"));
+    let shown = ok(&["project", "show", d]);
+    let names: Vec<&str> = shown["scenes"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"Cave") && !names.contains(&"Lake"), "{names:?}");
+    ok(&["project", "restore", d, "2"]);
+    assert_eq!(ok(&["project", "show", d])["scenes"].as_array().unwrap().len(), 1);
+    let (good, v) = gcs(&["project", "restore", d, "2"]);
+    assert!(!good && v["error"].as_str().unwrap().contains("no snapshots"), "{v}");
+
+    // A window (this test, holding its lock) with the project open and unsaved work.
+    let appdata = root.join("appdata");
+    let inst = appdata.join("gcstudio").join("instances");
+    std::fs::create_dir_all(&inst).unwrap();
+    let lock = std::fs::File::create(inst.join("4242.lock")).unwrap();
+    lock.lock().unwrap();
+    std::fs::write(inst.join("4242.project"), std::fs::canonicalize(&dir).unwrap().to_string_lossy().as_bytes()).unwrap();
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_gcs")).args(args).arg("--json").env("APPDATA", &appdata).env("XDG_CONFIG_HOME", &appdata).output().unwrap();
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    assert_eq!(run(&["project", "do", d, "add-scene", "name=Moor"])["ok"], true, "saved: it goes ahead");
+    std::fs::write(inst.join("4242.unsaved"), "").unwrap();
+    let v = run(&["project", "do", d, "add-scene", "name=Fen"]);
+    assert_eq!(v["ok"], false);
+    assert!(v["error"].as_str().unwrap().contains("unsaved changes"), "{v}");
+    assert!(!ok(&["project", "show", d])["scenes"].as_array().unwrap().iter().any(|x| x["name"] == "Fen"), "nothing written");
+    assert_eq!(run(&["project", "undo", d])["ok"], false);
+    assert_eq!(run(&["project", "do", d, "add-scene", "name=Fen", "--force"])["ok"], true);
+    drop(lock);
+    let _ = std::fs::remove_dir_all(&root);
+}

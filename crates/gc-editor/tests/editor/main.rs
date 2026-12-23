@@ -22,6 +22,7 @@ mod depth_play;
 mod events;
 mod feedback;
 mod first_time;
+mod headless;
 mod hud;
 mod import;
 mod keys;

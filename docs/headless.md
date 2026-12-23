@@ -316,6 +316,41 @@ one go), `mcp::tests`.
 To use it from Claude Code: `claude mcp add gcstudio -- gcs mcp`. Other clients take the
 same command in their MCP settings.
 
+## As built: living with the editor (milestone 5, 2026-12-23)
+
+`gc_project::journal` does (e) as decided. Every command that changes a project (`project
+do`, `--ops`, `undo`, `restore`, and the MCP tools over them) writes through
+`journal::write`:
+
+- the lock, `.gcstudio/lock`, made with create-new; a command waits up to 10 s for
+  another's, and takes over one older than a minute (left by a command that died);
+- the snapshot, `.gcstudio/snapshots/N/`: `step.json` (what it added, changed and removed,
+  and a fingerprint of each file it wrote) and `files/`, the changed and removed files as
+  they were. The last 50 are kept;
+- the files, then a line in `.gcstudio/journal.jsonl`: `step`, `time`, `what`, `args`,
+  `note` (for a person: "add-scene made scene sc_2"), `added`, `changed`, `removed` and
+  `snapshot`. `project new` writes the first line, with no snapshot.
+
+`gcs project undo DIR` puts the latest snapshot back and `gcs project restore DIR N` puts
+back every one from the latest to N. Each is journalled, and its snapshot goes. An undo is
+refused when a file the step wrote has changed since (by the person, say), unless `--force`.
+`gcs project log DIR` lists the steps and which can still be undone.
+
+**The editor.** A window with unsaved work writes `ID.unsaved` beside its instance files.
+A command that would change a project open in such a window (its lock held) stops and says
+so, unless `--force`. The window's file watch also watches the journal. Each new whole line
+names the files to read from disk, new and removed ones included, and they become one
+history step, with the lines' notes said ("An agent changed the project: add-scene,
+add-door made scene sc_2. Undo takes it back."). A window that was saved stays saved.
+Unsaved changes the reload replaced are said, and Undo brings them back. Lines already
+there when the project is opened aren't replayed. `read_folder` already skipped hidden
+folders, so the build and the file list never see `.gcstudio`.
+
+Tests: `journal::tests` (steps, undo, restore over later work, 50 kept, the lock, a window
+found), `crates/gcs/tests/headless.rs` (`changes_are_journalled_undone_and_kept_from_unsaved_work`),
+and in the real window `tests/editor/headless.rs` (an agent's two operations reload as one
+step that Undo takes back, `gcs`'s own undo followed, unsaved work told to `gcs`).
+
 ## Decided
 
 1. A new crate, `gc-project`, holding the editor's egui-free modules (b), with the editor

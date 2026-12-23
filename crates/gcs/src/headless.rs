@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 use gc_project::project::{self, Project};
 use gc_project::play::BiosChoice;
-use gc_project::{library, ops, playtest, report, starter};
+use gc_project::{journal, library, ops, playtest, report, starter};
 use serde_json::{Value, json};
 
 pub const USAGE: &str = "  gcs project new DIR [--starter KIND] [--name NAME]
@@ -25,6 +25,12 @@ pub const USAGE: &str = "  gcs project new DIR [--starter KIND] [--name NAME]
   gcs project do DIR --ops FILE
                             a JSON list of {\"op\": ..., args} applied in order as one step:
                             the first that fails stops it, and nothing is written
+  gcs project undo DIR      put the latest change back, from its snapshot (each change
+                            keeps one, the last 50, in DIR/.gcstudio)
+  gcs project restore DIR N back to before change N
+  gcs project log DIR       every change made through these commands, numbered
+  --force                   change a project an editor window has open with unsaved work
+                            (refused without it), or undo over files changed since
   gcs library list [--kind KIND] [--tag TAG]
                             the studio library's and My library's assets, by key
   gcs library show KEY [--png OUT]
@@ -90,12 +96,17 @@ fn guide(part: Option<&str>) -> Result<Out, String> {
 
 /// A command's answer, or `None` when `args` isn't one (MCP's tools run them this way too).
 pub fn run(args: &[&str]) -> Option<Result<Out, String>> {
-    Some(match args {
+    let force = args.contains(&"--force");
+    let args: Vec<&str> = args.iter().copied().filter(|a| *a != "--force").collect();
+    Some(match args.as_slice() {
         ["project", "new", dir, rest @ ..] => new(dir, rest),
         ["project", "show", dir] => read(dir).map(|p| show(&p)),
         ["project", "ops"] => Ok(list_ops()),
-        ["project", "do", dir, "--ops", file] => read(dir).and_then(|p| do_list(dir, &p, file)),
-        ["project", "do", dir, op, rest @ ..] => read(dir).and_then(|p| do_one(dir, &p, op, rest)),
+        ["project", "do", dir, "--ops", file] => do_list(dir, file, force),
+        ["project", "do", dir, op, rest @ ..] => do_one(dir, op, rest, force),
+        ["project", "undo", dir] => undo(dir, force),
+        ["project", "restore", dir, n] => restore(dir, n, force),
+        ["project", "log", dir] => log(dir),
         ["library", "list", rest @ ..] => library_list(rest),
         ["library", "show", key, rest @ ..] => library_show(key, rest),
         ["check", dir] => read(dir).map(|p| check(&p)),
@@ -114,19 +125,34 @@ pub fn read(dir: &str) -> Result<Project, String> {
     project::read_folder(Path::new(dir))
 }
 
-/// Write what changed between `before` and `after`, and say so: the files and what was made,
-/// with the checks after it.
-fn save(dir: &str, before: &Project, after: &Project, made: Value, what: &str) -> Result<Out, String> {
+/// Refuse to write `dir` while an editor window has it open with unsaved work (unless
+/// `force`): the window would reload over it.
+fn may_write(dir: &str, force: bool) -> Result<(), String> {
+    if force {
+        return Ok(());
+    }
+    match journal::instances_root().and_then(|r| journal::unsaved_in_window(&r, Path::new(dir))) {
+        Some(_) => Err(format!("{dir} is open in the editor with unsaved changes: save them there first, or give --force (the editor then reloads this change over them, and its Undo brings them back)")),
+        None => Ok(()),
+    }
+}
+
+/// Write what changed between `before` and `after` as one journalled step (a snapshot, the
+/// files, a line in `.gcstudio/journal.jsonl` for the editor), and say so: the files and
+/// what was made, with the checks after it.
+fn save(dir: &str, before: &Project, after: &Project, made: Value, what: &str, args: Value, force: bool) -> Result<Out, String> {
+    may_write(dir, force)?;
     let changed = project::changed_paths(before, after);
-    project::save_to_folder(Path::new(dir), after, Some(before))?;
+    let made_list: Vec<String> = made.as_object().into_iter().flatten().filter(|(_, v)| !v.is_null()).map(|(k, v)| format!("{k} {}", v.as_str().map_or(v.to_string(), str::to_owned))).collect();
+    let note = if made_list.is_empty() { what.to_owned() } else { format!("{what} made {}", made_list.join(", ")) };
+    let entry = journal::write(Path::new(dir), before, after, what, args, &note)?;
     let c = report::check(after);
-    let mut text = format!("{what}: {}", if changed.is_empty() { "nothing changed".into() } else { format!("changed {}", changed.join(", ")) });
-    if let Some(m) = made.as_object().filter(|m| !m.is_empty()) {
-        let made: Vec<String> = m.iter().filter(|(_, v)| !v.is_null()).map(|(k, v)| format!("{k} {}", v.as_str().map_or(v.to_string(), str::to_owned))).collect();
-        text = format!("{what} made {}; {}", made.join(", "), text.split_once(": ").map_or("", |x| x.1));
+    let mut text = format!("{note}: {}", if changed.is_empty() { "nothing changed".into() } else { format!("changed {}", changed.join(", ")) });
+    if let Some(e) = &entry {
+        text += &format!(" (step {}: `gcs project undo` takes it back)", e["step"]);
     }
     text += &problems_text(&c);
-    let json = json!({ "ok": true, "made": made, "changed": changed, "builds": c["ok"], "errors": c["errors"], "warnings": c["warnings"] });
+    let json = json!({ "ok": true, "made": made, "changed": changed, "step": entry.as_ref().map(|e| e["step"].clone()), "builds": c["ok"], "errors": c["errors"], "warnings": c["warnings"] });
     Ok(Out { json, text })
 }
 
@@ -179,6 +205,7 @@ fn new(dir: &str, rest: &[&str]) -> Result<Out, String> {
     let p = starter::new_game(&name, starter);
     std::fs::create_dir_all(path).map_err(|e| format!("{dir}: {e}"))?;
     project::save_to_folder(path, &p, None)?;
+    journal::wrote_new(path, &p, &format!("made the game {name}"))?;
     let c = report::check(&p);
     let files: Vec<&String> = p.files.keys().collect();
     let text = format!("made {name} in {dir}: {} files{}", files.len(), problems_text(&c));
@@ -246,37 +273,61 @@ pub fn parse_args(rest: &[&str]) -> Result<Value, String> {
     Ok(Value::Object(o))
 }
 
-fn do_one(dir: &str, p: &Project, op: &str, rest: &[&str]) -> Result<Out, String> {
-    let args = parse_args(rest)?;
-    let (q, made) = ops::apply(p, op, &args)?;
-    save(dir, p, &q, made, op)
+fn do_one(dir: &str, op: &str, rest: &[&str], force: bool) -> Result<Out, String> {
+    do_value(dir, op, &parse_args(rest)?, force)
 }
 
-fn do_list(dir: &str, p: &Project, file: &str) -> Result<Out, String> {
+fn do_list(dir: &str, file: &str, force: bool) -> Result<Out, String> {
     let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
     let list: Value = serde_json::from_str(&text).map_err(|e| format!("{file}: {e}"))?;
     let list = list.as_array().ok_or_else(|| format!("{file}: a list of operations, [{{\"op\": ...}}, ...]"))?;
-    do_values(dir, p, list)
+    do_list_value(dir, list, force)
 }
 
 /// One operation with its arguments as JSON (MCP's operation tools).
-pub fn do_value(dir: &str, op: &str, args: &Value) -> Result<Out, String> {
+pub fn do_value(dir: &str, op: &str, args: &Value, force: bool) -> Result<Out, String> {
     let p = read(dir)?;
+    may_write(dir, force)?;
     let (q, made) = ops::apply(&p, op, args)?;
-    save(dir, &p, &q, made, op)
+    save(dir, &p, &q, made, op, args.clone(), force)
 }
 
 /// A list of operations as one step (`--ops`, MCP's `do_ops`).
-pub fn do_list_value(dir: &str, list: &[Value]) -> Result<Out, String> {
-    do_values(dir, &read(dir)?, list)
-}
-
-fn do_values(dir: &str, p: &Project, list: &[Value]) -> Result<Out, String> {
-    let (q, made) = ops::apply_all(p, list)?;
-    let n = list.len();
-    let mut out = save(dir, p, &q, json!({}), &format!("{n} operations"))?;
+pub fn do_list_value(dir: &str, list: &[Value], force: bool) -> Result<Out, String> {
+    let p = read(dir)?;
+    may_write(dir, force)?;
+    let (q, made) = ops::apply_all(&p, list)?;
+    let names: Vec<&str> = list.iter().filter_map(|o| o["op"].as_str()).collect();
+    let mut out = save(dir, &p, &q, json!({}), &names.join(", "), Value::Array(list.to_vec()), force)?;
     out.json["made"] = made;
     Ok(out)
+}
+
+/// `gcs project undo`: the latest step put back.
+pub fn undo(dir: &str, force: bool) -> Result<Out, String> {
+    read(dir)?;
+    may_write(dir, force)?;
+    let e = journal::undo(Path::new(dir), force)?;
+    Ok(Out { text: format!("{}: step {}", e["note"].as_str().unwrap_or(""), e["step"]), json: json!({ "ok": true, "undone": e }) })
+}
+
+/// `gcs project restore DIR N`: back to before step N.
+pub fn restore(dir: &str, n: &str, force: bool) -> Result<Out, String> {
+    let n: u64 = n.parse().map_err(|_| format!("{n}: restore takes a step's number (`gcs project log` lists them)"))?;
+    read(dir)?;
+    may_write(dir, force)?;
+    let done = journal::restore(Path::new(dir), n, force)?;
+    let text = done.iter().map(|e| e["note"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>().join("\n");
+    Ok(Out { text, json: json!({ "ok": true, "undone": done }) })
+}
+
+/// `gcs project log`: the journal, and the steps that can still be undone.
+pub fn log(dir: &str) -> Result<Out, String> {
+    read(dir)?;
+    let lines = journal::log(Path::new(dir));
+    let kept = journal::snapshots(Path::new(dir));
+    let text = lines.iter().map(|e| format!("{} {}{}", e["step"], e["note"].as_str().unwrap_or(""), if e["step"].as_u64().is_some_and(|n| kept.contains(&n)) { "" } else { " (can't be undone)" })).collect::<Vec<_>>().join("\n");
+    Ok(Out { text, json: json!({ "ok": true, "steps": lines, "undoable": kept }) })
 }
 
 fn asset_json(a: &library::Asset) -> Value {

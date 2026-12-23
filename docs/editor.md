@@ -467,6 +467,11 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   here: its frames, converted to shades as the build converts them, in a PNG beside it that
   the editor lays out, with the animations, origins, durations and frame events kept; the
   Aseprite file stays in the folder, unused.
+- **Changes from an agent** (`App::follow_journal`, phase 32): the same thread watches the
+  project's `.gcstudio/journal.jsonl`, which `gcs` writes a line to for each change. A new
+  line's files (new and removed ones too) reload as one step Undo takes back, its note said.
+  A window with unsaved work says so (`ID.unsaved` beside its instance files), and `gcs`
+  won't write the project then without `--force` (`docs/headless.md`, milestone 5).
 - **The import window** opens for a PNG or JPEG background, a PNG sprite sheet and a pasted
   picture (Ctrl+V: a sprite in a sprite's view, else a background), before anything is added.
   The picture (left) and how the cart shows it (right) change together. **Size** (one screen,

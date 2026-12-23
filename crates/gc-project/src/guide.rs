@@ -79,6 +79,16 @@ and carry on. Everything here is also an MCP tool when the studio runs as `gcs m
   through a door, the player stands just inside the other scene's door back.
 - A scene holds at most 16 actors, the player included. Draw scenery into the background
   with `add-prop`: props cost no actor slot.
+
+## Working beside a person
+
+- Each change is a numbered step, kept with a snapshot. `gcs project log DIR` lists them,
+  `gcs project undo DIR` takes the latest back, and `gcs project restore DIR N` goes back to
+  before step N. Undo your own mistakes this way rather than by hand.
+- If the person has the game open in the editor, it shows each of your changes as you make
+  them, and its Undo takes one back. If they have unsaved changes there, your change is
+  refused: ask them to save. `--force` (MCP: `force`) writes anyway, and their Undo brings
+  their own work back, but ask before using it.
 "
     .into()
 }
