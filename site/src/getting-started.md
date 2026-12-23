@@ -45,8 +45,7 @@ The `examples` folder (in the zip, and in the source) has a game of each kind to
 ## Do I need the Game.com's BIOS?
 
 No. Every Game.com has a built-in program, its BIOS, that starts the cartridge. Play uses
-the studio's own small replacement, the **open BIOS**, so games start the moment you press
-Play. The button at the top right says **BIOS: open**.
+a free replacement, the COMplete **open BIOS**, so games start the moment you press Play. The button at the top right says **BIOS: open**.
 
 If you have copies (dumps) of your own console's BIOS, click that button and choose the
 folder they're in. Play then starts your game the way the console does, from its menu, and

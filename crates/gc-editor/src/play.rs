@@ -1,7 +1,7 @@
-//! Play: the game in the emulator, under the user's BIOS dumps or the studio's open BIOS
-//! (`bios/bios.s`). Under the dumps it boots, taps the Cartridge icon and waits for the game as
-//! fast as it can; the open BIOS starts the game at once. Then it runs at the LCD's rate with
-//! the keyboard and the mouse.
+//! Play: the game in the emulator, under the user's BIOS dumps or the COMplete open BIOS
+//! (a release's images, `bios/complete/`). Under the dumps it boots, taps the Cartridge icon and
+//! waits for the game as fast as it can; the open BIOS, set to start slot 1, shows the cart's
+//! start screen and runs it. Then it runs at the LCD's rate with the keyboard and the mouse.
 
 use std::path::PathBuf;
 
@@ -12,10 +12,12 @@ pub const MENU_FRAMES: u32 = 700;
 pub const TAP_FRAMES: u32 = 30;
 pub const LAUNCH_FRAMES: u32 = 400;
 pub const LAUNCHED: u32 = MENU_FRAMES + TAP_FRAMES + LAUNCH_FRAMES;
-/// Under the open BIOS, which runs the cart at once: frames for the engine to set its first
+/// Under the open BIOS: the frames from power-on until it runs the cart (its start screen;
+/// the first frame the cart draws is the next), then the frames for the engine to set its first
 /// scene up, and how long to wait for a watched tick counter to move.
-pub const OPEN_LAUNCHED: u32 = 30;
-const OPEN_TICK_WAIT: u32 = 120;
+pub const OPEN_START: u32 = 242;
+pub const OPEN_LAUNCHED: u32 = OPEN_START + 30;
+const OPEN_TICK_WAIT: u32 = OPEN_START + 120;
 /// Where the BIOS menu's Cartridge icon is.
 const CART_ICON: (u32, u32) = (30, 40);
 /// The emulator's frame rate.
@@ -34,7 +36,8 @@ pub fn default_bios_dir() -> Option<PathBuf> {
 pub enum BiosChoice {
     /// The user's dumps, in this folder: the console's own menu starts the game.
     Dumps(PathBuf),
-    /// The studio's open BIOS: no menu, the game starts at once. Nothing to find or choose.
+    /// The COMplete open BIOS: no menu, the cart's start screen and then the game. Nothing to
+    /// find or choose.
     Open,
 }
 
@@ -48,8 +51,8 @@ impl BiosChoice {
         match self {
             BiosChoice::Dumps(dir) => gc_core::Bios::find_in_dir(dir).map_err(|e| e.to_string()),
             BiosChoice::Open => {
-                let img = gc_studio::bios::images();
-                gc_core::Bios::from_bytes(&img.internal, &img.kernel).map_err(|e| e.to_string())
+                use gc_studio::bios::complete;
+                gc_core::Bios::from_bytes(complete::INTERNAL, complete::KERNEL).map_err(|e| e.to_string())
             }
         }
     }
@@ -244,6 +247,13 @@ impl Console {
     pub fn cold(bios: &BiosChoice, rom: &[u8]) -> Result<Console, String> {
         let mut sys = gc_core::System::new(bios.load()?);
         sys.insert_cart(0, gc_core::Cart::from_bytes(rom).map_err(|e| format!("{e:?}"))?);
+        if *bios == BiosChoice::Open {
+            // Straight into slot 1: the settings the open BIOS reads at power-on.
+            use gc_studio::bios::complete::{PRESET, PRESET_AT};
+            for (a, &b) in (PRESET_AT..).zip(&PRESET) {
+                sys.poke(a, b);
+            }
+        }
         Ok(Console {
             sys,
             frames: 0,
@@ -368,7 +378,7 @@ impl Console {
             self.traced();
         }
         self.frames += 1;
-        let tapped = self.bios == BiosChoice::Open || self.frames > MENU_FRAMES + TAP_FRAMES;
+        let tapped = self.frames > if self.bios == BiosChoice::Open { OPEN_START } else { MENU_FRAMES + TAP_FRAMES };
         if tapped && !self.launched()
             && let Some(t) = &mut self.ticking
         {
@@ -473,6 +483,32 @@ mod tests {
         assert_eq!(warm.sys.peek(0xE500), cold.sys.peek(0xE500));
     }
 
+    /// The open BIOS (the vendored release, set to start slot 1) shows the start screen and
+    /// runs the cart after `OPEN_START` frames, the first frame the cart draws the next; then
+    /// the game plays. A release that moves it fails here: set `OPEN_START` again.
+    #[test]
+    fn the_open_bios_runs_the_cart_after_its_start_screen() {
+        let p = crate::template::blank_project("T");
+        let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        let tick = symbol(&b.sym, "tick_count").unwrap();
+        let mut c = Console::new(&BiosChoice::Open, &b.rom).unwrap();
+        c.start_when_ticking(tick);
+        let started = (1..=OPEN_START + 60).find(|_| {
+            c.frame();
+            c.sys.frame_owner() == gc_core::presentation::FrameOwner::Cartridge
+        });
+        assert_eq!(started, Some(OPEN_START + 1), "the cart's first frame");
+        while !c.launched() {
+            c.launch_step();
+        }
+        assert!(c.frames < OPEN_TICK_WAIT, "counted as running once the engine ticks: {}", c.frames);
+        let blank = c.image();
+        (0..30).for_each(|_| c.frame());
+        use gc_studio::bios::complete::{PRESET, PRESET_AT};
+        assert!((PRESET_AT..).zip(PRESET).all(|(a, v)| c.sys.peek(a) == v), "the settings kept");
+        assert!(blank.pixels.iter().any(|&px| px != blank.pixels[0]), "the game's screen");
+    }
+
     /// Paused, time runs nothing and a step runs one frame (with the keys held then); the game's sound comes a frame's
     /// worth at a time once it runs, none while the console starts; a screenshot is a PNG.
     #[test]
@@ -534,7 +570,7 @@ mod tests {
             let mut c = Console::new(&BiosChoice::Open, &b.rom).unwrap();
             c.trace = trace(&b.map);
             c.trace.as_mut().unwrap().on = on;
-            (0..120).for_each(|_| c.frame());
+            (0..OPEN_START + 120).for_each(|_| c.frame());
             c
         };
         let off = run(false);
@@ -576,4 +612,5 @@ mod tests {
         let read = |c: &Console, n: &str| c.read(w.iter().find(|w| w.name == n).unwrap());
         assert_eq!((read(&c, "gold"), read(&c, "visits"), read(&c, "anger"), read(&c, "steps")), (5, 2, 7, 0), "where the engine keeps them");
     }
+
 }
