@@ -162,6 +162,31 @@ fn openings(scene: &Value, (sw, sh): (i64, i64), e: Edge) -> Vec<Rect> {
         .collect()
 }
 
+/// Where a door goes in `scene` when no place is given (phase 32's `add-door`): over an
+/// opening in a wall that no trigger covers, the right wall first, then the left, the bottom
+/// and the top, reaching a cell in as a door drawn over it does. None when there's no free
+/// opening.
+pub fn door_spot(p: &Project, scene: &str) -> Option<(i64, i64, i64, i64)> {
+    let s = scene_by_id(p, scene)?;
+    let (w, h) = scene_size(p, &s.scene);
+    let triggers: Vec<Rect> = s.scene["triggers"].as_object().into_iter().flatten().map(|(_, t)| rect_of(t)).collect();
+    let overlap = |a: Rect, b: Rect| a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3;
+    for e in [Edge::Right, Edge::Left, Edge::Bottom, Edge::Top] {
+        for (x, y, rw, rh) in openings(&s.scene, (w as i64, h as i64), e) {
+            let r = match e {
+                Edge::Left => (x, y, rw + 8, rh),
+                Edge::Right => (x - 8, y, rw + 8, rh),
+                Edge::Top => (x, y, rw, rh + 8),
+                Edge::Bottom => (x, y - 8, rw, rh + 8),
+            };
+            if !triggers.iter().any(|t| overlap(r, *t)) {
+                return Some(r);
+            }
+        }
+    }
+    None
+}
+
 /// The player's hitbox (about 10 across, 6 high above the feet) at x, y is clear of walls and
 /// inside the scene.
 fn clear_at(scene: &Value, (sw, sh): (i64, i64), x: i64, y: i64) -> bool {

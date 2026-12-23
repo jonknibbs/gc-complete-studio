@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage:
+const USAGE_TOP: &str = "usage:
   gcs cartinfo [ROM...]     header fields and both security checks
                             (default: every .tgc in $GC_ROM_DIR)
   gcs asm [--tiger] SRC [-o OUT]
@@ -25,7 +25,13 @@ const USAGE: &str = "usage:
                             (default: out/bios/), for emulators to load in place of dumps
   gcs studio build DIR [-o OUT]
                             compile a studio project (default: DIR/build/<name>.tgc),
-                            plus .sym, .map (JSON) and the generated .s beside it";
+                            plus .sym, .map (JSON) and the generated .s beside it
+";
+
+/// The usage: the commands here, then the headless mode's.
+fn usage() -> String {
+    format!("{USAGE_TOP}{}", gcs::headless::USAGE)
+}
 
 /// The folder `gcs cartinfo` checks when given no carts: `GC_ROM_DIR`, or in a development
 /// checkout the `Roms` folder beside the emulator's, as gc-core looks for it. The carts there
@@ -41,6 +47,7 @@ pub fn default_roms_dir() -> Option<PathBuf> {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("project" | "library" | "check") => gcs::headless::main(&args),
         Some("cartinfo") => cartinfo(&args[1..]),
         Some("asm") => asm(&args[1..]),
         Some("img") => img(&args[1..]),
@@ -51,7 +58,7 @@ fn main() -> ExitCode {
         Some("calib") => rom(args.get(1).map_or("out/calib.tgc", String::as_str), gcs::calib::rom),
         Some("fetchcal") => rom(args.get(1).map_or("out/fetchcal.tgc", String::as_str), gcs::fetchcal::rom),
         _ => {
-            eprintln!("{USAGE}");
+            eprintln!("{}", usage());
             ExitCode::from(2)
         }
     }
@@ -93,7 +100,7 @@ fn studio_build(args: &[String]) -> ExitCode {
         [dir] => (dir, None),
         [dir, o, out] if o == "-o" => (dir, Some(out)),
         _ => {
-            eprintln!("{USAGE}");
+            eprintln!("{}", usage());
             return ExitCode::from(2);
         }
     };
@@ -154,7 +161,7 @@ fn img(args: &[String]) -> ExitCode {
         }
     }
     if specs.is_empty() {
-        eprintln!("{USAGE}");
+        eprintln!("{}", usage());
         return ExitCode::from(2);
     }
     let pictures: Result<Vec<_>, String> = specs
@@ -194,7 +201,7 @@ fn asm(args: &[String]) -> ExitCode {
         [src] => (src, None),
         [src, o, out] if o == "-o" => (src, Some(out)),
         _ => {
-            eprintln!("{USAGE}");
+            eprintln!("{}", usage());
             return ExitCode::from(2);
         }
     };

@@ -39,6 +39,9 @@ gcs img PICTURE...        pack pictures into an image bank, for assembly games
 gcs hello [OUT]           write a small test ROM
 gcs bios [DIR]            write the open BIOS, for emulators to load in place of dumps
 gcs studio build DIR      compile a studio project, such as examples/demo
+gcs project new|show|do   make and change a studio game without the editor (--json for
+                          programs and AI agents: docs/headless.md)
+gcs check DIR             a game's errors, warnings and budget
 ```
 
 To write a game in assembly without the engine, read

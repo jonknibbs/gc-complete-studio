@@ -1617,7 +1617,9 @@ dependencies = [
  "gc-asm",
  "gc-core",
  "gc-pack",
+ "gc-project",
  "gc-studio",
+ "serde_json",
 ]
 
 [[package]]

@@ -222,6 +222,39 @@ as two reloads if the thread looks between them.
 - **Nothing hidden.** `.gcstudio/` is plain files in the project folder. The build and the
   editor's file list skip it. `gcs project log DIR` prints the journal.
 
+## As built: the commands (milestone 2, 2026-12-23)
+
+The operations are `gc_project::ops`, a table of 25: `add-scene` (bare, on a background, or
+from a library scene template), `set-scene`, `remove-scene`, `add-actor`, `set-actor`,
+`remove-actor`, `add-trigger`, `remove-trigger`, `add-door` (over a free opening in a wall,
+with a door back, each arrival worked out beside the other door), `add-kit` (the editor's
+kits, refused where the editor greys them), `set-script`, `add-event`, `add-script`,
+`add-variable`, `add-from-library`, `add-to-game`, `take-out-of-game`, `add-hud-element`,
+`paint-walls`, `set-walls`, `import-sprite`, `import-background`, `add-prop`, `set-start` and
+`set-player`. `gcs project ops` prints each one with its arguments' JSON schema, the one
+MCP's tool list will give. Each operation runs through `History::apply`, as an editor step
+does.
+
+Things are named by id or by name, with case ignored. A sprite or background can also be a
+library key, added the way the editor adds it: the game's copy is used if it has one, and
+taken off the shelf. A name that isn't found is an error that lists what the project has.
+Events are the schemas' JSON, ids given fresh, and `{"$expr": "coins >= 5"}` anywhere in them
+is an expression in the editor's own text, parsed against the slot's names.
+
+`gcs check` and every `do` give the build's messages as `{file, path, message, fix}`. These
+differ from the design in two ways:
+
+- **No new fields on `Diag`.** The path is read from the front of the message, where the
+  build always writes it. The fixes come from a table in `gc_project::report` that matches
+  the commonest messages: a missing name, actor slots, off the scene, code space, puzzles that
+  can't be finished, too many variables, the icon's size. Other messages have a `fix` of
+  null.
+- **Every `do` checks after itself.** It reports whether the game still builds, and its
+  errors and warnings, so an agent knows at once if a change broke the game.
+
+`gcs check` also reports each scene's actor slots: the player, actors, animated areas and
+the objects that start there, out of 16.
+
 ## Decided
 
 1. A new crate, `gc-project`, holding the editor's egui-free modules (b), with the editor
