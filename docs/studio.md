@@ -592,7 +592,7 @@ Since milestone 5: the editor's kits and starters make HUD elements instead of `
 ## Background layers (phase 29)
 
 Decided on 2026-12-19 (phase 29, milestone 0, `docs/plan.md`) and built in the editor the same
-day (`crates/gc-editor/src/layers.rs`, the Layers section of the background view; the book's
+day (`crates/gc-project/src/layers.rs`; the Layers section of the background view; the book's
 Pictures and animation, Layers). Nothing here changes the compiler, the engine or a cart: **the editor flattens the layers into the
 background's `source` every time it saves**, and everything else reads `source` as before.
 
@@ -704,7 +704,7 @@ compiler writes the depth into each actor's record in the scene's data (a byte);
 no actor behind or in front in a platformer or shmup costs nothing more at run time.
 
 The editor's scene canvas draws the start, actors, collectables, objects and animated areas in
-the same order (`crates/gc-editor/src/depth.rs`).
+the same order (`crates/gc-project/src/depth.rs`).
 
 **Scenery in front (milestone 2).** A still prop with **`front: true`**
 (`schemas/scene.schema.json`) stands in front of the characters whose feet are above its foot

@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 gc-studio.workspace = true
+gc-project.workspace = true
 gc-core.workspace = true
 gc-host.workspace = true
 gc-pack.workspace = true

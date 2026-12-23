@@ -29,6 +29,16 @@ signed installers). Phase 8 handles packaging.
 
 ## Architecture
 
+What doesn't draw lives in `crates/gc-project` (phase 32, milestone 1; `docs/headless.md`), so
+`gcs` can run it without a window. That covers the project value, undo and every edit to the
+files: `project`, `history`, `model`, `expr`, `events`, `template` (with the kits),
+`starter`, `library`, `mylib`, `shelf`, `layers`, `stamps`, `props`, `depth`, `duplicate`,
+`assets`, `sprites`, `areas`, `music`, `hud`, `cart_icon`, and the data halves of
+`collectables`, `objects`, `walls` (the cells, shapes and clipboard text), `images` (the
+conversion), `paint` (the drawing), `walk` (the walking) and `play` (the console). The editor
+re-exports them, so `crate::model::...` reads the same in both crates. Its own files of those
+names hold only the window's half: panels, textures, the tools' keys and icons.
+
 ```
 crates/gc-editor
   project.rs   path -> bytes, values shared between versions; read and save folders

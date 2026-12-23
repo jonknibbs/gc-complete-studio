@@ -1557,6 +1557,7 @@ dependencies = [
  "gc-core",
  "gc-host",
  "gc-pack",
+ "gc-project",
  "gc-studio",
  "jsonschema",
  "midir",
@@ -1582,6 +1583,17 @@ source = "git+https://github.com/jonknibbs/COMplete?tag=v0.2.0#1c1f30c01d6c47385
 [[package]]
 name = "gc-pack"
 version = "0.4.0"
+
+[[package]]
+name = "gc-project"
+version = "0.4.0"
+dependencies = [
+ "gc-core",
+ "gc-host",
+ "gc-pack",
+ "gc-studio",
+ "serde_json",
+]
 
 [[package]]
 name = "gc-studio"

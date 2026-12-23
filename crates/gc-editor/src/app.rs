@@ -1258,7 +1258,7 @@ impl App {
             o.push(&sound);
             self.play_sounding = true;
         }
-        let image = c.image();
+        let image = crate::play::image(c);
         match &mut self.screen {
             Some(t) => t.set(image, TextureOptions::NEAREST),
             None => self.screen = Some(ui.ctx().load_texture("screen", image, TextureOptions::NEAREST)),

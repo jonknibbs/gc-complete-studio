@@ -100,8 +100,13 @@ The tangles to cut. Each is small, and none changes what a person sees:
 | `config.rs` | `dir()`, My library's default folder | `dir()` moves; the editor's settings stay |
 | `mylib.rs`, `walk.rs` | tests that play a cart through `play::Console` | they come with the console |
 
+**As built (milestone 1, 2026-12-23).** As above, with two changes: `preview.rs` stayed in
+the editor, because it plays through the editor's speakers (`audio.rs`), and its one test in
+`music.rs` moved with it; and the Walls tool's state (`WallTool`, its shapes and kinds) stayed
+with the tool, because its table names the icons. `music.rs` moved.
+
 What stays: every `*_ui.rs`, `app/`, `scene.rs`, `theme.rs`, `keys.rs`, the sound and MIDI
-modules (`audio`, `synth`, `preview`, `midi`, `midi_in`, `music`, `roll`, `score`: songs from
+modules (`audio`, `synth`, `preview`, `midi`, `midi_in`, `roll`, `score`: songs from
 an agent can come later, as an operation that imports a MIDI file), `outside.rs`,
 `recovery.rs`, `instance.rs` and `update.rs`.
 

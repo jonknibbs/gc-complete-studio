@@ -20,6 +20,9 @@ What's here:
   and requiring identical bytes.
 - **`gc-studio`**: the compiler. It turns a project (scenes, sprites, backgrounds and
   event scripts as JSON, art as PNG) into a cartridge image for the engine in `engine/`.
+- **`gc-project`**: a project and every edit the editor makes to it (scenes, actors, the
+  kits, the library, layers, the HUD, undo), and the console Play runs, with no window, for
+  the editor and the command line.
 - **`gcstudio`** (`crates/gc-editor`): the editor. Scenes for walking around, platformers,
   shoot-'em-ups and point-and-click; actors, doors and event scripts with variables, saves and
   passwords; a pixel editor for sprites and backgrounds; music and sound effects on a score,

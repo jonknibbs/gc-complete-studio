@@ -1016,6 +1016,45 @@ pub fn add_card(p: &Project, card: Card, name: &str, bg: Option<&str>, start_her
     (q, id)
 }
 
+/// Why the kit `name` is greyed in the scene, if it is.
+pub fn kit_has(p: &Project, scene: &Value, name: &str) -> Option<&'static str> {
+    match name {
+        "Pause menu" => crate::template::has_pause_menu(scene).then_some("The scene has one: Pause is attached in On entering the scene."),
+        "Lives" if crate::template::energy_var(p).is_some() => Some("The game counts energy instead: a game has lives or energy."),
+        "Energy" if crate::template::lives_var(p).is_some() => Some("The game counts lives instead: a game has lives or energy."),
+        "Lives" => crate::template::has_lives(p, scene).then_some("The scene has them: When the player is hit calls Lose a life."),
+        "Energy" => crate::template::has_energy(p, scene).then_some("The scene has it: When the player is hit calls Lose energy."),
+        "Sword" => crate::template::has_sword(p, scene).then_some("The scene has one: B is attached in On entering the scene."),
+        "Pit" => crate::template::has_pit(scene).then_some("The scene has one: the Pit trigger along its bottom."),
+        "Character" => crate::model::sprites(p).iter().all(crate::areas::is_area).then_some("Add a sprite first: a character needs one."),
+        _ => None,
+    }
+}
+
+/// The game with the kit `name` put in scene `sid`, on free floor.
+pub fn apply_kit(p: &Project, sid: &str, name: &str) -> Project {
+    let (x, y) = crate::model::free_spot(p, sid);
+    match name {
+        "Character" => match crate::template::add_character(p, sid, x, y) {
+            Some((q, _)) => q,
+            None => p.clone(), // no sprite: greyed, so not reached
+        },
+        "Door" => crate::template::add_door(p, sid, x - 8, y - 24).0,
+        "Pause menu" => crate::template::add_pause_menu(p, sid),
+        "Lives" => crate::template::add_lives(p, sid),
+        "Energy" => crate::template::add_energy(p, sid),
+        "Hazard" => crate::template::add_hazard(p, sid, x - 8, y - 8),
+        "Coin" => crate::template::add_coin(p, sid, x, y),
+        "Checkpoint" => crate::template::add_checkpoint(p, sid, x - 8, y - 24),
+        "Sword" => crate::template::add_sword(p, sid),
+        "Enemy" => crate::template::add_enemy(p, sid, x, y),
+        "Key" => crate::template::add_key(p, sid, x, y),
+        "Locked door" => crate::template::add_locked_door(p, sid, x, y),
+        "Heart" => crate::template::add_heart(p, sid, x, y),
+        _ => crate::template::add_pit(p, sid),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1443,10 +1482,10 @@ mod tests {
         let bar = crate::hud::element(&crate::hud::get(&p, &crate::hud::Which::Game), "health").expect("a bar");
         assert_eq!((bar["kind"].as_str(), bar["var"].as_str(), bar["max"].as_i64()), (Some("bar"), Some(energy.as_str()), Some(100)));
         assert!(!printed(&p, &energy), "printed nowhere");
-        assert!(crate::scene::kit_has(&p, &room, "Lives").is_some_and(|m| m.contains("energy instead")));
-        assert!(crate::scene::kit_has(&p, &room, "Energy").is_some(), "the scene has it");
+        assert!(crate::template::kit_has(&p, &room, "Lives").is_some_and(|m| m.contains("energy instead")));
+        assert!(crate::template::kit_has(&p, &room, "Energy").is_some(), "the scene has it");
         let lives = add_lives(&ledge(&blank_project("T")), "sc_start");
-        assert!(crate::scene::kit_has(&lives, &crate::model::scene_by_id(&lives, "sc_start").unwrap().scene, "Energy").is_some_and(|m| m.contains("lives instead")));
+        assert!(crate::template::kit_has(&lives, &crate::model::scene_by_id(&lives, "sc_start").unwrap().scene, "Energy").is_some_and(|m| m.contains("lives instead")));
 
         let p = hazard(&p);
         let mut g = Game::start(&p);

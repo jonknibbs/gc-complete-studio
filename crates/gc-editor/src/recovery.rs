@@ -181,7 +181,13 @@ pub fn crash_report(message: &str, backtrace: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::tests::example;
+
+    fn example() -> Project {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/demo");
+        let mut p = crate::project::read_folder(&dir).unwrap();
+        p.name = "demo".into();
+        p
+    }
 
     fn temp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("gcstudio-recovery-{name}-{}", std::process::id()));
