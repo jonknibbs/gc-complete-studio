@@ -189,7 +189,8 @@ from one Play to the next: open it, then Stop and Play again to see the first sc
 
 ## The BIOS button
 
-Play doesn't need anything from a real console: it uses the studio's own **open BIOS**. If
+Play doesn't need anything from a real console: it uses a free replacement, the COMplete
+**open BIOS**. If
 you have dumps of your console's BIOS, the button lets you pick their folder, and Play then
 starts your game from the console's own menu. See [Getting started](../getting-started.md#do-i-need-the-gamecoms-bios).
 

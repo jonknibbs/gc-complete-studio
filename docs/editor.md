@@ -109,10 +109,11 @@ crates/gc-editor
   (`/actors/a_old_man/scripts/interact`). Pasted and duplicated events get new ids, nested
   ones too. An emptied script slot is removed, and so is an empty `scripts`.
 - **The BIOS.** Play and Preview use the console's BIOS dumps when they're found, and the
-  studio's open BIOS (`docs/bios.md`) otherwise, so they work with nothing to set up
-  (`play::BiosChoice`). Under the dumps the console boots to its menu and the Cartridge icon is
-  tapped; the open BIOS starts the game at once (counted as running after 30 frames, or when
-  Preview sees the engine's tick move). The toolbar's button says "BIOS: open" or "BIOS:
+  COMplete open BIOS (a release's images in `bios/complete/`, `docs/bios.md`) otherwise, so they
+  work with nothing to set up (`play::BiosChoice`). Under the dumps the console boots to its
+  menu and the Cartridge icon is tapped; the open BIOS, set to start slot 1, shows the cart's
+  start screen and runs it after `OPEN_START` (242) frames (counted as running 30 frames later,
+  or when Preview sees the engine's tick move). The toolbar's button says "BIOS: open" or "BIOS:
   yours". The editor looks for dumps in the emulator's ROM folder, or a folder you choose
   with that button, and remembers it in `%APPDATA%\gcstudio\config.json`
   (`~/.config/gcstudio` elsewhere), with the last project. Dumps are told apart by size,

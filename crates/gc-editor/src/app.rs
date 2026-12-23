@@ -1107,7 +1107,7 @@ impl App {
     }
 
     /// The BIOS Play uses: the user's dumps when they've chosen or we found them, otherwise
-    /// the studio's open BIOS.
+    /// the COMplete open BIOS.
     pub fn bios(&self) -> BiosChoice {
         if self.no_dumps {
             return BiosChoice::Open;
@@ -1244,7 +1244,7 @@ impl App {
         // (Restart may have failed to build: then it's the old console, still running.)
         let Some(c) = &mut self.console else { return };
         // The panel before the frame: it turns the script trace on, so a new Play's first
-        // frames are traced too (under the open BIOS the game starts in the first frame).
+        // frames are traced too (the open BIOS's start screen goes by in Play's first frame or two).
         let watch = egui::Panel::right("live-watch").resizable(true).default_size(crate::panel_sizes::size(ui, "live-watch", 240.0));
         let shown = watch.min_size(180.0).max_size(480.0).show(ui, |ui| live_watch(ui, c, &p));
         crate::panel_sizes::note(ui, "live-watch", 240.0, &shown.response, false);
