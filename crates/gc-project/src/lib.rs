@@ -13,6 +13,7 @@ pub mod depth;
 pub mod duplicate;
 pub mod events;
 pub mod expr;
+pub mod guide;
 pub mod history;
 pub mod hud;
 pub mod images;

@@ -6,6 +6,7 @@ pub mod fetchcal;
 pub mod demo;
 pub mod headless;
 pub mod hello;
+pub mod mcp;
 pub mod img;
 
 /// Booting carts for the unit tests: the console's BIOS when its dumps are found, otherwise

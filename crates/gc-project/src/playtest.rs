@@ -75,9 +75,9 @@ fn buttons(v: &Value) -> Result<u16, String> {
 }
 
 /// A run in progress: the console, and what the build says is where.
-struct Run<'a> {
+struct Run {
     c: Console,
-    p: &'a Project,
+    p: Project,
     map: Value,
     frame: u32,
     shots: Vec<Value>,
@@ -85,7 +85,7 @@ struct Run<'a> {
     places: Vec<Value>,
 }
 
-impl Run<'_> {
+impl Run {
     fn frames(&mut self, n: u32, held: u16) {
         for _ in 0..n {
             self.c.step(held);
@@ -125,12 +125,12 @@ impl Run<'_> {
         // A_X and A_Y (low bytes), A_XH and A_YH (A_EXT + 25, 26): engine/ram.s.
         let x = i64::from(self.c.sys.peek(rec + 0x800 + 25)) << 8 | i64::from(self.c.sys.peek(rec + 2));
         let y = i64::from(self.c.sys.peek(rec + 0x800 + 26)) << 8 | i64::from(self.c.sys.peek(rec + 4));
-        let hb = sprite.and_then(|s| model::sprites(self.p).into_iter().find(|v| v["id"] == s)).map(|v| v["hitbox"].clone()).unwrap_or_default();
+        let hb = sprite.and_then(|s| model::sprites(&self.p).into_iter().find(|v| v["id"] == s)).map(|v| v["hitbox"].clone()).unwrap_or_default();
         Some((x - hb["x"].as_i64().unwrap_or(0), y - hb["y"].as_i64().unwrap_or(0)))
     }
 
     fn player(&self) -> Option<(i64, i64)> {
-        let pj = model::project_json(self.p);
+        let pj = model::project_json(&self.p);
         self.place(0, pj["player"]["sprite"].as_str())
     }
 
@@ -141,7 +141,7 @@ impl Run<'_> {
             out.push(json!({ "id": "$player", "name": "player", "x": x, "y": y }));
         }
         let Some(sid) = self.c.scene_playing() else { return json!(out) };
-        let scene = model::scene_by_id(self.p, sid).map(|s| s.scene).unwrap_or_default();
+        let scene = model::scene_by_id(&self.p, sid).map(|s| s.scene).unwrap_or_default();
         for (k, id) in self.map["actors"][sid].as_array().into_iter().flatten().enumerate() {
             let id = id.as_str().unwrap_or("");
             let a = &scene["actors"][id];
@@ -165,7 +165,7 @@ impl Run<'_> {
             if let Some(w) = self.scene_word(id) {
                 return Ok(w);
             }
-            return Ok(model::project_json(self.p)["constants"][id]["value"].as_i64().unwrap_or(0));
+            return Ok(model::project_json(&self.p)["constants"][id]["value"].as_i64().unwrap_or(0));
         }
         if v["engine"] == "scene" {
             return Ok(self.c.scene_playing().and_then(|s| self.scene_word(s)).unwrap_or(-1));
@@ -233,7 +233,7 @@ impl Run<'_> {
             self.frames(PRESS_FRAMES, 0);
         } else if let Some(text) = o.get("until") {
             let text = text.as_str().ok_or("until is an expression, as text")?;
-            let tree = expr::parse(text, &Scope::new(self.p, &Place::default())).map_err(|e| format!("\"{text}\": {e}"))?;
+            let tree = expr::parse(text, &Scope::new(&self.p, &Place::default())).map_err(|e| format!("\"{text}\": {e}"))?;
             let within = o.get("within").and_then(Value::as_u64).unwrap_or(600) as u32;
             for _ in 0..=within {
                 if self.eval(&tree)? != 0 {
@@ -262,49 +262,82 @@ impl Run<'_> {
     }
 }
 
+/// A game playing headless, kept between calls (MCP's play sessions): steps run on it one at
+/// a time, and it can be looked at whenever.
+pub struct Session {
+    run: Run,
+    opts: Options,
+}
+
+impl Session {
+    /// Build `p` and start it: the console booted and the game at its first frame. The
+    /// build's errors are an `Err`.
+    pub fn start(p: &Project, opts: &Options) -> Result<Session, String> {
+        let b = gc_studio::build(&p.mem_files()).map_err(|f| {
+            let msgs: Vec<String> = f.errors.iter().map(|d| format!("{}: {}", d.file, d.message)).collect();
+            format!("it doesn't build: {}", msgs.join("; "))
+        })?;
+        let mut c = Console::new(&opts.bios, &b.rom)?;
+        c.watch = play::watch_list(&b.map, p);
+        c.playing = play::playing(&b.map);
+        c.trace = play::trace(&b.map).map(|mut t| {
+            t.on = opts.trace;
+            t
+        });
+        while !c.launched() {
+            c.launch_step();
+        }
+        let map: Value = serde_json::from_str(&b.map).unwrap_or_default();
+        let run = Run { c, p: p.clone(), map, frame: 0, shots: vec![], watches: vec![], places: vec![] };
+        Ok(Session { run, opts: opts.clone() })
+    }
+
+    /// Run one step (see the module's table).
+    pub fn step(&mut self, s: &Value) -> Result<(), String> {
+        self.run.step(s, &self.opts)
+    }
+
+    /// The screen now, as a PNG.
+    pub fn screen(&self) -> Vec<u8> {
+        self.run.c.screenshot()
+    }
+
+    /// What the run found so far, as JSON (`play`'s answer, without `ok` and `failed`).
+    pub fn report(&self) -> Value {
+        let run = &self.run;
+        let trace: Vec<Value> = run.c.trace.as_ref().filter(|t| t.on).map_or(vec![], |t| {
+            t.log.iter().rev().take(40).rev().map(|l| json!({ "frame": l.frame.saturating_sub(run.c.frames - run.frame), "thread": l.thread, "events": l.events })).collect()
+        });
+        json!({
+            "bios": if self.opts.bios == BiosChoice::Open { "open" } else { "dumps" },
+            "frames": run.frame,
+            "scene": run.c.scene_playing(),
+            "variables": run.values(&[]),
+            "actors": run.actors(),
+            "shots": run.shots,
+            "watches": run.watches,
+            "places": run.places,
+            "trace": trace,
+        })
+    }
+}
+
 /// Build `p` and play it headless through `steps`: what happened, as JSON. `ok` is false when
 /// a step failed (an `until` that never held), with the step and why; the build's errors are an
 /// `Err`, as is a script that isn't one.
 pub fn play(p: &Project, steps: &[Value], opts: &Options) -> Result<Value, String> {
-    let b = gc_studio::build(&p.mem_files()).map_err(|f| {
-        let msgs: Vec<String> = f.errors.iter().map(|d| format!("{}: {}", d.file, d.message)).collect();
-        format!("it doesn't build: {}", msgs.join("; "))
-    })?;
-    let mut c = Console::new(&opts.bios, &b.rom)?;
-    c.watch = play::watch_list(&b.map, p);
-    c.playing = play::playing(&b.map);
-    c.trace = play::trace(&b.map).map(|mut t| {
-        t.on = opts.trace;
-        t
-    });
-    while !c.launched() {
-        c.launch_step();
-    }
-    let map: Value = serde_json::from_str(&b.map).unwrap_or_default();
-    let mut run = Run { c, p, map, frame: 0, shots: vec![], watches: vec![], places: vec![] };
+    let mut s = Session::start(p, opts)?;
     let mut failed = Value::Null;
-    for (i, s) in steps.iter().enumerate() {
-        if let Err(e) = run.step(s, opts) {
-            failed = json!({ "step": i + 1, "what": s, "why": e });
+    for (i, st) in steps.iter().enumerate() {
+        if let Err(e) = s.step(st) {
+            failed = json!({ "step": i + 1, "what": st, "why": e });
             break;
         }
     }
-    let trace: Vec<Value> = run.c.trace.as_ref().filter(|t| t.on).map_or(vec![], |t| {
-        t.log.iter().rev().take(40).rev().map(|l| json!({ "frame": l.frame.saturating_sub(run.c.frames - run.frame), "thread": l.thread, "events": l.events })).collect()
-    });
-    Ok(json!({
-        "ok": failed.is_null(),
-        "failed": failed,
-        "bios": if opts.bios == BiosChoice::Open { "open" } else { "dumps" },
-        "frames": run.frame,
-        "scene": run.c.scene_playing(),
-        "variables": run.values(&[]),
-        "actors": run.actors(),
-        "shots": run.shots,
-        "watches": run.watches,
-        "places": run.places,
-        "trace": trace,
-    }))
+    let mut r = s.report();
+    r["ok"] = failed.is_null().into();
+    r["failed"] = failed;
+    Ok(r)
 }
 
 #[cfg(test)]

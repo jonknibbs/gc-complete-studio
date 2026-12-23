@@ -280,6 +280,42 @@ places, each shot, watch and set of places, the step that failed and why, and wi
   character a few pixels away doesn't answer. The guide (milestone 4) says so.
 - **Not done:** the animated clip (`--clip`). Shots at chosen frames do the same job.
 
+## As built: the guide and the MCP server (milestone 4, 2026-12-23)
+
+**The guide** is `gc_project::guide`, printed by `gcs guide [PART]` and offered as MCP's
+`guide` tool. It is Markdown in seven parts: `start` (how to work, and the things an agent
+gets wrong: talking needs the player against the character, operations rather than hand
+edits), `operations` (from `ops::OPS`), `events` (every event the editor offers, its fields
+and their descriptions from `schemas/common.schema.json`, by the editor's groups),
+`expressions` (the words `expr.rs` knows), `limits` (gc-studio's constants), `play` (the
+steps) and `library` (the catalogue). Its tests fail when an event or an operation is
+missing from it, or when the editor offers an event the schema doesn't describe.
+
+**`gcs mcp`** is `crates/gcs/src/mcp.rs`: JSON-RPC 2.0 on stdin and stdout, one message a
+line, hand-written over `serde_json`. It answers `initialize` (protocol versions
+2024-11-05, 2025-03-26 and 2025-06-18; its instructions point at the guide), `ping`,
+`tools/list` and `tools/call`, takes batches, and ignores notifications. Its tools:
+
+- the commands: `guide`, `project_new`, `project_show`, `check`, `do_ops` (a list as one
+  step), `library_list`, `library_show` (with the asset's picture as an image) and `play`
+  (one go, each shot's picture as an image);
+- one tool for each operation, named with `_` for `-` (`add_scene`, `add_door`...), its
+  schema the operation's plus `dir`;
+- play sessions: `play_start` (gives back a session id and the first frame),
+  `play_step` (steps from where the game is; the shots it took come back as images),
+  `play_look` (the screen now, the variables and the places) and `play_stop`. Up to 8 at
+  once.
+
+A tool's answer is its JSON as text and as `structuredContent`, with `isError` when it
+failed or `ok` is false, so a mistake reads like the command's. Each tool runs through
+`gcs::headless`, so the server adds no operation of its own. Shots with a relative name go
+in the temp folder's `gcs-play`, never the project. Tests: `crates/gcs/tests/mcp.rs` (a
+client over pipes: the handshake, errors, a two-room game made, played in a session and in
+one go), `mcp::tests`.
+
+To use it from Claude Code: `claude mcp add gcstudio -- gcs mcp`. Other clients take the
+same command in their MCP settings.
+
 ## Decided
 
 1. A new crate, `gc-project`, holding the editor's egui-free modules (b), with the editor

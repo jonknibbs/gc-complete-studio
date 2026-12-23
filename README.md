@@ -42,6 +42,9 @@ gcs studio build DIR      compile a studio project, such as examples/demo
 gcs project new|show|do   make and change a studio game without the editor (--json for
                           programs and AI agents: docs/headless.md)
 gcs check DIR             a game's errors, warnings and budget
+gcs play DIR              play it headless with scripted input: places, variables, shots
+gcs guide [PART]          the guide for AI agents, made from the operations and schemas
+gcs mcp                   all of the above as an MCP server, for an AI agent
 ```
 
 To write a game in assembly without the engine, read

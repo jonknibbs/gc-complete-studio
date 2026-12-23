@@ -8,7 +8,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use gc_project::project::{self, Project};
-use gc_project::{library, ops, report, starter};
+use gc_project::play::BiosChoice;
+use gc_project::{library, ops, playtest, report, starter};
 use serde_json::{Value, json};
 
 pub const USAGE: &str = "  gcs project new DIR [--starter KIND] [--name NAME]
@@ -37,29 +38,26 @@ pub const USAGE: &str = "  gcs project new DIR [--starter KIND] [--name NAME]
                             watches and actors (docs/headless.md); then wait until EXPR
                             holds, run N frames, take a screenshot. Prints the variables,
                             where the actors are, and what the steps found
+  gcs guide [PART]          the guide for agents, made from the operations, the events'
+                            schema and the library; PART is one of start, operations,
+                            events, expressions, limits, play or library
+  gcs mcp                   the same as an MCP server on stdin and stdout, for an agent
+                            (docs: site, \"Making games with an AI agent\")
   With --json, each of these prints one JSON object instead.";
 
 /// What a command gives back: its JSON, and the lines a person reads.
-struct Out {
-    json: Value,
-    text: String,
+pub struct Out {
+    pub json: Value,
+    pub text: String,
 }
 
-/// Run `gcs project|library|check ...`; `args` from the command's name on.
+/// Run `gcs project|library|check|play|guide ...`; `args` from the command's name on.
 pub fn main(args: &[String]) -> ExitCode {
     let json = args.iter().any(|a| a == "--json");
     let args: Vec<&str> = args.iter().map(String::as_str).filter(|a| *a != "--json").collect();
-    let result = match args.as_slice() {
-        ["project", "new", dir, rest @ ..] => new(dir, rest),
-        ["project", "show", dir] => read(dir).map(|p| show(&p)),
-        ["project", "ops"] => Ok(list_ops()),
-        ["project", "do", dir, "--ops", file] => read(dir).and_then(|p| do_list(dir, &p, file)),
-        ["project", "do", dir, op, rest @ ..] => read(dir).and_then(|p| do_one(dir, &p, op, rest)),
-        ["library", "list", rest @ ..] => library_list(rest),
-        ["library", "show", key, rest @ ..] => library_show(key, rest),
-        ["check", dir] => read(dir).map(|p| check(&p)),
-        ["play", dir, rest @ ..] => read(dir).and_then(|p| play(&p, rest)),
-        _ => {
+    let result = match run(&args) {
+        Some(r) => r,
+        None => {
             eprintln!("usage:\n{USAGE}");
             return ExitCode::from(2);
         }
@@ -85,7 +83,31 @@ pub fn main(args: &[String]) -> ExitCode {
     }
 }
 
-fn read(dir: &str) -> Result<Project, String> {
+fn guide(part: Option<&str>) -> Result<Out, String> {
+    let text = gc_project::guide::guide(part)?;
+    Ok(Out { json: json!({ "ok": true, "guide": text }), text })
+}
+
+/// A command's answer, or `None` when `args` isn't one (MCP's tools run them this way too).
+pub fn run(args: &[&str]) -> Option<Result<Out, String>> {
+    Some(match args {
+        ["project", "new", dir, rest @ ..] => new(dir, rest),
+        ["project", "show", dir] => read(dir).map(|p| show(&p)),
+        ["project", "ops"] => Ok(list_ops()),
+        ["project", "do", dir, "--ops", file] => read(dir).and_then(|p| do_list(dir, &p, file)),
+        ["project", "do", dir, op, rest @ ..] => read(dir).and_then(|p| do_one(dir, &p, op, rest)),
+        ["library", "list", rest @ ..] => library_list(rest),
+        ["library", "show", key, rest @ ..] => library_show(key, rest),
+        ["check", dir] => read(dir).map(|p| check(&p)),
+        ["play", dir, rest @ ..] => read(dir).and_then(|p| play(&p, rest)),
+        ["guide"] => guide(None),
+        ["guide", part] => guide(Some(part)),
+        _ => return None,
+    })
+}
+
+/// The project in `dir`, with an error that says what to do when there isn't one.
+pub fn read(dir: &str) -> Result<Project, String> {
     if !Path::new(dir).join("project.json").is_file() {
         return Err(format!("{dir} isn't a project: it has no project.json (`gcs project new {dir}` makes one)"));
     }
@@ -234,6 +256,22 @@ fn do_list(dir: &str, p: &Project, file: &str) -> Result<Out, String> {
     let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
     let list: Value = serde_json::from_str(&text).map_err(|e| format!("{file}: {e}"))?;
     let list = list.as_array().ok_or_else(|| format!("{file}: a list of operations, [{{\"op\": ...}}, ...]"))?;
+    do_values(dir, p, list)
+}
+
+/// One operation with its arguments as JSON (MCP's operation tools).
+pub fn do_value(dir: &str, op: &str, args: &Value) -> Result<Out, String> {
+    let p = read(dir)?;
+    let (q, made) = ops::apply(&p, op, args)?;
+    save(dir, &p, &q, made, op)
+}
+
+/// A list of operations as one step (`--ops`, MCP's `do_ops`).
+pub fn do_list_value(dir: &str, list: &[Value]) -> Result<Out, String> {
+    do_values(dir, &read(dir)?, list)
+}
+
+fn do_values(dir: &str, p: &Project, list: &[Value]) -> Result<Out, String> {
     let (q, made) = ops::apply_all(p, list)?;
     let n = list.len();
     let mut out = save(dir, p, &q, json!({}), &format!("{n} operations"))?;
@@ -285,11 +323,7 @@ fn library_show(key: &str, rest: &[&str]) -> Result<Out, String> {
         text += &format!("\nneeds {}", a.needs.join(", "));
     }
     if let Some(out) = png {
-        // A scene template's picture is its background's, one of what it needs.
-        let shown = std::iter::once(a.clone()).chain(a.needs.iter().filter_map(|k| library::asset(k))).find(|x| !library::pictures(x).is_empty());
-        let shown = shown.ok_or_else(|| format!("{key} has no picture"))?;
-        let first = library::pictures(&shown).into_iter().next().unwrap_or_default();
-        let data = library::project_of(&shown).files.get(&first).map(|b| b.to_vec()).ok_or_else(|| format!("{key}: {first} is missing"))?;
+        let data = library_picture(&a)?;
         if let Some(d) = Path::new(out).parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
         }
@@ -298,6 +332,15 @@ fn library_show(key: &str, rest: &[&str]) -> Result<Out, String> {
         text += &format!("\nwrote {out}");
     }
     Ok(Out { json, text })
+}
+
+/// An asset's picture as a PNG; a scene template's is its background's, one of what it needs.
+pub fn library_picture(a: &library::Asset) -> Result<Vec<u8>, String> {
+    let key = &a.id;
+    let shown = std::iter::once(a.clone()).chain(a.needs.iter().filter_map(|k| library::asset(k))).find(|x| !library::pictures(x).is_empty());
+    let shown = shown.ok_or_else(|| format!("{key} has no picture"))?;
+    let first = library::pictures(&shown).into_iter().next().unwrap_or_default();
+    library::project_of(&shown).files.get(&first).map(|b| b.to_vec()).ok_or_else(|| format!("{key}: {first} is missing"))
 }
 
 fn check(p: &Project) -> Out {
@@ -314,8 +357,6 @@ fn check(p: &Project) -> Out {
 
 /// `gcs play`: the steps given, then `--until`, `--frames` and `--shot`, in that order.
 fn play(p: &Project, rest: &[&str]) -> Result<Out, String> {
-    use gc_project::play::BiosChoice;
-    use gc_project::playtest;
     let mut steps: Vec<Value> = vec![];
     let (mut until, mut within, mut frames, mut shot) = (None, None, None, None);
     let mut opts = playtest::Options::default();
@@ -334,16 +375,7 @@ fn play(p: &Project, rest: &[&str]) -> Result<Out, String> {
             "--frames" => frames = Some(number(it.next(), "--frames")?),
             "--shot" => shot = Some(it.next().ok_or("--shot needs a file")?.to_string()),
             "--trace" => opts.trace = true,
-            "--bios" => {
-                opts.bios = match it.next().copied() {
-                    Some("open") => BiosChoice::Open,
-                    Some("dumps") => match BiosChoice::find(None) {
-                        BiosChoice::Open => return Err("no BIOS dumps were found (set GC_ROM_DIR)".into()),
-                        d => d,
-                    },
-                    _ => return Err("--bios is open or dumps".into()),
-                }
-            }
+            "--bios" => opts.bios = bios(it.next().copied().unwrap_or(""))?,
             a => return Err(format!("`gcs play` doesn't take {a}")),
         }
     }
@@ -356,7 +388,29 @@ fn play(p: &Project, rest: &[&str]) -> Result<Out, String> {
     if let Some(f) = shot {
         steps.push(json!({ "shot": f }));
     }
-    let r = playtest::play(p, &steps, &opts)?;
+    play_steps(p, &steps, &opts)
+}
+
+/// `--bios`'s word as a BIOS: `open`, or `dumps` (an error when none are found).
+pub fn bios(word: &str) -> Result<BiosChoice, String> {
+    match word {
+        "open" => Ok(BiosChoice::Open),
+        "dumps" => match BiosChoice::find(None) {
+            BiosChoice::Open => Err("no BIOS dumps were found (set GC_ROM_DIR)".into()),
+            d => Ok(d),
+        },
+        _ => Err("the BIOS is open or dumps".into()),
+    }
+}
+
+/// Play `p` through `steps` (`gcs play`, MCP's `play`).
+pub fn play_steps(p: &Project, steps: &[Value], opts: &playtest::Options) -> Result<Out, String> {
+    let r = playtest::play(p, steps, opts)?;
+    Ok(Out { text: played_text(&r), json: r })
+}
+
+/// What a run found, in sentences.
+pub fn played_text(r: &Value) -> String {
     let mut text = format!("played {} frames under the {} BIOS; in {}", r["frames"], if r["bios"] == "open" { "open" } else { "console's" }, r["scene"].as_str().unwrap_or("no scene"));
     if let Some(f) = r["failed"].as_object() {
         text += &format!("\nfailed at step {}: {}", f["step"], f["why"].as_str().unwrap_or(""));
@@ -371,5 +425,5 @@ fn play(p: &Project, rest: &[&str]) -> Result<Out, String> {
     for s in r["shots"].as_array().into_iter().flatten() {
         text += &format!("\nwrote {}", s["file"].as_str().unwrap_or(""));
     }
-    Ok(Out { json: r, text })
+    text
 }

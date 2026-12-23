@@ -57,12 +57,12 @@ pub struct Scope {
 /// Words that can't be variable names.
 pub const KEYWORDS: [&str; 13] =
     ["and", "or", "not", "min", "max", "abs", "rnd", "true", "false", "self", "player", "engine", "this"];
-const PROPS: [&str; 4] = ["x", "y", "direction", "visible"];
-const ENGINE: [&str; 11] = ["scene", "room", "tick", "touch_col", "touch_row", "touch_held", "tap", "choice", "saved", "level", "carried"];
+pub const PROPS: [&str; 4] = ["x", "y", "direction", "visible"];
+pub const ENGINE: [&str; 11] = ["scene", "room", "tick", "touch_col", "touch_row", "touch_held", "tap", "choice", "saved", "level", "carried"];
 /// What an object can be asked: where it is, and whether it was picked in the inventory.
-const OBJECT_PROPS: [&str; 6] = ["carried", "here", "gone", "used", "near", "in"];
+pub const OBJECT_PROPS: [&str; 6] = ["carried", "here", "gone", "used", "near", "in"];
 /// What a kind of collectable can be asked: how many.
-const KIND_PROPS: [&str; 4] = ["taken", "total", "left", "here"];
+pub const KIND_PROPS: [&str; 4] = ["taken", "total", "left", "here"];
 /// `key.near` without a distance: within this many pixels of the player.
 pub const NEAR: i64 = 16;
 
