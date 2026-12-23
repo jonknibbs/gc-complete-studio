@@ -36,7 +36,7 @@ pub fn images() -> Images {
 /// and runs slot 1 straight away. docs/bios.md.
 pub mod complete {
     /// The release the images come from.
-    pub const VERSION: &str = "v1.3.1";
+    pub const VERSION: &str = "v1.3.2";
     pub const INTERNAL: &[u8] = include_bytes!("../../../bios/complete/open-internal.bin");
     pub const KERNEL: &[u8] = include_bytes!("../../../bios/complete/open-kernel.bin");
     /// Its settings' mark (`OB`), Start with set to slot 1 and the intro off; every other setting

@@ -233,7 +233,7 @@ triggers drawn on the scene, and a live "DMA budget" bar per scene.
 Done on 2026-12-04: `bios/bios.s`, described in `docs/bios.md`.
 
 Since 2026-12-23 Play and Preview use the full COMplete open BIOS instead, from its own repo's
-release images (`bios/complete/`, v1.3.1, set to start slot 1; `docs/bios.md`). The small one
+release images (`bios/complete/`, v1.3.2, set to start slot 1; `docs/bios.md`). The small one
 stays for the emulator tests and `gcs bios`.
 
 `bios-map.md` §7 already lists what a replacement needs. Studio games need
