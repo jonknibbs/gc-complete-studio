@@ -1,0 +1,229 @@
+# The headless mode (phase 32)
+
+Phase 32 lets the studio run without its window. Everything a person does in the editor can
+be done from the command line, or by an AI agent over a protocol, with answers a program can
+read. The cart can also be played and looked at without a window. The milestones are in
+`plan.md` §4, Phase 32. This page is milestone 0: the shape, what has to move, operations or
+files, headless play and safety. It ends with the decisions the later milestones build on.
+
+## (a) The shape: commands first, an MCP server over them
+
+**Both, with one built over the other.** The operations live in one table in Rust (below):
+each has a name, its arguments as a JSON schema, and a function from a project to a new
+project plus an answer. Two front ends read that table:
+
+- **`gcs` commands with `--json`.** This is the base. Every agent that can run a shell can use
+  it: Claude Code, Codex, Cursor's agent, Aider, a CI job, a person at a prompt. It's also the
+  easiest to test, since a test runs the command and reads its JSON. Without `--json`, the
+  same commands print sentences for a person.
+- **`gcs mcp`, an MCP server on stdin and stdout.** It offers the same table as tools, with
+  their schemas, so a client that speaks MCP (Claude Code, Claude Desktop, VS Code, Cursor)
+  gets typed tools with descriptions and doesn't have to learn the command line. It can also
+  do one thing the commands can't: **keep a console running between calls.** An agent can
+  play for a second, look at the screen, press A, and look again, without booting the cart
+  each time. The server is hand-written JSON-RPC 2.0 over `serde_json`, with no SDK. The
+  protocol's subset for tools (`initialize`, `tools/list`, `tools/call`) is small.
+
+The commands come first (milestones 2 and 3). The MCP server is milestone 4 and adds no
+operation of its own: a tool the server offers is a command the CLI has.
+
+### The commands
+
+| Command | What |
+|---|---|
+| `gcs project new DIR --starter KIND [--name NAME]` | a game from New game's starters (`room`, `top-down`, `platformer`, `shmup`, `point-click`), the same files New game writes |
+| `gcs project show DIR` | the project as an agent needs it: scenes with their size, kind, actors, triggers, doors and exits by id and name; sprites, backgrounds, songs, variables, the HUD, the shelf |
+| `gcs project ops` | every operation, with its arguments' schema and one line on what it does |
+| `gcs project do DIR OP [ARG=VALUE ...]` | one operation (`add-scene name="Cave" template=library:scenes/cave`, `add-actor scene=sc_cave sprite=sp_3 x=64 y=48`) |
+| `gcs project do DIR --ops FILE` | a list of operations, applied in order as one step (one snapshot, one entry in the journal); the first that fails stops it and nothing is written |
+| `gcs library list [--kind K] [--tag T]` / `gcs library show KEY` | the studio library and My library: keys, names, tags, sizes, what an asset needs, its picture as a PNG path |
+| `gcs check DIR` | the build's errors and warnings and the problems panel's checks, each with its file, the path in it and a fix where one is known; the budget as numbers |
+| `gcs play DIR [--frames N] [--input FILE] [--until EXPR] [--shot FILE]...` | build and run the cart headless (d) |
+| `gcs guide` | the guide for agents (milestone 4), printed from the schemas |
+
+`gcs studio build` stays as it is. `gcs check` is a build that writes nothing.
+
+With `--json`, every command prints one JSON object on stdout:
+
+```json
+{"ok": true, "made": {"scene": "sc_4"}, "changed": ["scenes/cave.json", "project.json"],
+ "warnings": [{"file": "scenes/cave.json", "path": "actors.a_2", "message": "...", "fix": "..."}]}
+```
+
+A failure is `{"ok": false, "error": {...}}` with exit code 1. A command never asks a
+question: anything the editor would ask about (what a library variable stands for, keep or
+replace walls) is an argument with the editor's own default.
+
+## (b) What moves out of `gc-editor`
+
+The editor already keeps a project as a value (`project.rs`: path to bytes, the schemas'
+formats). Its editing functions take a project and return a new one (`model.rs`), and undo is
+a list of values (`history.rs`). Most of what the operations need therefore has no egui in it
+already. It's held in the window's crate only by where it sits and by a few small tangles.
+
+**A new crate, `crates/gc-project`.** It depends on gc-studio and serde_json, with no egui. It
+doesn't go in gc-studio, because gc-studio reads JSON with its own small reader
+(`json.rs`) and has no serde. The editor depends on gc-project and re-exports its modules
+(`pub use gc_project::{model, project, ...}` in `lib.rs`), so the editor's
+`crate::model::...` paths don't change and the move is a small diff. `gcs` depends on
+gc-project, gc-core and gc-host (gc-host is light: gc-core, gc-link and toml_edit, no
+window).
+
+What moves whole (no egui, nothing outside the set but the tangles below), about 18,000
+lines:
+
+| Module | Lines | What it gives the operations |
+|---|---|---|
+| `project.rs` | 232 | the project value, reading and saving a folder |
+| `model.rs`, `model/` | 1,720 | scenes, actors, triggers, doors, speech, settings, variables, scripts |
+| `history.rs` | 107 | undo steps and their `settle` passes (shelf, layers) |
+| `template.rs` | 1,655 | the blank project, cards, the kits (lives, energy, pits, hazards, coins, doors, checkpoints) |
+| `starter.rs` | 288 | New game's starters |
+| `library.rs`, `mylib.rs` | 1,750 | the libraries, adding an asset with its needs and variables, saving to and updating from My library; the library built in by `build.rs` |
+| `shelf.rs` | 340 | the shelf |
+| `layers.rs`, `stamps.rs`, `props.rs`, `depth.rs`, `paint.rs` | 4,120 | background layers, stamps and terrain, props, foot lines, drawing on pens |
+| `hud.rs` | 483 | the HUD |
+| `events.rs`, `expr.rs` | 1,830 | events and expressions as the editor writes them |
+| `duplicate.rs`, `assets.rs`, `sprites.rs`, `areas.rs`, `cart_icon.rs` | 3,000 | duplicating, importing pictures, sprites and animations, animated areas, the icon |
+
+The tangles to cut. Each is small, and none changes what a person sees:
+
+| Where | Tangle | Cut |
+|---|---|---|
+| `images.rs` | `convert_pens` and `import_of` (42 uses) sit beside the egui texture cache | the two functions move; the cache stays |
+| `collectables.rs`, `objects.rs` | the data functions (`add_kind`, `place`, `kinds`, `add`, `in_scene`...) share a file with their panels | split into the data (moves) and `*_ui.rs` (stays) |
+| `walls.rs` | `Cells`, shapes, take, cut, put and move (about 400 lines) share a file with the tool, its canvas and the clipboard through egui's context | split as above |
+| `paint.rs` | `TOOLS` names `egui::Key` and the icons | the table moves to `paint_ui.rs` |
+| `play.rs` | the console (boot, launch, the watch, the trace, stepping, the screenshot) beside `image()`, which makes an egui image, and the editor's key table | the console moves (it's the headless player, (d)); `image()` and `KEYS` stay |
+| `walk.rs` | `set_for` and `DIR_DOWN`, used by `areas.rs` | they move; the walking preview stays |
+| `scene.rs` | `kit_has`, used only by `template.rs`'s tests | `kit_has` moves (it reads the scene; it draws nothing) |
+| `config.rs` | `dir()`, My library's default folder | `dir()` moves; the editor's settings stay |
+| `mylib.rs`, `walk.rs` | tests that play a cart through `play::Console` | they come with the console |
+
+What stays: every `*_ui.rs`, `app/`, `scene.rs`, `theme.rs`, `keys.rs`, the sound and MIDI
+modules (`audio`, `synth`, `preview`, `midi`, `midi_in`, `music`, `roll`, `score`: songs from
+an agent can come later, as an operation that imports a MIDI file), `outside.rs`,
+`recovery.rs`, `instance.rs` and `update.rs`.
+
+The problems panel's checks are already the build's. The panel lists `Build::warnings` and
+`Failed`'s errors, and the meters are `Build::usage`, all from gc-studio. So `gcs check` needs
+nothing from the editor. Its one gap: a `Diag` is a file and a message, with the path inside
+the message by convention (`actors.a_old_man.scripts.interact[2]: ...`). Milestone 2 gives
+`Diag` an optional `path` and `fix`, filled in where the 80 call sites know them, and parses
+the path from the message where they don't yet.
+
+## (c) Operations or files: operations preferred, files checked
+
+**Both, with the operations preferred.** An operation keeps what's easy to get wrong by hand
+right: fresh ids (`model::new_id`), the shelf settled, a layered background flattened, a
+library asset's needs added and its variables bound, a door's way back made, and names made
+unique as Duplicate makes them. It's the same function the editor runs, through the same
+`History::apply` and its `settle` passes, so the result is what a person would have made.
+
+An agent can still edit the JSON. Some changes have no operation yet, and the schemas are
+public. `gcs check` then tells it what's wrong. The guide (milestone 4) says to prefer
+operations and to run `gcs check` after any hand edit.
+
+An operation in the table:
+
+```rust
+pub struct Op {
+    pub name: &'static str,          // "add-actor"
+    pub about: &'static str,         // one line, for `ops`, `tools/list` and the guide
+    pub args: fn() -> Value,         // its arguments' JSON schema
+    pub run: fn(&Project, &Value) -> Result<(Project, Value), OpError>,  // the new project, and what was made
+}
+```
+
+`run` calls the module functions above. It doesn't reimplement them. The editor's menus keep
+calling those functions directly: the table is for the headless side and its tests, not a
+layer the window has to go through. Milestone 6's test runs each operation and the editor's
+own steps for the same change, and compares the files.
+
+## (d) Headless play
+
+**The console already runs without a window.** `gc_core::System` is the whole machine.
+gc-host only adds the window, audio output and PNG writing, and the editor's
+`play::Console` drives `System` directly: boot under the dumps or the open BIOS, the
+Cartridge tap, the watch's reads and writes from the build's `.map`, the script trace, and the
+screenshot. The tests already do the same thing through `tests/boot/mod.rs`. Headless play is
+that console moved into gc-project (b), with a runner in front of it.
+
+**Speed.** `gc-cli run` plays the demo cart for 1,800 frames (30 seconds of game) in about
+3 seconds of wall time on this machine, including boot: about ten times real time. A few
+seconds of play, the usual check, takes well under a second plus the build.
+
+**The BIOS.** As Play chooses: the dumps when they're found (`GC_ROM_DIR`, or the editor's
+choice), otherwise the open BIOS, which starts the cart at once (`OPEN_LAUNCHED` frames
+instead of `LAUNCHED`). `--bios open|dumps` picks one. Frame 0 of a run is the first frame of
+the game under either BIOS, so an input script means the same thing under both.
+
+**Input scripts.** A JSON list of steps, frames counted from the game's first frame:
+
+```json
+[{"wait": 60},
+ {"hold": ["right"], "frames": 40},
+ {"press": "a"},
+ {"tap": [96, 72]},
+ {"until": "v_door_open == 1", "within": 600},
+ {"shot": "door.png"},
+ {"watch": ["v_coins", "scene"]}]
+```
+
+`press` holds a button for 2 frames and lets go. `tap` touches the screen at a pixel for 2
+frames. `until` runs until an expression over watched values holds, and fails the run if
+`within` frames pass first. The expression is `expr.rs`'s grammar, the editor's.
+
+**What comes back.** With `--json`: `ok`, the frames run, each `shot`'s file, each `watch`
+as its values, the actors' places (scene, id, x, y, from the `.map`), the scene playing, the
+script trace's last lines if `--trace`, and the step that failed if one did. Screenshots are
+200x160 PNGs, as Play's. `--clip FILE` writes every Nth frame as an animated PNG, a few
+seconds to show a person.
+
+**MCP sessions.** `play_start` builds and boots, and gives back a session id. Then come
+`play_step` (frames, buttons, a tap), `play_look` (a screenshot, the watch, the actors) and
+`play_stop`. The console stays in the server between calls. Images come back as MCP image
+content, so the agent sees the screen.
+
+## (e) Safety: the person stays in charge
+
+**What the editor does today.** One window per project (`instance.rs`, a lock and a project
+file per window in `%APPDATA%\gcstudio\instances`). Files that another program saves are
+reloaded (`outside.rs`): a thread checks each file's time and size twice a second, and
+the reload is one undo step with a note. If the window had unsaved changes to that file,
+they're replaced, and Undo brings them back. Its gaps for an agent: new and removed files
+aren't seen (an agent's new scene wouldn't appear), and a change to several files can land
+as two reloads if the thread looks between them.
+
+**The decisions:**
+
+- **A journal.** Every command that changes a project writes its files, then appends one
+  line to `.gcstudio/journal.jsonl` in the project: when, the operation or batch with its
+  arguments, the files added, changed and removed, and the snapshot's name. The editor
+  watches the journal. A new line reloads exactly those files, new and removed ones too, as
+  **one undo step whose note is the line** ("An agent added the scene Cave and its door"). A
+  file saved without a journal line (a hand edit, Aseprite) reloads as it does today.
+- **Two writers.** The editor's instance files already say which project a window has open.
+  A command that changes a project reads them. If a window has the project open with unsaved
+  changes, the command stops with an error that says so, unless `--force` is given. The
+  editor then reloads the agent's change over its own, and Undo brings its own back. With no
+  unsaved changes it goes ahead, and the window reloads. A command holds
+  `.gcstudio/lock` while it writes, so two agents don't interleave.
+- **Snapshots.** Before its first write, each command (or `--ops` batch) copies the files it
+  will change, add or remove into `.gcstudio/snapshots/N/`, kept to the last 50.
+  `gcs project undo DIR` puts the latest back (journalled too, so the editor follows), and
+  `gcs project restore DIR N` goes back to before step N. A person can always get back to
+  before the agent started, without git.
+- **Nothing hidden.** `.gcstudio/` is plain files in the project folder. The build and the
+  editor's file list skip it. `gcs project log DIR` prints the journal.
+
+## Decided
+
+1. A new crate, `gc-project`, holding the editor's egui-free modules (b), with the editor
+   re-exporting them. The editor's tests pass as they are (milestone 1).
+2. One table of operations. `gcs project` commands with `--json` first (milestones 2 and 3),
+   then `gcs mcp` over the same table, with play sessions (milestone 4).
+3. Operations preferred, hand edits checked by `gcs check`. `Diag` gains `path` and `fix`.
+4. Headless play is the editor's console, moved, plus input scripts, `until`, shots, the
+   watch and the actors' places, under the dumps or the open BIOS.
+5. A journal, a lock, snapshots and a check for unsaved work in an open window (milestone 5).
