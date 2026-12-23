@@ -40,7 +40,8 @@ pub const USAGE: &str = "  gcs project new DIR [--starter KIND] [--name NAME]
   gcs play DIR [--input STEPS] [--until EXPR [--within N]] [--frames N] [--shot FILE]
                [--bios open|dumps] [--trace]
                             build and play the game headless: STEPS is a JSON list (or a
-                            file of one) of waits, holds, presses, taps, untils, shots,
+                            file of one) of waits, holds (for frames, or until EXPR),
+                            presses, taps, untils, shots,
                             watches and actors (docs/headless.md); then wait until EXPR
                             holds, run N frames, take a screenshot. Prints the variables,
                             where the actors are, and what the steps found
@@ -48,7 +49,7 @@ pub const USAGE: &str = "  gcs project new DIR [--starter KIND] [--name NAME]
                             schema and the library; PART is one of start, operations,
                             events, expressions, limits, play or library
   gcs mcp                   the same as an MCP server on stdin and stdout, for an agent
-                            (docs: site, \"Making games with an AI agent\")
+                            (the book: \"Making games with an AI agent\")
   With --json, each of these prints one JSON object instead.";
 
 /// What a command gives back: its JSON, and the lines a person reads.

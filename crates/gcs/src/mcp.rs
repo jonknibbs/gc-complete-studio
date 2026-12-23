@@ -266,7 +266,7 @@ fn schema(props: &[(&str, &str, &str, bool)]) -> Value {
 }
 
 const DIR: (&str, &str, &str, bool) = ("dir", "string", "the project's folder (the one holding project.json)", true);
-const STEPS: &str = "the input script: a JSON list of steps, run in order (the guide's part \"play\"): {\"wait\": N}, {\"hold\": [buttons], \"frames\": N}, {\"press\": \"a\"}, {\"tap\": [x, y]}, {\"until\": \"EXPR\", \"within\": N}, {\"shot\": \"FILE.png\"}, {\"watch\": [names]}, {\"actors\": true}";
+const STEPS: &str = "the input script: a JSON list of steps, run in order (the guide's part \"play\"): {\"wait\": N}, {\"hold\": [buttons], \"frames\": N}, {\"hold\": [buttons], \"until\": \"EXPR\", \"within\": N} (held until it holds: walk through a door and stop), {\"press\": \"a\"}, {\"tap\": [x, y]}, {\"until\": \"EXPR\", \"within\": N}, {\"shot\": \"FILE.png\"}, {\"watch\": [names]}, {\"actors\": true}";
 const BIOS: (&str, &str, &str, bool) = ("bios", "string", "\"open\" (the open BIOS, about a second to start) or \"dumps\" (the console's own, when its dumps are found); the default is the dumps when found", false);
 const FORCE: (&str, &str, &str, bool) = ("force", "boolean", "change it even though an editor window has it open with unsaved work (refused otherwise: ask the person to save first), or undo over files changed since", false);
 const TRACE: (&str, &str, &str, bool) = ("trace", "boolean", "keep the script trace: the last events each script ran", false);

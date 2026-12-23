@@ -17,6 +17,7 @@ gc-pack = { path = "crates/gc-pack" }
 gc-asm = { path = "crates/gc-asm" }
 gc-studio = { path = "crates/gc-studio" }
 gc-project = { path = "crates/gc-project" }
+gcs = { path = "crates/gcs" }
 
 # The tests spend most of their time in the workspace's own code (the compiler, the assembler,
 # the editor), so it's optimised a little too; dependencies (the emulator) fully.

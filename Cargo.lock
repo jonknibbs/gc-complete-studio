@@ -1559,6 +1559,7 @@ dependencies = [
  "gc-pack",
  "gc-project",
  "gc-studio",
+ "gcs",
  "jsonschema",
  "midir",
  "rfd",

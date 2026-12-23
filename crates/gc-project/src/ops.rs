@@ -498,7 +498,7 @@ fn slot(p: &Project, a: &Args) -> Result<(String, String, Place), String> {
 /// Events as given, made ready: `{"$expr": text}` parsed as the editor parses what's typed,
 /// a placeholder id on each event without one, then every id made fresh.
 fn events_in(p: &Project, events: &Value, at: &Place) -> Result<Value, String> {
-    fn walk(v: &mut Value, scope: &Scope, in_list: bool) -> Result<(), String> {
+    fn walk(p: &Project, v: &mut Value, scope: &Scope, in_list: bool) -> Result<(), String> {
         match v {
             Value::Object(o) => {
                 if o.len() == 1
@@ -507,16 +507,30 @@ fn events_in(p: &Project, events: &Value, at: &Place) -> Result<Value, String> {
                     *v = expr::parse(t, scope).map_err(|e| format!("\"{t}\": {e}"))?;
                     return Ok(());
                 }
-                if in_list && o.contains_key("type") && !o.contains_key("id") {
-                    o.insert("id".into(), "e_new".into());
+                if in_list && o.contains_key("type") {
+                    if !o.contains_key("id") {
+                        o.insert("id".into(), "e_new".into());
+                    }
+                    // A game variable or a scene by name, as everywhere else; what isn't
+                    // found is left for the checks to name.
+                    if let Some(Value::String(r)) = o.get("var")
+                        && let Ok(id) = variable(p, r)
+                    {
+                        o.insert("var".into(), id.into());
+                    }
+                    if let Some(Value::String(r)) = o.get("scene")
+                        && let Ok(s) = scene(p, r)
+                    {
+                        o.insert("scene".into(), s.id().into());
+                    }
                 }
                 for x in o.values_mut() {
-                    walk(x, scope, false)?;
+                    walk(p, x, scope, false)?;
                 }
             }
             Value::Array(a) => {
                 for x in a {
-                    walk(x, scope, true)?;
+                    walk(p, x, scope, true)?;
                 }
             }
             _ => {}
@@ -524,7 +538,7 @@ fn events_in(p: &Project, events: &Value, at: &Place) -> Result<Value, String> {
         Ok(())
     }
     let mut v = events.clone();
-    walk(&mut v, &Scope::new(p, at), true)?;
+    walk(p, &mut v, &Scope::new(p, at), true)?;
     Ok(crate::events::fresh(p, &v))
 }
 
@@ -1026,13 +1040,14 @@ mod tests {
         assert_eq!(model::project_json(&p)["variables"][&v]["initial"], 2);
         let events = json!([
             { "type": "control.if", "condition": { "$expr": "coins >= 5" }, "then": [{ "type": "text.show", "pages": ["Rich!"] }], "else": [] },
-            { "type": "var.set", "var": v, "value": { "$expr": "coins + 1" } },
+            { "type": "var.set", "var": "Coins", "value": { "$expr": "coins + 1" } },
         ]);
         let (p, made) = run(&p, "set-script", json!({ "scene": "Start", "slot": "init", "events": events }));
         assert_eq!(made["list"], "/scripts/init");
         let s = model::scene_by_id(&p, "sc_start").unwrap();
         let init = &s.scene["scripts"]["init"];
         assert_eq!(init[0]["condition"]["op"], ">=");
+        assert_eq!(init[1]["var"], v.as_str(), "a variable by its name");
         let ids: Vec<&str> = [&init[0]["id"], &init[0]["then"][0]["id"], &init[1]["id"]].iter().map(|v| v.as_str().unwrap()).collect();
         assert!(ids.iter().all(|i| i.starts_with("e_") && *i != "e_new"), "{ids:?}");
         assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), 3, "fresh, each its own");

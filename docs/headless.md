@@ -351,6 +351,29 @@ found), `crates/gcs/tests/headless.rs` (`changes_are_journalled_undone_and_kept_
 and in the real window `tests/editor/headless.rs` (an agent's two operations reload as one
 step that Undo takes back, `gcs`'s own undo followed, unsaved work told to `gcs`).
 
+## As built: tests and the book (milestone 6, 2026-12-23)
+
+- **Operations against the editor.** `tests/editor/headless.rs`,
+  `operations_make_what_the_editor_makes`: `add-scene`, `add-actor` (with speech),
+  `add-trigger`, `add-kit` (Lives, Coin, Character), `add-variable`, `add-from-library`,
+  `add-prop` and `set-start` give the same files, byte for byte, as the editor's own steps
+  applied through `History`. `add-door` gives the same doors (places, sizes, targets and
+  arrivals) as the editor's doorway steps in `tests/two_rooms.rs`; only the ids' order
+  differs.
+- **The done-when.** `an_agent_makes_a_game_plays_it_and_the_editor_opens_it` is an agent's
+  session through the MCP server, in process (`gcs::mcp::Server`): it reads the guide, makes
+  the game from a starter, adds the garden, the door and a variable, plays through the door
+  to see where it arrives, puts the gardener beside that place with a script that counts the
+  talks and shows text, checks the build, and plays the talk under the open BIOS and under
+  the console's (when its dumps are found). Then the editor opens the folder: two scenes,
+  saved, and Play runs it.
+- **What the session found.** An event's `var` and `scene` now take names, as every other
+  argument does. A `hold` step can take `until`, so a walk through a door stops just inside
+  instead of walking on for a fixed number of frames into whatever is there.
+- **The book.** `site/src/programmers/ai-agents.md`, "Making games with an AI agent":
+  connecting an agent over MCP or the shell, how it checks its work, and working together
+  (changes shown in the editor, unsaved work refused, undo and restore).
+
 ## Decided
 
 1. A new crate, `gc-project`, holding the editor's egui-free modules (b), with the editor

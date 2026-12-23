@@ -53,6 +53,12 @@ and `sprites.s`, constants for where each picture went, such as `MARBLE_X` and `
 `@WxH` cuts a sheet into frames, and an Aseprite file's frames and tags come with it; a
 picture's frames stay together in rows. `--png` also writes the packed sheet as a picture.
 
+## Making and changing games without the editor
+
+`gcs project`, `gcs check`, `gcs play`, `gcs library` and `gcs guide` make, change, check
+and play a game from the command line, the way an AI agent does. `gcs mcp` offers the same
+to agents that use MCP. See [Making games with an AI agent](ai-agents.md).
+
 ## Other commands
 
 | Command | What |

@@ -70,7 +70,7 @@ and carry on. Everything here is also an MCP tool when the studio runs as `gcs m
   (`sprites/enemies/slime`), added on the way. If a name isn't found, the error lists what
   there is.
 - Script events are JSON (the events part, below). Leave out their ids, which are made for
-  you. Write an expression as `{\"$expr\": \"coins >= 5 and not door_open\"}` in the editor's
+  you. An event's `var` and `scene` can be names too. Write an expression as `{\"$expr\": \"coins >= 5 and not door_open\"}` in the editor's
   syntax.
 - To talk to a character in play, walk into it until you stop, so you're against it and
   facing it, then press A (B in a platformer). A character a few pixels away doesn't
@@ -236,6 +236,7 @@ fn play() -> String {
 | `{{\"press\": \"a\"}}` | held {p} frames, let go for {p} |\n\
 | `{{\"tap\": [96, 72]}}` | the stylus on a pixel of the screen |\n\
 | `{{\"until\": \"talks >= 1\", \"within\": 600}}` | run until it holds, or fail |\n\
+| `{{\"hold\": [\"right\"], \"until\": \"engine.scene == garden\", \"within\": 400}}` | hold buttons until it holds, then let go: walking through a door stops just inside |\n\
 | `{{\"shot\": \"door.png\"}}` | a screenshot |\n\
 | `{{\"watch\": [\"talks\", \"scene\"]}}` | variables now (`[]`: all) |\n\
 | `{{\"actors\": true}}` | where the player and the actors are |\n\n\

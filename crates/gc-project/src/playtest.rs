@@ -12,6 +12,7 @@
 //! | `{"press": "a"}` | a press: held 4 frames, let go for 4 (`press` takes a list too) |
 //! | `{"tap": [96, 72]}` | the stylus on a pixel for 4 frames, then lifted for 4 |
 //! | `{"until": "talks >= 1", "within": 600}` | run until the expression holds; the run fails if `within` frames pass first |
+//! | `{"hold": ["right"], "until": "engine.scene == garden", "within": 400}` | hold buttons until the expression holds, then let go |
 //! | `{"shot": "door.png"}` | a screenshot, 200x160 PNG |
 //! | `{"watch": ["talks", "scene"]}` | the variables' values now (all of the game's with `[]`) |
 //! | `{"actors": true}` | where the player and the scene's actors are now |
@@ -215,8 +216,10 @@ impl Run {
         let o = s.as_object().ok_or("a step is an object")?;
         if let Some(n) = o.get("wait") {
             self.frames(n.as_u64().ok_or("wait is a number of frames")? as u32, 0);
-        } else if let Some(b) = o.get("hold") {
-            let n = o.get("frames").and_then(Value::as_u64).ok_or("hold needs frames")? as u32;
+        } else if let Some(b) = o.get("hold")
+            && !o.contains_key("until")
+        {
+            let n = o.get("frames").and_then(Value::as_u64).ok_or("hold needs frames, or an until")? as u32;
             self.frames(n, buttons(b)?);
         } else if let Some(b) = o.get("press") {
             self.frames(PRESS_FRAMES, buttons(b)?);
@@ -235,11 +238,16 @@ impl Run {
             let text = text.as_str().ok_or("until is an expression, as text")?;
             let tree = expr::parse(text, &Scope::new(&self.p, &Place::default())).map_err(|e| format!("\"{text}\": {e}"))?;
             let within = o.get("within").and_then(Value::as_u64).unwrap_or(600) as u32;
+            // Held while waiting (walk right until in the garden), let go once it holds.
+            let held = match o.get("hold") {
+                Some(b) => buttons(b)?,
+                None => 0,
+            };
             for _ in 0..=within {
                 if self.eval(&tree)? != 0 {
                     return Ok(());
                 }
-                self.frames(1, 0);
+                self.frames(1, held);
             }
             return Err(format!("\"{text}\" didn't hold within {within} frames"));
         } else if let Some(f) = o.get("shot") {
@@ -405,6 +413,11 @@ mod tests {
         // The blank room's door is in its right wall, level with the start.
         let r = play(&p, &[json!({ "hold": ["right"], "frames": 240 }), json!({ "until": "engine.scene == garden", "within": 120 }), json!({ "shot": "gc-playtest-garden.png" })], &open()).unwrap();
         assert_eq!(r["ok"], true, "{r}");
+        // Held only until through: the player stands where the door brings them.
+        let held = play(&p, &[json!({ "hold": ["right"], "until": "engine.scene == garden", "within": 400 }), json!({ "wait": 4 }), json!({ "actors": true })], &open()).unwrap();
+        assert_eq!(held["ok"], true, "{held}");
+        assert!(held["frames"].as_u64().unwrap() < 240, "{held}");
+        assert!(held["places"][0]["actors"][0]["x"].as_i64().unwrap() < 40, "just inside the door back, on the left: {held}");
         assert_eq!(r["scene"], json!(model::scenes(&p).iter().find(|s| s.name() == "Garden").unwrap().id()));
         let shot = r["shots"][0]["file"].as_str().unwrap();
         assert_eq!(model::png_size(&std::fs::read(shot).unwrap()), Some((200, 160)));
@@ -434,6 +447,8 @@ mod tests {
         assert!(r["failed"]["why"].as_str().unwrap().contains("no button \"x\""));
         let r = play(&p, &[json!({ "jump": 1 })], &open()).unwrap();
         assert!(r["failed"]["why"].as_str().unwrap().contains("wait, hold"));
+        let r = play(&p, &[json!({ "hold": ["right"] })], &open()).unwrap();
+        assert!(r["failed"]["why"].as_str().unwrap().contains("hold needs frames"));
         let r = play(&p, &[json!({ "until": "gold > 1" })], &open()).unwrap();
         assert!(r["failed"]["why"].as_str().unwrap().contains("gold"));
         let broken = model::update_project_json(&p, |j| j["player"]["sprite"] = "sp_no".into());
