@@ -51,6 +51,12 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     }
     let mut ib = image_banks(files, p, &mut spr.t, backgrounds, icon, sc.panels, r)?;
     let world = World { scene_bg, scene_size, scene_grid, scene_actors: spr.scene_actors, front };
+    let costs: Vec<_> = p.scenes.iter().zip(&world.scene_size).zip(&world.front).map(|((s, size), front)| cpu::scene(p, s, *size, front.len())).collect();
+    for c in &costs {
+        if let Some(w) = cpu::warning(c, p.cpu_limit) {
+            r.warn(&c.file, w);
+        }
+    }
     let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, &huds, r);
     let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, sc.link, r)?;
     let mut b = finish(p, s, &sy, &sv, &spr.t, &ib, data, r)?;
@@ -66,6 +72,8 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     b.usage.front_pictures = front_most;
     b.usage.front_picture_limit = front::MAX_VISIBLE;
     b.usage.front_worst_cycles = front_worst;
+    b.usage.scenes = costs;
+    b.usage.cpu_limit = p.cpu_limit;
     Some(b)
 }
 
