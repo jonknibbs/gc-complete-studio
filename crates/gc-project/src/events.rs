@@ -296,7 +296,7 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
         "actor.set_speed" => format!("{}'s speed: {} pixels a tick", cap(&actor()), e["speed"].as_f64().map_or("?".into(), |s| s.to_string())),
         "actor.set_movement" => {
             let mv = e["movement"].as_str().unwrap_or("?");
-            let how = crate::scene::MOVES.iter().find(|m| m.0 == mv).map_or(mv, |m| m.1).to_lowercase();
+            let how = model::MOVES.iter().find(|m| m.0 == mv).map_or(mv, |m| m.1).to_lowercase();
             let speed = e["speed"].as_f64().map_or(String::new(), |s| format!(", {s} pixels a tick"));
             format!("{} from now on: {how}{speed}", cap(&actor()))
         }

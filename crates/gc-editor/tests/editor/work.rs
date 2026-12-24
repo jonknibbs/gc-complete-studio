@@ -243,3 +243,34 @@ fn a_deleted_scene_comes_back_with_the_toasts_undo() {
     assert!(has_scene(&h, &id), "back");
     assert!(h.state().toast_text().is_none(), "the toast goes once used");
 }
+
+/// A build that finishes while the mouse button is down on the toast's Undo changes the status
+/// bar beside it ("Building..." to "Ready"): the click still counts.
+#[test]
+fn a_build_finishing_mid_click_does_not_lose_the_toasts_undo() {
+    let place = Place::new("toast-build");
+    let mut h = place.open();
+    let id = add_scene(&mut h);
+    h.get_by_label("Delete scene").click();
+    h.run();
+    assert!(!has_scene(&h, &id));
+    // The build of the game without it, under way (within the toast's time).
+    for _ in 0..8 {
+        if h.state().building() {
+            break;
+        }
+        h.step();
+    }
+    assert!(h.state().building() && h.state().toast_text().is_some());
+    let pos = h.get_all_by_label("Undo").last().unwrap().rect().center();
+    let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    h.event(egui::Event::PointerMoved(pos));
+    h.event(button(true));
+    h.step(); // (a frame for each event)
+    assert!(h.state().building(), "still under way with the button down");
+    h.state().wait_for_build(); // no frame drawn: the next one takes its result
+    h.event(button(false));
+    h.run();
+    assert!(has_scene(&h, &id), "back");
+    assert!(h.state().toast_text().is_none(), "the toast goes once used");
+}

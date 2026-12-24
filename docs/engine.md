@@ -1594,7 +1594,7 @@ figures. `tests/schemas.rs` validates HUDs against the schema. The editor's test
 
 ### Milestone 5 (2026-12-20): the kits use it
 
-Nothing changes in the engine: the editor's kits (`crates/gc-editor/src/template.rs`) put on
+Nothing changes in the engine: the editor's kits (`crates/gc-project/src/template.rs`) put on
 the game's HUD what (e) above lists for them, in place of their printing. The first kit to
 need the HUD makes it: a top band 8 pixels tall (the kits' elements are 8 pixels tall or
 less), or over the scene when the kit is used in a scene with no player, whose still picture
@@ -1640,7 +1640,7 @@ with the same two overrides.
   visible), the lowest drawn first. A key's low 4 bits are its slot, so keys are unique and
   ties go to the lower slot; above the slot, 0 behind, `$FFF` in front, the feet (1-4094) in
   a by-feet scene and `$800` in the others. So the order depends only on where they stand,
-  and the editor works out the same one (`crates/gc-editor/src/depth.rs`), whatever happened
+  and the editor works out the same one (`crates/gc-project/src/depth.rs`), whatever happened
   in the frames before.
 - `depth_sort`, before the actors are drawn: the flags of the 16 slots, as a mask of those
   not drawn (`d_dead`); only when it changes is the list made again, in slot order (`d_n`

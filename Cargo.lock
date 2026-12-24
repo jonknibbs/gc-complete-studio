@@ -1557,7 +1557,9 @@ dependencies = [
  "gc-core",
  "gc-host",
  "gc-pack",
+ "gc-project",
  "gc-studio",
+ "gcs",
  "jsonschema",
  "midir",
  "rfd",
@@ -1584,6 +1586,17 @@ name = "gc-pack"
 version = "0.4.0"
 
 [[package]]
+name = "gc-project"
+version = "0.4.0"
+dependencies = [
+ "gc-core",
+ "gc-host",
+ "gc-pack",
+ "gc-studio",
+ "serde_json",
+]
+
+[[package]]
 name = "gc-studio"
 version = "0.4.0"
 dependencies = [
@@ -1605,7 +1618,9 @@ dependencies = [
  "gc-asm",
  "gc-core",
  "gc-pack",
+ "gc-project",
  "gc-studio",
+ "serde_json",
 ]
 
 [[package]]

@@ -14,7 +14,7 @@ gcs studio build DIR -o out/game.tgc            # .sym, .map and .s are written 
 | `.tgc` | the cart image, both security checks passing |
 | `.sym` | every label, `BB:AAAA name`, as `gcs asm` writes |
 | `Build::usage` | code bytes, image banks, number variables and flags, each with its limit (the editor's budget bar) |
-| `.map` | JSON: each variable's RAM address (flags with their bit; a scene's variables with their `scene`, an actor's with its `scene` and `actor`, in its record), each scene's address, each event's address (`g_ev_<id>` labels), `playing` (where the engine keeps the scene playing, `cur_scene`) and `vm` (`next`, the VM's fetch, and `threads`). For the editor's live watch and script trace |
+| `.map` | JSON: each variable's RAM address (flags with their bit; a scene's variables with their `scene`, an actor's with its `scene` and `actor`, in its record), each scene's address, each scene's actors in the order of their RAM records (`actors`, from the second record: the first is the player's), each event's address (`g_ev_<id>` labels), `playing` (where the engine keeps the scene playing, `cur_scene`) and `vm` (`next`, the VM's fetch, and `threads`). For the editor's live watch and script trace |
 | `.s` | the generated assembly, for reading and debugging |
 
 Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.scripts.interact[2]: "v_x" doesn't exist`), and a build reports all the errors it can find, not just the first.
@@ -613,7 +613,7 @@ Since milestone 5: the editor's kits and starters make HUD elements instead of `
 ## Background layers (phase 29)
 
 Decided on 2026-12-19 (phase 29, milestone 0, `docs/plan.md`) and built in the editor the same
-day (`crates/gc-editor/src/layers.rs`, the Layers section of the background view; the book's
+day (`crates/gc-project/src/layers.rs`; the Layers section of the background view; the book's
 Pictures and animation, Layers). Nothing here changes the compiler, the engine or a cart: **the editor flattens the layers into the
 background's `source` every time it saves**, and everything else reads `source` as before.
 
@@ -725,7 +725,7 @@ compiler writes the depth into each actor's record in the scene's data (a byte);
 no actor behind or in front in a platformer or shmup costs nothing more at run time.
 
 The editor's scene canvas draws the start, actors, collectables, objects and animated areas in
-the same order (`crates/gc-editor/src/depth.rs`).
+the same order (`crates/gc-project/src/depth.rs`).
 
 **Scenery in front (milestone 2).** A still prop with **`front: true`**
 (`schemas/scene.schema.json`) stands in front of the characters whose feet are above its foot

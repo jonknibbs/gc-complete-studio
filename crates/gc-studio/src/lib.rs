@@ -711,6 +711,11 @@ fn symbol_map(p: &Project, syms: &HashMap<String, Sym>, out: &gc_asm::Output, _n
     }
     let scenes: Vec<String> =
         p.scenes.iter().map(|s| format!("    {}: {}", json_str(&s.id), addr(out, &format!("g_sc_{}", s.id)))).collect();
+    let actors: Vec<String> = p
+        .scenes
+        .iter()
+        .map(|s| format!("    {}: [{}]", json_str(&s.id), s.actors.iter().map(|a| json_str(&a.id)).collect::<Vec<_>>().join(", ")))
+        .collect();
     let mut events: Vec<(&String, String)> = out
         .symbols
         .iter()
@@ -719,12 +724,13 @@ fn symbol_map(p: &Project, syms: &HashMap<String, Sym>, out: &gc_asm::Output, _n
     events.sort_by(|a, b| a.1.cmp(&b.1));
     let events: Vec<String> = events.iter().map(|(name, id)| format!("    {}: {}", json_str(id), addr(out, name))).collect();
     format!(
-        "{{\n  \"playing\": {},\n  \"vm\": {{\"next\": {}, \"threads\": {}}},\n  \"variables\": {{\n{}\n  }},\n  \"scenes\": {{\n{}\n  }},\n  \"events\": {{\n{}\n  }}\n}}\n",
+        "{{\n  \"playing\": {},\n  \"vm\": {{\"next\": {}, \"threads\": {}}},\n  \"variables\": {{\n{}\n  }},\n  \"scenes\": {{\n{}\n  }},\n  \"actors\": {{\n{}\n  }},\n  \"events\": {{\n{}\n  }}\n}}\n",
         lookup(out, "cur_scene").map_or("null".into(), |s| format!("\"{:04X}\"", s.value)),
         addr(out, "vm_next"),
         addr(out, "threads"),
         vars.join(",\n"),
         scenes.join(",\n"),
+        actors.join(",\n"),
         events.join(",\n")
     )
 }

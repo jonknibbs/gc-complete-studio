@@ -29,6 +29,16 @@ signed installers). Phase 8 handles packaging.
 
 ## Architecture
 
+What doesn't draw lives in `crates/gc-project` (phase 32, milestone 1; `docs/headless.md`), so
+`gcs` can run it without a window. That covers the project value, undo and every edit to the
+files: `project`, `history`, `model`, `expr`, `events`, `template` (with the kits),
+`starter`, `library`, `mylib`, `shelf`, `layers`, `stamps`, `props`, `depth`, `duplicate`,
+`assets`, `sprites`, `areas`, `music`, `hud`, `cart_icon`, and the data halves of
+`collectables`, `objects`, `walls` (the cells, shapes and clipboard text), `images` (the
+conversion), `paint` (the drawing), `walk` (the walking) and `play` (the console). The editor
+re-exports them, so `crate::model::...` reads the same in both crates. Its own files of those
+names hold only the window's half: panels, textures, the tools' keys and icons.
+
 ```
 crates/gc-editor
   project.rs   path -> bytes, values shared between versions; read and save folders
@@ -458,6 +468,11 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   here: its frames, converted to shades as the build converts them, in a PNG beside it that
   the editor lays out, with the animations, origins, durations and frame events kept; the
   Aseprite file stays in the folder, unused.
+- **Changes from an agent** (`App::follow_journal`, phase 32): the same thread watches the
+  project's `.gcstudio/journal.jsonl`, which `gcs` writes a line to for each change. A new
+  line's files (new and removed ones too) reload as one step Undo takes back, its note said.
+  A window with unsaved work says so (`ID.unsaved` beside its instance files), and `gcs`
+  won't write the project then without `--force` (`docs/headless.md`, milestone 5).
 - **The import window** opens for a PNG or JPEG background, a PNG sprite sheet and a pasted
   picture (Ctrl+V: a sprite in a sprite's view, else a background), before anything is added.
   The picture (left) and how the cart shows it (right) change together. **Size** (one screen,

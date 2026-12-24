@@ -38,6 +38,7 @@ pub(super) struct Notice {
 pub(super) struct Building {
     project: Project,
     result: std::sync::mpsc::Receiver<Result<gc_studio::Build, gc_studio::Failed>>,
+    thread: std::thread::JoinHandle<()>,
 }
 
 /// `hint` as it fits in `width`: whole, else its first sentences that fit (cut at ". "),
@@ -223,7 +224,10 @@ impl App {
         let text = n.text.clone();
         let (mut act, mut close) = (false, false);
         // Left to right in the room left: the text (cut to leave room), its button, close.
-        let r = ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        // An id of its own: a build finishing changes what's beside it, and with ids by order a
+        // click under way on its button would be lost.
+        let own = egui::UiBuilder::new().scope_id(egui::Id::unique("status-notice")).layout(egui::Layout::left_to_right(egui::Align::Center));
+        let r = ui.scope_builder(own, |ui| {
             ui.label(theme::icon(glyph).color(colour));
             let room = (ui.available_width() - 130.0).max(40.0);
             ui.scope(|ui| {
@@ -262,11 +266,11 @@ impl App {
         let files = p.mem_files();
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = ctx.clone();
-        std::thread::spawn(move || {
+        let thread = std::thread::spawn(move || {
             let _ = tx.send(gc_studio::build(&files));
             ctx.request_repaint(); // the window takes it on its next frame
         });
-        self.building = Some(Building { project: p.clone(), result: rx });
+        self.building = Some(Building { project: p.clone(), result: rx, thread });
     }
 
     /// Take the background build's result when it is in.
@@ -294,6 +298,13 @@ impl App {
     /// Whether a build is under way (for tests).
     pub fn building(&self) -> bool {
         self.building.is_some()
+    }
+
+    /// Wait for the build under way to finish; the next frame takes its result (for tests).
+    pub fn wait_for_build(&self) {
+        while self.building.as_ref().is_some_and(|b| !b.thread.is_finished()) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     /// Whether the last build is of the game as it is now, and none is under way (for tests).

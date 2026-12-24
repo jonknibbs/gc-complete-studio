@@ -35,5 +35,6 @@
 # For programmers
 
 - [The command line](programmers/command-line.md)
+- [Making games with an AI agent](programmers/ai-agents.md)
 - [Project files](programmers/project-files.md)
 - [Under the hood](programmers/under-the-hood.md)

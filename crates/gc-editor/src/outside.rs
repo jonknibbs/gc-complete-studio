@@ -1,6 +1,6 @@
 //! Files changed by other programs: the project's pictures and JSON files reload when another
 //! program saves them (a thread looks at each one's time and size twice a second and wakes
-//! the window when one changes), and a picture opens in Aseprite or in the program the system
+//! the window when one changes; `gcs`'s journal is watched too, `App::follow_journal`), and a picture opens in Aseprite or in the program the system
 //! opens PNGs with.
 
 use std::collections::BTreeMap;
@@ -35,6 +35,14 @@ impl Stamps {
     /// The project's watched files in `dir` as they are now.
     pub fn of(dir: &Path, p: &Project) -> Stamps {
         Stamps(p.files.keys().filter(|k| is_watched(k)).filter_map(|k| Some((k.clone(), stamp(&dir.join(k))?))).collect())
+    }
+
+    /// Take `path` as seen as it is on disk now (gone: forgotten).
+    pub fn note(&mut self, dir: &Path, path: &str) {
+        match stamp(&dir.join(path)) {
+            Some(now) => self.0.insert(path.to_owned(), now),
+            None => self.0.remove(path),
+        };
     }
 
     /// The project's watched files that another program has saved since they were last seen,
@@ -85,6 +93,8 @@ impl Watch {
         if let Ok(mut w) = self.shared.lock() {
             w.dir = dir.map(Path::to_owned);
             w.paths = p.files.keys().filter(|k| is_watched(k)).cloned().collect();
+            // The headless mode's journal: a line there is an agent's change.
+            w.paths.push(gc_project::journal::JOURNAL.to_owned());
             w.known = known.clone();
         }
     }

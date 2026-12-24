@@ -259,6 +259,8 @@ pub struct App {
     stamps: crate::outside::Stamps,
     watch: crate::outside::Watch,
     watching: Option<Project>,
+    /// How much of the project's `.gcstudio/journal.jsonl` has been followed, in bytes.
+    journal_seen: u64,
     /// Opens a picture in another program (tests put a recorder here).
     pub launcher: crate::outside::Launcher,
     /// Answers file dialogs: the OS's, or a test's (`commands.rs`).
@@ -375,6 +377,7 @@ impl App {
             stamps: Default::default(),
             watch: Default::default(),
             watching: None,
+            journal_seen: 0,
             launcher: Box::new(crate::outside::launch),
             asker: Box::new(commands::ask_with_rfd),
             ran: vec![],
@@ -764,6 +767,7 @@ impl App {
         self.saved = dir.as_ref().map(|_| p.clone());
         self.base = Some(p.clone());
         self.stamps = dir.as_ref().map(|d| crate::outside::Stamps::of(d, &p)).unwrap_or_default();
+        self.journal_seen = dir.as_deref().map_or(0, journal_end);
         self.watching = None;
         self.history = History::new(p);
         if let Some(d) = &dir {
@@ -872,6 +876,9 @@ impl App {
                 self.say_done(if first { format!("Saved to {}.", dir.display()) } else { format!("Saved {}.", model::count(n, "file", "files")) });
                 self.saved = Some(self.project().clone());
                 self.stamps = crate::outside::Stamps::of(&dir, self.project());
+                if self.dir.as_deref() != Some(dir.as_path()) {
+                    self.journal_seen = journal_end(&dir);
+                }
                 self.watching = None;
                 self.config.remember(&dir, crate::recovery::now());
                 if let Some(r) = &mut self.recovery {
@@ -989,6 +996,7 @@ impl App {
             return;
         }
         let Some(dir) = self.dir.clone() else { return };
+        self.follow_journal(&dir);
         // A JSON file that doesn't read (saved half-done, or broken) is left as it was until
         // it's saved again.
         let (changed, bad): (Vec<_>, Vec<_>) = self
@@ -1033,6 +1041,55 @@ impl App {
             }
             None => self.say(note),
         }
+    }
+
+    /// Reload what `gcs` changed (the headless mode, an agent): each new line of the project's
+    /// journal names the files a command added, changed and removed. They're read as they
+    /// are on disk now, all in one step Undo takes back, with the lines' notes said.
+    pub fn follow_journal(&mut self, dir: &Path) {
+        let Ok(bytes) = std::fs::read(dir.join(gc_project::journal::JOURNAL)) else { return };
+        let seen = self.journal_seen as usize;
+        if bytes.len() < seen {
+            self.journal_seen = bytes.len() as u64; // started again (a new project's)
+            return;
+        }
+        // Whole lines only: a line being written is read next time.
+        let Some(end) = bytes[seen..].iter().rposition(|b| *b == b'\n') else { return };
+        self.journal_seen = (seen + end + 1) as u64;
+        let mut files = std::collections::BTreeSet::new();
+        let mut notes = vec![];
+        for line in bytes[seen..seen + end + 1].split(|b| *b == b'\n') {
+            let Ok(e) = serde_json::from_slice::<serde_json::Value>(line) else { continue };
+            for k in ["added", "changed", "removed"] {
+                files.extend(e[k].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_owned)));
+            }
+            if let Some(n) = e["note"].as_str().filter(|n| !n.is_empty()) {
+                notes.push(n.to_owned());
+            }
+        }
+        let was_saved = self.saved.as_ref().is_some_and(|s| s.same(self.project()));
+        let mut p = self.project().clone();
+        let mut saved = self.saved.clone();
+        let mut lost = false;
+        for f in &files {
+            let data = std::fs::read(dir.join(f)).ok();
+            lost |= self.saved.as_ref().and_then(|s| s.files.get(f)) != p.files.get(f);
+            p = p.with_file(f, data.clone());
+            saved = saved.map(|s| s.with_file(f, data));
+            self.stamps.note(dir, f);
+        }
+        if p.same(self.project()) || changed_paths(self.project(), &p).is_empty() {
+            return;
+        }
+        self.history.apply(p, None);
+        self.saved = if was_saved { Some(self.project().clone()) } else { saved };
+        self.watching = None;
+        self.stale_due = true;
+        let mut note = format!("An agent changed the project: {}. Undo takes it back.", notes.join("; "));
+        if lost {
+            note.push_str(" Your unsaved changes to those files were replaced: Undo brings them back.");
+        }
+        self.say(note);
     }
 
     /// Use this Aseprite (for tests: it isn't kept in the settings).
@@ -1310,14 +1367,14 @@ impl App {
             o.push(&sound);
             self.play_sounding = true;
         }
-        let image = c.image();
+        let image = crate::play::image(c);
         match &mut self.screen {
             Some(t) => t.set(image, TextureOptions::NEAREST),
             None => self.screen = Some(ui.ctx().load_texture("screen", image, TextureOptions::NEAREST)),
         }
         if let Some(c2) = &mut self.console2 {
             c2.sound(); // (player 1's console is the one heard)
-            let image = c2.image();
+            let image = crate::play::image(c2);
             match &mut self.screen2 {
                 Some(t) => t.set(image, TextureOptions::NEAREST),
                 None => self.screen2 = Some(ui.ctx().load_texture("screen2", image, TextureOptions::NEAREST)),
@@ -1687,4 +1744,9 @@ impl eframe::App for App {
             self.stop_preview(); // it may be of what's gone
         }
     }
+}
+
+/// The length of the project's journal in `dir`: what's there already isn't followed.
+fn journal_end(dir: &Path) -> u64 {
+    std::fs::metadata(dir.join(gc_project::journal::JOURNAL)).map_or(0, |m| m.len())
 }

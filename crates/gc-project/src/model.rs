@@ -450,6 +450,19 @@ pub fn set_kind(scene: &mut Value, kind: &str) -> usize {
     cleared
 }
 
+/// Movement types (scene.schema.json, actor movement), as the inspector names them.
+pub const MOVES: [(&str, &str); 9] = [
+    ("static", "Stays put (scripts move it)"),
+    ("wander", "Wanders about"),
+    ("follow", "Follows the player"),
+    ("flee", "Runs away from the player"),
+    ("patrol", "Patrols: walks, turns back at walls"),
+    ("path", "Walks a path: from point to point"),
+    ("fly", "Flies straight on, round the screen"),
+    ("zigzag", "Zigzags on, round the screen"),
+    ("platform", "Moving platform: back and forth, carrying the player"),
+];
+
 /// Set how an actor moves itself. Static leaves no `movement` at all; a moving type keeps the
 /// speed it had, or starts at half a pixel a tick.
 pub fn set_movement(actor: &mut Value, ty: &str) {
