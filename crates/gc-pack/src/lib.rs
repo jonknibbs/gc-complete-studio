@@ -117,14 +117,17 @@ impl Header {
         b[2..4].copy_from_slice(&self.entry_addr.to_be_bytes());
         b[4] = self.flags;
         b[5..14].copy_from_slice(MAGIC);
+        // The flag says which kind of icon the bytes are, so it follows the icon.
         match self.icon {
             Icon::None => {}
             Icon::Image { image_bank, x, y } => {
+                b[4] &= !flags::COMPRESSED_ICON;
                 b[0x0E] = image_bank;
                 b[0x0F] = x;
                 b[0x10] = y;
             }
             Icon::Rle { bank, addr } => {
+                b[4] |= flags::COMPRESSED_ICON;
                 b[0x0E] = bank;
                 b[0x0F..0x11].copy_from_slice(&addr.to_be_bytes());
             }
@@ -425,6 +428,18 @@ mod tests {
         assert_eq!(Header::parse(&b), Some(h.clone()));
         assert!(h.checksum_ok());
         assert_eq!(h.name_str(), "HELLO");
+    }
+
+    #[test]
+    fn the_icon_flag_follows_the_icon() {
+        let mut h = Header { unknown0: 0, entry_bank: 0x20, entry_addr: 0x4020, flags: flags::SLOT1, icon: Icon::Rle { bank: 0x22, addr: 0x6000 }, name: *b"HELLO    ", program_id: 0, checksum: 0xA5 };
+        let back = Header::parse(&h.to_bytes()).unwrap();
+        assert_eq!(back.icon, h.icon, "a compressed icon is read back as one");
+        assert_eq!(back.flags, flags::SLOT1 | flags::COMPRESSED_ICON);
+        h.flags = back.flags;
+        h.icon = Icon::Image { image_bank: 0x11, x: 0, y: 64 };
+        let back = Header::parse(&h.to_bytes()).unwrap();
+        assert_eq!((back.icon, back.flags), (h.icon.clone(), flags::SLOT1));
     }
 
     #[test]

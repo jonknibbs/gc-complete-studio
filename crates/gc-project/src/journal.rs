@@ -3,7 +3,9 @@
 //! `.gcstudio` folder (skipped by `read_folder`, so neither the build nor the editor's file
 //! list sees it):
 //!
-//! - `lock`: held while a command writes, so two agents don't interleave;
+//! - `lock`: held (the system's file lock on it) while a command writes, so two agents don't
+//!   interleave. A command that finds the files it read changed by another since then stops
+//!   rather than write over that work;
 //! - `snapshots/N/`: before step N, the files it changed or removed as they were, and
 //!   `step.json` naming what it added, changed and removed (the last `KEEP` are kept);
 //! - `journal.jsonl`: a line a step: its number, when, what was done and with what, the
@@ -30,38 +32,29 @@ pub const JOURNAL: &str = ".gcstudio/journal.jsonl";
 pub const KEEP: usize = 50;
 /// How long a command waits for another's lock.
 const WAIT: Duration = Duration::from_secs(10);
-/// A lock older than this was left by a command that died.
-const STALE: Duration = Duration::from_secs(60);
 
-/// `.gcstudio/lock`, held while it lives.
-pub struct Lock(PathBuf);
+/// `.gcstudio/lock`, held while it lives: the system's lock on the file, which goes with the
+/// command that holds it however it ends, so none is ever left behind and none is ever taken
+/// from a command still at work. The file itself stays (removing it would let two commands
+/// each lock a file of that name).
+pub struct Lock(File);
 
 impl Lock {
-    /// Take the project's lock, waiting for another command's; a lock left by one that died
-    /// is taken over.
+    /// Take the project's lock, waiting for another command's.
     pub fn take(dir: &Path) -> Result<Lock, String> {
         let folder = dir.join(FOLDER);
         fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
         let path = folder.join("lock");
-        let start = SystemTime::now();
+        let f = fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let start = std::time::Instant::now();
         loop {
-            match File::create_new(&path) {
-                Ok(_) => {
-                    let _ = fs::write(&path, std::process::id().to_string());
-                    return Ok(Lock(path));
+            match f.try_lock() {
+                Ok(()) => return Ok(Lock(f)),
+                Err(fs::TryLockError::WouldBlock) if start.elapsed() > WAIT => {
+                    return Err(format!("another command is changing {} ({} is held)", dir.display(), path.display()));
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    let age = fs::metadata(&path).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
-                    if age.is_some_and(|a| a > STALE) {
-                        let _ = fs::remove_file(&path);
-                        continue;
-                    }
-                    if start.elapsed().unwrap_or_default() > WAIT {
-                        return Err(format!("another command is changing {} ({} is held)", dir.display(), path.display()));
-                    }
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                Err(e) => return Err(format!("{}: {e}", path.display())),
+                Err(fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(50)),
+                Err(fs::TryLockError::Error(e)) => return Err(format!("{}: {e}", path.display())),
             }
         }
     }
@@ -69,8 +62,23 @@ impl Lock {
 
 impl Drop for Lock {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        let _ = self.0.unlock();
     }
+}
+
+/// The files a step is about to write, checked (the lock held) against the project the
+/// command read: one that another command or program changed, added or removed since then
+/// stops the step, which would otherwise write over that work without having seen it.
+fn unchanged_since_read(dir: &Path, before: &Project, paths: &[&String]) -> Result<(), String> {
+    let moved: Vec<&str> = paths
+        .iter()
+        .filter(|p| fs::read(dir.join(p.as_str())).ok().as_deref() != before.files.get(p.as_str()).map(|d| d.as_slice()))
+        .map(|p| p.as_str())
+        .collect();
+    if moved.is_empty() {
+        return Ok(());
+    }
+    Err(format!("{} changed while this command was working (another command's step, or a program saving): nothing was written; run it again", moved.join(", ")))
 }
 
 /// A file's fingerprint, to see whether it changed since a step wrote it (FNV-1a, 64 bits).
@@ -137,6 +145,7 @@ pub fn write(dir: &Path, before: &Project, after: &Project, what: &str, args: Va
         return Ok(None);
     }
     let _lock = Lock::take(dir)?;
+    unchanged_since_read(dir, before, &added.iter().chain(&changed).chain(&removed).collect::<Vec<_>>())?;
     let n = next_step(dir);
     let snap = dir.join(FOLDER).join("snapshots").join(n.to_string());
     let _ = fs::remove_dir_all(&snap);
@@ -167,13 +176,14 @@ pub fn wrote_new(dir: &Path, p: &Project, note: &str) -> Result<Value, String> {
 /// Put the latest snapshot back: the files the step changed or removed as they were, the
 /// ones it added deleted. Refused, unless `force`, when one of its files was changed since.
 pub fn undo(dir: &Path, force: bool) -> Result<Value, String> {
-    let n = *snapshots(dir).last().ok_or("there's nothing to undo: no snapshots are kept")?;
     let _lock = Lock::take(dir)?;
+    let n = *snapshots(dir).last().ok_or("there's nothing to undo: no snapshots are kept")?;
     undo_one(dir, n, force)
 }
 
 /// Undo steps back to before step `n`, the latest first.
 pub fn restore(dir: &Path, n: u64, force: bool) -> Result<Vec<Value>, String> {
+    let _lock = Lock::take(dir)?;
     let kept = snapshots(dir);
     if !kept.contains(&n) {
         return Err(match kept.first() {
@@ -181,7 +191,6 @@ pub fn restore(dir: &Path, n: u64, force: bool) -> Result<Vec<Value>, String> {
             None => "no snapshots are kept".into(),
         });
     }
-    let _lock = Lock::take(dir)?;
     let mut done = vec![];
     for s in kept.into_iter().rev().take_while(|s| *s >= n) {
         done.push(undo_one(dir, s, force)?);
@@ -210,7 +219,7 @@ fn undo_one(dir: &Path, n: u64, force: bool) -> Result<Value, String> {
         if let Some(d) = to.parent() {
             fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
         }
-        fs::write(&to, data).map_err(|e| format!("{}: {e}", to.display()))?;
+        project::write_file(&to, &data).map_err(|e| format!("{}: {e}", to.display()))?;
     }
     fs::remove_dir_all(&snap).map_err(|e| format!("{}: {e}", snap.display()))?;
     let note = format!("undid step {n} ({})", step["note"].as_str().unwrap_or(""));
@@ -281,7 +290,7 @@ mod tests {
         assert!(e["added"].as_array().unwrap().iter().any(|f| f.as_str().unwrap().starts_with("scenes/")), "{e}");
         assert!(write(&d, &q, &q, "nothing", json!({}), "").unwrap().is_none(), "no change, no step");
         assert_eq!(project::read_folder(&d).unwrap().files.len(), q.files.len(), "the build never sees .gcstudio");
-        assert!(!d.join(FOLDER).join("lock").exists());
+        assert!(Lock::take(&d).is_ok(), "the lock is let go");
         assert_eq!(snapshots(&d), [2]);
 
         let u = undo(&d, false).unwrap();
@@ -336,7 +345,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lock_waits_its_turn_and_stale_ones_are_taken() {
+    fn a_lock_waits_its_turn_and_none_is_left_behind() {
         let d = folder("lock");
         let a = Lock::take(&d).unwrap();
         let t = std::thread::spawn({
@@ -348,12 +357,35 @@ mod tests {
         drop(a);
         let got = t.join().unwrap().unwrap();
         assert!(got >= freed, "the second waited for the first");
-        // Left by a command that died long ago.
+        // The file a command that died left, however old, holds nobody up: its lock went
+        // with it. And an old file is no reason to take a lock that is held.
         let lock = d.join(FOLDER).join("lock");
-        let f = File::create(&lock).unwrap();
-        f.set_modified(SystemTime::now() - Duration::from_secs(600)).unwrap();
-        drop(f);
-        assert!(Lock::take(&d).is_ok());
+        File::options().write(true).open(&lock).unwrap().set_modified(SystemTime::now() - Duration::from_secs(600)).unwrap();
+        let held = Lock::take(&d).unwrap();
+        File::options().write(true).open(&lock).unwrap().set_modified(SystemTime::now() - Duration::from_secs(600)).unwrap();
+        assert!(File::open(&lock).unwrap().try_lock().is_err(), "held, old as the file looks");
+        drop(held);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Two commands read the project, then each writes: the second, which never saw the
+    /// first's change to the file they share, stops instead of writing over it.
+    #[test]
+    fn a_step_never_writes_over_one_it_did_not_see() {
+        let d = folder("race");
+        let p = blank_project("T");
+        project::save_to_folder(&d, &p, None).unwrap();
+        let (a, _) = crate::ops::apply(&p, "add-scene", &json!({ "name": "Cave" })).unwrap();
+        let (b, _) = crate::ops::apply(&p, "add-scene", &json!({ "name": "Hill" })).unwrap();
+        write(&d, &p, &a, "add-scene", json!({}), "Cave").unwrap().unwrap();
+        let e = write(&d, &p, &b, "add-scene", json!({}), "Hill").unwrap_err();
+        assert!(e.contains("run it again"), "{e}");
+        let now = project::read_folder(&d).unwrap();
+        assert!(project::changed_paths(&a, &now).is_empty(), "the first's step stands, whole");
+        assert_eq!(snapshots(&d).len(), 1, "and the second left no step");
+        // Read again, it goes through.
+        let (b, _) = crate::ops::apply(&now, "add-scene", &json!({ "name": "Hill" })).unwrap();
+        assert!(write(&d, &now, &b, "add-scene", json!({}), "Hill").unwrap().is_some());
         let _ = fs::remove_dir_all(&d);
     }
 

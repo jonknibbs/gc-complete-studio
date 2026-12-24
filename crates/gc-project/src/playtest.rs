@@ -281,7 +281,7 @@ impl Session {
     /// Build `p` and start it: the console booted and the game at its first frame. The
     /// build's errors are an `Err`.
     pub fn start(p: &Project, opts: &Options) -> Result<Session, String> {
-        let b = gc_studio::build(&p.mem_files()).map_err(|f| {
+        let b = gc_studio::build(p).map_err(|f| {
             let msgs: Vec<String> = f.errors.iter().map(|d| format!("{}: {}", d.file, d.message)).collect();
             format!("it doesn't build: {}", msgs.join("; "))
         })?;
