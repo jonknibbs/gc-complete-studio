@@ -171,7 +171,8 @@ fn every_shortcut_in_the_table_runs_its_command() {
                     h.run();
                     assert_eq!(model::scene_by_id(h.state().project(), "sc_room").unwrap().name(), "Hall", "{what}");
                 }
-                Cmd::Play => assert!(s.console().is_some(), "{what}"),
+                Cmd::Play => assert!(s.console().is_some() && s.console2().is_none(), "{what}"),
+                Cmd::PlayTwo => assert!(s.console().is_some() && s.console2().is_some(), "{what}: two consoles"),
                 Cmd::Stop => assert!(s.console().is_none(), "{what}"),
                 Cmd::ZoomIn | Cmd::ZoomOut => assert!(s.scene_ui().unwrap().zoom().is_some(), "{what}: a zoom of its own"),
                 Cmd::ZoomFit => assert_eq!(s.scene_ui().unwrap().zoom(), None, "{what}"),

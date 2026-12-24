@@ -177,7 +177,7 @@ impl App {
             BiosChoice::Dumps(_) => ("BIOS: your dumps", "Play uses your console's BIOS dumps. Click to choose another folder."),
             BiosChoice::Open => (
                 "BIOS: open",
-                "Play uses the studio's open BIOS, which starts games at once. Click to choose your console's BIOS dumps, to play as on the console, menu and all.",
+                "Play uses the COMplete open BIOS, which shows the game's start screen and runs it, with no menu. Click to choose your console's BIOS dumps, to play as on the console, menu and all.",
             ),
         };
         if theme::quiet(ui, label).on_hover_text(tip).clicked() {
@@ -270,6 +270,7 @@ impl App {
                 self.command_item(ui, Cmd::Stop);
             } else {
                 self.command_item(ui, Cmd::Play);
+                self.command_item(ui, Cmd::PlayTwo);
             }
             self.command_item(ui, Cmd::Export);
             ui.separator();

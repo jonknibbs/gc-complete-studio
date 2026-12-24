@@ -80,6 +80,7 @@ then. See [Variables and expressions](variables.md).
 | Wait for an animation's signal | Waits until the actor's animation shows a frame that sends a signal (see [Pictures and animation](art.md#frame-events)) |
 | Change shades | Draws the actor as it is, as a silhouette, in other shades, or flashing for some ticks |
 | Set speed | How fast an actor moves, in pixels a tick. For the player, how fast it walks |
+| Set movement | How an actor moves by itself from now on: stays put, wanders, follows, runs away, patrols, walks its path, flies or zigzags, at a new speed or its own. Not the player (see [Characters](actors.md#changing-how-an-actor-moves)) |
 | Launch a projectile | Sends a sprite flying from an actor (see [Characters](actors.md#projectiles)) |
 | Remove | Takes an actor out of the scene and stops its scripts. Not the player |
 
@@ -122,6 +123,25 @@ says what using it does ([Objects and puzzles](objects.md)).
 | Wait for a button | Waits until one of the ticked buttons is pressed. **A tap on the screen counts too** makes a tap count as well, and **letting go of the stylus counts too** the stylus lifted |
 | When a button is pressed | From now on, until the scene ends, each press of the button runs the events under **Do**. Not while the text box is open, and not again while they still run. Handy for a menu on Pause, or a jump or an attack of your own |
 | Forget a button | The button no longer runs the events **When a button is pressed** gave it |
+
+## Link
+
+Two consoles on a Compete.com cable, each playing the same game, as player 1 and player 2.
+Once they are linked, both consoles play the same game in step: each sees the same screen,
+the camera following player 1. In a scene with a player, player 2 walks beside player 1 (a
+shade darker), with the other console's buttons, and talks, uses triggers and taps for
+themselves. **Play two** in the Game menu plays the game on two consoles in the editor: the
+keyboard plays the one you clicked last, which has a border. With game controllers, the first
+plays player 1's console and the second player 2's.
+
+| Event | What it does |
+|---|---|
+| Wait for player 2 | Opens the link port and waits until the other console, playing the same build of this game, answers. B gives up. Once they answer, player 1's console sends its variables and flags to player 2's, and the scene playing on player 1's console starts again on both: this event is over at once then, and the script goes on with both consoles in step. While it waits the scene goes on, so it can show `engine.link`. With **Given up or lost, go to**, that scene is next if B gives up, or if the link is lost later: the cable pulled, the other console quiet for two seconds, or the consoles' games falling out of step |
+| Back to one player | Closes the link port. Sample effects play again. Run it on both consoles at the same point (as both play the same scripts, they do) |
+| Whose turn | From here, this script's text boxes, choices, menus and button waits take player 1's or player 2's buttons. A script player 2 starts (talking, a trigger, a tap or a button of theirs) is theirs already; this hands a scene's own script from one player to the other, as a turn-based game does. `engine.who` says whose a script is |
+
+Sample effects are silent while the link is open: the link port's clock is the one samples
+use. Music plays.
 
 ## Sound
 

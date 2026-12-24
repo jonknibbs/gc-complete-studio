@@ -45,11 +45,12 @@ fn on(h: &Harness<App>, x: i64, y: i64) -> Pos2 {
     r.min + vec2(((x - ax) as f32 + 0.5) * z, ((y - ay) as f32 + 0.5) * z)
 }
 
+/// Press and release a frame apart. No `run` between them: a frame is 0.25 s here, and one
+/// more for a background build finishing makes the press too long to be a click (0.8 s).
 fn click(h: &mut Harness<App>, x: i64, y: i64) {
     let p = on(h, x, y);
     h.event(Event::PointerMoved(p));
     h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
-    h.run();
     h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
     h.run();
 }
@@ -159,7 +160,6 @@ fn a_stamp_paints_its_walls_into_the_scene_shown() {
     let cell = h.get_by_label("The stamp's walls").rect().center();
     h.event(Event::PointerMoved(cell));
     h.event(Event::PointerButton { pos: cell, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
-    h.run();
     h.event(Event::PointerButton { pos: cell, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
     h.run();
     shot(&mut h, "walls-menu");

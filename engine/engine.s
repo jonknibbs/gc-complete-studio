@@ -60,6 +60,9 @@ start:  di
 .clr:   mov (rr0)+, r2
         cmpw rr0, #ram_end
         br nz, .clr
+        .if LINK
+        farcall lk_boot         ; the link closed, its RAM cleared (link.s)
+        .endif
         movw rr0, #STORE        ; the BIOS's store, empty (F0 00 00 FF), and its signature,
         mov r2, #$F0            ; so the console's BIOS keeps battery RAM at the next power-on
         mov (rr0)+, r2          ; (ram.s)
@@ -105,7 +108,20 @@ main:   mov r0, ticks           ; ticks due = ticks - done_ticks
 .run:   add r1, r2
         mov done_ticks, r1
         mov r6, r2
-.tick:  call update
+.tick:
+        .if LINK
+        farcall lk_gate         ; the link: may this tick run? (link.s)
+        br nc, .go
+        mov r0, done_ticks      ; not yet: the ticks left stay due
+        sub r0, r6
+        mov done_ticks, r0
+        movw rr0, next_scene    ; (joining's start, or the lost scene)
+        cmpw rr0, #0
+        br nz, .change
+        br .draw
+.go:
+        .endif
+        call update
         movw rr0, next_scene
         cmpw rr0, #0
         br nz, .change
@@ -183,8 +199,18 @@ fx_in:  mov r0, next_fx
         mov next_fx, r4
         cmp r0, #FX_FADE
         br nz, .cut
+        .if LINK
+.wait:  farcall lk_gate         ; linked: that tick too waits for both players' inputs
+        br nc, .tick
+        movw rr0, next_scene    ; the link lost meanwhile: the main loop goes there
+        cmpw rr0, #0
+        br nz, .in
+        call wait_vblank
+        br .wait
+.tick:
+        .endif
         call update
-        mov r0, #2
+.in:    mov r0, #2
 .f:     push r0
         mov r1, #FADE_FRAMES
         call fx_show
@@ -317,6 +343,89 @@ smp_irq:
         pop r0
         ret                     ; to the stub, which restores MMU2 and returns from the interrupt
 
+        .if LINK
+; The UART (link play, link.s): a byte has arrived, or one has gone out, or both. Received
+; bytes go in the receive ring (one that arrives with it full is lost, counted in lk_over,
+; as the UART's overruns are); the transmitter, idle, takes the next byte of the transmit
+; ring. Entered as smp_irq is (the stub calls it on the running register bank with its bank
+; at MMU2, below $6000), and by dma_go while a blit holds interrupts off.
+uart_irq:
+        pushw rr0
+        pushw rr2
+        mov r0, URTS            ; (reading it clears its error bits)
+        bbc r0, #4, .rx
+        call .lost              ; an overrun: a byte lost
+.rx:    bbc r0, #0, .tx
+        pushw rr4
+        mov r1, URTR
+        mov r2, lk_rxh
+        movw rr4, #lk_rx
+        add r5, r2
+        adc r4, #0
+        mov @rr4, r1
+        inc r2
+        and r2, #LK_BUF - 1
+        mov r3, lk_rxt
+        cmp r2, r3
+        br z, .full
+        mov lk_rxh, r2
+        br .rxd
+.full:  call .lost              ; the ring is full: the byte is lost
+.rxd:   popw rr4
+.tx:    bbc r0, #1, .done
+        call lk_next
+.done:  popw rr2
+        popw rr0
+        ret
+.lost:  pushw rr0
+        movw rr0, lk_over
+        incw rr0
+        movw lk_over, rr0
+        popw rr0
+        ret
+
+; If the transmit ring isn't empty and the transmitter is idle, send the ring's oldest byte.
+; Uses r1-r3.
+lk_next:
+        mov r1, lk_txt
+        mov r2, lk_txh
+        cmp r1, r2
+        br z, .done
+        movw rr2, #lk_tx
+        add r3, r1
+        adc r2, #0
+        mov r2, @rr2
+        mov URTT, r2
+        inc r1
+        and r1, #LK_BUF - 1
+        mov lk_txt, r1
+.done:  ret
+
+; LINK (link play): link.s's lk_op reads the operands and does it; carry set: the same op
+; again next tick (it has put the PC back).
+; Player 2's turn (link.s, lk_p2_in): it moves as the player, and the checks for it, with
+; the engine's tables mapped.
+; r0 = 0: a scene without a player (its taps and buttons only).
+lk_pass:
+        cmp r0, #0
+        br z, .taps
+        mov r0, grid_bank       ; the collision grid (the checks map their own banks)
+        mov MMU4, r0
+        movw rr10, #actors
+        call move_player
+        call check_triggers
+        call check_talk
+.taps:  call check_tap
+        jmp check_keys
+
+op_link:
+        farcall lk_op
+        jmp c, vm_yield
+        cmp r3, #3              ; who: push it
+        jmp z, push_next
+        jmp vm_next
+        .endif
+
 ; Wait for the next vblank (LCDC request), or 2 ticks if none comes.
 wait_vblank:
         mov r1, ticks
@@ -447,7 +556,7 @@ op_inv: farcall iv_value
         jmp push_next
 op_invpick:
         farcall iv_pick
-        jmp vm_next
+        br op_next
 op_useon:
         farcall ob_useon
         jmp push_next
@@ -460,7 +569,7 @@ op_tap: farcall ob_tap          ; r7: the way to face ($FF: as it is)
         mov r1, r7
         mov r0, A_ANIM(rr10)
         call set_anim
-.done:  jmp vm_next
+.done:  br op_next
 ; TALK: the actor TAP found starts its talk script, owned by it, as the talk button does
 ; (not while one of its scripts runs).
 op_talk:
@@ -475,7 +584,27 @@ op_talk:
         br z, .no
         mov r2, tap_actor
         call thread_start
-.no:    jmp vm_next
+.no:    br op_next
+; AMOVET, ASENSE, APATH and ANEAR (phase 33): the actor, then the rest in the motion bank
+; (motion.s, mo_op; r3 says which), sharing one far call. ANEAR pushes its answer. The ops
+; around here share op_next's jump, to keep the engine inside its budget (tests/layout.rs).
+op_amovet:
+        clr r3
+        br amo
+op_asense:
+        mov r3, #1
+        br amo
+op_apath:
+        mov r3, #2
+        br amo
+op_anear:
+        mov r3, #3
+amo:    call vm_actor
+        farcall mo_op
+        cmp r3, #3
+        jmp z, push_next
+op_next:
+        jmp vm_next
 ; INVMENU: its operands built in RAM (save.s, iv_menu), then shown as MENU's are, the PC
 ; back past the real ones.
 op_invmenu:
@@ -487,22 +616,23 @@ op_invmenu:
         jmp text_wait
 op_objwhere:
         farcall ob_where
-        jmp push_next
+        br objnear_push
 op_objnear:
         farcall ob_near
+objnear_push:
         jmp push_next
 op_objreset:
         farcall ob_resetall
-        jmp vm_next
+        br op_next
 
 ; Printed text (text.s): PRINT and CLEARTXT change the cells and wipe the rows that changed;
 ; the renderer draws the text (print_draw, after every frame's actors).
 op_print:
         farcall print_put
-        jmp vm_next
+        br op_next
 op_cleartxt:
         farcall print_clear
-        jmp vm_next
+        br op_next
 ; HUDSHOW and HUDHIDE (hud.s, hud_vis): r0 1 to show, 0 to hide, r1 the element's id.
 op_hudshow:
         mov r0, #1
@@ -512,7 +642,7 @@ op_hudhide:
 hud_vis_op:
         mov r1, (rr12)+
         farcall hud_vis
-        jmp vm_next
+        br op_next
 ; MENU: its cursor actor here (rr10), then the rest in the text bank; the thread waits.
 op_menu:
         call vm_actor
@@ -543,9 +673,6 @@ tx_hud_pre:
 
 ; The motion bank (motion.s): platformer players and actors that move themselves, run at
 ; 6000-7FFF in place of bank $21 like the text bank. These enter it.
-move_actor:
-        farcall mo_move_actor
-        ret
 move_platform:
         farcall mo_move_platform
         ret
@@ -838,14 +965,34 @@ bg_blit:
 
 ; Start a transfer with DMC = r7 and wait for it, as the BIOS blit routine does: only the
 ; DMA request may wake the halt.
+; With LINK, the UART's request wakes it too, and its handler runs here, so a byte that
+; arrives during a long blit isn't overrun by the next (docs/link.md, (a)).
 dma_go: di
+        .if LINK
+        mov IE0, #$80 | IE0_LINK
+        .else
         mov IE0, #$80
+        .endif
         clr IE1
         mov DMC, r7
-        halt
+.h:     halt
+        .if LINK
+        bbc IR0, #3, .d
+        bclr IR0, #3
+        call uart_irq
+        bbc IR0, #7, .h
+.d:
+        .endif
         bclr IR0, #7
         mov IE1, #IE1_RUN
+        .if LINK
+        push r7
+        mov r7, lk_ie0          ; IE0_RUN, or IE0_LINK while the link has Timer0
+        mov IE0, r7
+        pop r7
+        .else
         mov IE0, #IE0_RUN
+        .endif
         ei
         ret
 text_deps_end:
@@ -1075,9 +1222,13 @@ change_scene:
         jmp fx_in
 
 ; ---------------------------------------------------------------- logic (one tick)
-update: mov r0, grid_bank       ; the collision grid, for the actors' moves
+update:
+        mov r0, grid_bank       ; the collision grid, for the actors' moves
         mov MMU4, r0
         call read_input
+        .if LINK
+        farcall lk_input        ; linked: this tick's inputs, both players' (link.s)
+        .endif
         mov r0, shake_t         ; the shake's countdown
         cmp r0, #0
         br z, .calm
@@ -1103,10 +1254,10 @@ update: mov r0, grid_bank       ; the collision grid, for the actors' moves
 .own:   bbc r0, #2, .self       ; F_PLAYER
         call move_player
         br .anim
-.self:  mov r1, A_MOVE(rr10)    ; a movement type: it moves itself
+.self:  mov r1, A_MOVE(rr10)    ; a movement type, or looking for the player: it moves itself
         cmp r1, #0
         br z, .anim
-        call move_actor
+        farcall mo_move_actor   ; (motion.s)
         mov r0, A_FLAGS(rr10)   ; a projectile may be gone
         bbc r0, #0, .next
 .anim:  call animate
@@ -1117,6 +1268,12 @@ update: mov r0, grid_bank       ; the collision grid, for the actors' moves
         call check_talk
         call check_tap
         call check_keys
+        .if LINK
+        farcall lk_p2_in        ; linked: player 2's turn, swapped in as the player (link.s)
+        br nc, .held
+        call lk_pass
+        farcall lk_p2_out
+        .endif
 .held:  call sound_tick
         movw rr0, tick_count
         addw rr0, #1

@@ -143,7 +143,7 @@ battery RAM kept and loads the save; `layout.rs` checks every block is inside `E
 | `E004-E0FD` | engine globals (`engine/ram.s`) |
 | `E100-E2FF` | 16 actors x 32 bytes |
 | `E300-E44F` | 8 script threads x 42 bytes (the last two: the bank its script is in) |
-| `E450-E48E` | depth (phase 30): each actor's depth, the drawn actors' sort keys in drawing order, their count and which slots aren't drawn, `d_feet`, `d_sort`; then scenery in front's table (far pointer), the camera it was culled for, `fr_n` and the drawn actor's key (`d_cur`), up to `fr_end` (Depth, below) |
+| `E450-E4EF` | depth (phase 30): each actor's depth, the drawn actors' sort keys in drawing order, their count and which slots aren't drawn, `d_feet`, `d_sort`; then scenery in front's table (far pointer), the camera it was culled for, `fr_n` and the drawn actor's key (`d_cur`); then noticing the player's tables (phase 33: `s_dist`, `s_flags`, `s_mv`, `s_give`, `s_time`, `s_scr`, a byte or a word for each actor but the player, and `s_cur`, `E48F-E4F8`), up to `fr_end` (Depth and Noticing the player, below) |
 | `E4FE-E4FF` | `cur_level`, the level playing (Levels, below): just below the variables, so a save or password reaches it as variable `$FFFF` |
 | `E500-E6FF` | 256 global variables (words) |
 | `E700-E77F` | 1024 flags |
@@ -155,6 +155,7 @@ battery RAM kept and loads the save; `layout.rs` checks every block is inside `E
 | `F0FE-F1FF` | `cur_room` and the objects' places, 4 bytes each (Objects, below) |
 | `F200-F2AA` | the objects' working bytes, the inventory's menu and its names, and TAP's (Objects, below) |
 | `F2AB-F3FB` | the HUD: its state and the view, 16 elements of 10 bytes, 144 bytes of their text and pictures' bytes, their 16 ids and the hidden flag (HUD, below) |
+| `F600-F7FF` | link play, in a game with it: the link's state, both consoles' inputs and the UART's two rings (Link play, below), in the top half of the RAM left to the game |
 
 Actor layout, offsets in `ram.s`:
 
@@ -172,7 +173,7 @@ Actor layout, offsets in `ram.s`:
 | 17 | 1 | ticks left on the step |
 | 18 | 2 | frame being shown (index into `frames`) |
 | 20 | 2 | talk script (0: none) |
-| 22 | 2 | target of a scripted walk: x, y (low bytes; `A_TXH`, `A_TYH`) |
+| 22 | 2 | target of a scripted walk: x, y (low bytes; `A_TXH`, `A_TYH`); where it noticed the player, to walk back to (Noticing the player) |
 | 24 | 8 | 4 actor variables (words) |
 
 The other fields (`A_EXT` + offset, so the same register reaches them):
@@ -189,15 +190,15 @@ The other fields (`A_EXT` + offset, so the same register reaches them):
 | 8 | 2 | gravity: its speed down, 8.8 signed (the fraction of its y is the y field's low byte) |
 | 10 | 1 | gravity: non-zero while it stands on something |
 | 11 | 1 | gravity: non-zero while it is on a ladder |
-| 12 | 1 | its movement type (`MOVE_*`; 0: only scripts move it) |
+| 12 | 1 | its movement type (`MOVE_*`; 0: only scripts move it), with bit 7 (`MOVE_LOOKS`) while it looks for the player (Noticing the player) |
 | 13 | 2 | its speed, 8.8 pixels a tick, for its movement and scripted walks (0: walks go a pixel a tick) |
 | 15 | 1 | the fraction of a pixel it has yet to move |
 | 16 | 1 | its collision group (`GROUP_*`, one bit; 0: none) |
 | 17 | 1 | the groups whose touch starts its hit script |
 | 18 | 2 | its hit script (0: none) |
 | 20 | 2 | bit *n*: actor *n* of those groups touched it last tick |
-| 22 | 1 | a projectile's ticks left (0: no limit); a zigzag's sway in pixels |
-| 23 | 1 | wander: ticks until it chooses again |
+| 22 | 1 | a projectile's ticks left (0: no limit); a zigzag's sway in pixels; a platform's or a patrol's range (a patrol's 0: none); a path's: with 23, the address of the point it walks to |
+| 23 | 1 | wander: ticks until it chooses again; a platform's pixels gone; a patrol with a range: the pixels left to its end (0: a new leg) |
 | 24 | 1 | the way it walks by itself (`$FF`: it stands); a projectile's way (`DIR_*`, the diagonals 4-7 too); a zigzag's sway (bit 0: the negative way) |
 | 25, 26 | 1 each | the high bytes of its x and y (16-bit world pixels) |
 | 27, 28 | 1 each | the high bytes of a scripted walk's target |
@@ -239,7 +240,8 @@ after it.
 The motion bank (`motion.s`, since phase 11's milestone 0, 2026-12-07) holds platformer
 players and actors that move themselves (Platformers and Actors that move themselves, below):
 about 2.2 KB that runs every tick. It runs at MMU3 like the text bank, entered through
-`move_actor`, `move_platform` and `launch` beside the `tx_` routines. Unlike the text code
+`update`'s farcall of `mo_move_actor` (`move_actor` until phase 33), `move_platform`, `launch`
+and `op_asense` beside the `tx_` routines. Unlike the text code
 it needs the engine's collision tests, animations and the sprite tables in bank `$21`, so it
 calls the engine only through `m_` wrappers there (`engine_call`), each of which maps `$21`
 back at MMU3 around the call and the motion bank after: `push`, `mov` and `pop` of MMU3 change
@@ -557,8 +559,8 @@ into the cave.
 
 ## Actors that move themselves (phase 7, `engine/motion.s`)
 
-The scene's init script gives an actor a movement type and a speed (AMOVET); `move_actor`
-moves it each tick it isn't walking for a script, `speed` pixels (8.8, the fraction carried
+The scene's init script gives an actor a movement type and a speed (AMOVET); `mo_move_actor`
+(farcalled by `update` for each actor whose `A_MOVE` isn't 0) moves it each tick it isn't walking for a script, `speed` pixels (8.8, the fraction carried
 over in its own field), a pixel at a time through `try_move`, so walls, solid actors and the
 screen's edges stop it. Nothing moves by itself while the text box is open. Walking picks the
 walk animation and standing the idle one, through `auto_anim`, so a script's animation wins.
@@ -567,19 +569,96 @@ walk animation and standing the idle one, through `auto_anim`, so a script's ani
 |---|---|
 | wander (1) | every 32-95 ticks it chooses: stand (half the time) or walk one of the four ways; stopped by something, it stands until it chooses again |
 | follow (2) | a pixel towards the player each step, across and up or down (hitbox centres), facing the way the player is further; it stands while it touches the player, or with no player |
-| patrol (3) | the way it faces; stopped, it turns back (down/up, right/left) and stops for the tick |
+| patrol (3) | the way it faces; stopped, it turns back (down/up, right/left) and stops for the tick. With a range (AMOVET's width, `A_LIFE`; phase 33) it turns back at the range's ends too: `A_MTIMER` counts the pixels left on each leg (0 starts a new one, the whole range), and stopped short it goes back as far as it came, so it keeps between its two points whichever way it started |
 | projectile (4) | its way (a facing or a diagonal), through actors; removed when its lifetime (ticks) runs out or anything else stops it |
 | fly (5) | the way it faces, through walls and actors; past an edge of the screen it comes back in at the other side |
 | zigzag (6) | as fly, and a pixel across its way each step, turning back every *width* pixels |
+| flee (8) | a pixel away from the player each step, as follow walks towards it (`walk_to`, which both share: across and up or down, across only with gravity), facing the way it goes; it stands with no player, and unless it has noticed the player (below) while they are `FLEE_NEAR` (48) pixels or more away. Phase 33 |
+| path (9) | a pixel towards the point at the address in `A_LIFE`/`A_MTIMER` (x, y words, its hitbox's top-left) each step, as follow walks; there, or stopped (a wall in the way), on to the next point, 4 bytes on. A point whose x is `$8000` sends it to the point at its y's address. **APATH** (84: actor, address word) gives it the first, after its AMOVET. The compiler puts the points in the scene's data, once round (out and back the way it came, or round to its start), then the marker back to the first, so it goes round for ever; an address outside the scene's data (no APATH yet) and it stands. Phase 33 |
 
-In a platformer the compiler gives actors that wander, follow or patrol `F_GRAVITY`: they fall as the
+In a platformer the compiler gives actors that wander, follow, patrol, flee or walk a path `F_GRAVITY`: they fall as the
 player does (`fall`, without jumps or ladders), walk only right and left, and show `ANIM_FALL`
 in the air. A patrol standing on a cell's top also turns back where the cell under its leading
 edge after the step is open: at a ledge.
 
+**Changing it.** AMOVET (54: actor, type, speed word, width) runs in the motion bank
+(`mo_amovet`), so a script can change an actor's movement any time (the Set movement event):
+the new type (`MOVE_LOOKS` kept), its speed (0: the one it has, or half a pixel a tick if it
+has none), its width or range, `A_MTIMER` 0 and standing until its first step. In a
+platformer (the player has `F_GRAVITY`) a walking type gives the actor `F_GRAVITY` too and turns
+one facing up or down to face right. One that has noticed the player (below) takes the new
+type as its own too, so it goes back to it when it gives up.
+
 **Speed.** ASPEED sets an actor's speed, used by its movement and its scripted walks. For the
 player it sets `player_speed`, which the D-pad walk uses: `PLAYER_SPEED` at power-on, kept
 across scenes.
+
+## Noticing the player (phase 33, `engine/motion.s`)
+
+An actor can notice the player and change how it moves: a guard who chases, a hen that runs
+away. **ASENSE** (83: actor, distance, flags, type, give up, script word) sets it up, after
+the actor's AMOVET: `s_dist`, `s_flags` (`S_AHEAD` 1, `S_RETURN` 2, `S_FASTER` 4), `s_mv`'s low
+4 bits (the type it takes then), `s_give` (beats of `S_BEAT` + 1, 16, ticks; 0: never) and
+`s_scr` for its slot, and bit 7 of `A_MOVE`, `MOVE_LOOKS`, while the distance isn't 0. The
+tables have no entry for slot 0, the player, which never looks: each one's label is its first
+entry's less one. That bit is how the tick stays cheap: `update` already skips actors whose
+`A_MOVE` is 0, so a static actor that looks is still visited, and `mo_move_actor` calls `look`
+only for actors with the bit; the others cost what they did. Every motion routine that reads
+`A_MOVE` masks the bit off.
+
+Each tick, before it moves, `look`:
+
+- asks `near_player` whether the gap between its hitbox and the player's across and up or
+  down (centre to centre less half of both sizes, `centres`, the same as follow's) is at most
+  `s_dist` both ways, and with `S_AHEAD` whether the player's centre is the way it faces from
+  its own (level with it is not ahead); it **notices** the player when it is;
+- noticing: its movement becomes `s_mv`'s low 4 bits (its own kept in the high 4), its speed
+  doubles with `S_FASTER`, it stands until its first step, where it is goes in `A_TX`/`A_TY`
+  (not when it was walking back: the first place stands), `s_time` is set from `s_give`, and
+  `s_scr` starts as a thread it owns;
+- with `S_RETURN`, once either gap is more than `s_dist` + `S_LOSE` (16, at most 255; all
+  round, `S_AHEAD` or not) it **loses** the player; and with `s_give`, `s_time` counts down a
+  beat at a time (each tick whose `tick_count` is a multiple of 16) while it has noticed them,
+  near or not, and at 0 it **gives up**: it loses them, and `S_TIRED` keeps it from noticing
+  them again until they are out of `s_dist` (then it clears). Losing them, its own movement
+  and speed come back and `S_BACK` is set. While
+  `S_BACK`, `actor_step` runs `home_step`: a pixel towards `A_TX`/`A_TY` through `walk_to`
+  (across only with gravity), at its own speed; there, or stopped, `S_BACK` clears and it
+  moves as before. It notices the player again on the way. Without `S_RETURN` it keeps its
+  new movement for the rest of the scene.
+
+A script walking it (`F_MOVING`) and the text box hold it. The tables are read only for an
+actor with `MOVE_LOOKS`, which only ASENSE sets (writing them) and which the scene's start,
+AMOVET and `launch` clear with `A_MOVE`, so nothing else clears them: clearing them in
+`scene_start` made a scene change cross one more tick, enough to put the example a tick behind
+the hand-written demo (`phase4_example_project_plays_like_the_phase3_demo`). A patrol's leg count (`A_MTIMER`) is left alone while it chases or flees, so
+back at the point where it noticed the player it carries on between its two points.
+
+A path walker keeps its point in `A_LIFE`/`A_MTIMER`, which wander, patrol and zigzag use, so
+the compiler doesn't let one on a path take those when it notices the player: chasing,
+fleeing, standing or flying leave its place on the path alone, and back where it noticed the
+player it walks on to its point.
+
+**ANEAR** (85: actor, pixels, flags) pushes 1 if the player is near the actor (`near_player`,
+with `S_AHEAD` in the flags for in front of it; an actor no longer in the scene isn't), else 0:
+the expressions' `guard.near` and `guard.sees`.
+
+Cost: AMOVET, ASENSE, APATH and ANEAR share one entry in the engine bank (`amo`: the actor,
+then one far call to `mo_op` in the motion bank, which picks by r3; ANEAR's answer is pushed
+through `push_next`), and AMOVET's old handler left `vm.s`; the tick loop is unchanged
+(`update` farcalls `mo_move_actor` itself), so the engine stays inside its budget: 10,226
+bytes of 10,240. The motion bank is 4,599 bytes, its budget raised from 4,096 to 4,608 and
+then 5,120 (`layout.rs`); it has a memory bank to itself. `crates/gc-studio/tests/actors.rs` plays it: two patrols between two
+points that start at either end, and one up and down; a hen that runs into the far corner and
+stays; a guard that notices the player within 24 pixels, chases at half their speed, runs its
+script once, gives up when they walk off, goes back to its post at its own speed and notices
+them again; one looking ahead that doesn't see the player behind it while another, ahead,
+follows twice as fast and for good; and the compiler's checks and operands. Then paths, out and back and round; a point behind a
+wall passed by; a guard on a path that chases the player and goes back to its path; Set
+movement from a trigger, to follow and then along the actor's path at its own speed, and in a
+platformer to patrol (it falls and faces across); a script asking `near` and `ahead` with
+the player in front of an actor and behind it; and a guard that gives up after 2 seconds,
+doesn't notice the player still beside it, and does once they have gone and come back.
 
 ## Hits
 
@@ -1515,7 +1594,7 @@ figures. `tests/schemas.rs` validates HUDs against the schema. The editor's test
 
 ### Milestone 5 (2026-12-20): the kits use it
 
-Nothing changes in the engine: the editor's kits (`crates/gc-editor/src/template.rs`) put on
+Nothing changes in the engine: the editor's kits (`crates/gc-project/src/template.rs`) put on
 the game's HUD what (e) above lists for them, in place of their printing. The first kit to
 need the HUD makes it: a top band 8 pixels tall (the kits' elements are 8 pixels tall or
 less), or over the scene when the kit is used in a scene with no player, whose still picture
@@ -1561,7 +1640,7 @@ with the same two overrides.
   visible), the lowest drawn first. A key's low 4 bits are its slot, so keys are unique and
   ties go to the lower slot; above the slot, 0 behind, `$FFF` in front, the feet (1-4094) in
   a by-feet scene and `$800` in the others. So the order depends only on where they stand,
-  and the editor works out the same one (`crates/gc-editor/src/depth.rs`), whatever happened
+  and the editor works out the same one (`crates/gc-project/src/depth.rs`), whatever happened
   in the frames before.
 - `depth_sort`, before the actors are drawn: the flags of the 16 slots, as a mask of those
   not drawn (`d_dead`); only when it changes is the list made again, in slot order (`d_n`
@@ -1634,6 +1713,110 @@ a scene with no such piece costs exactly what it did.
 `crates/gc-editor/tests/editor/depth.rs`), the walking preview with the pieces as the cart
 will, the foot line on the selected prop, stamp or piece, dragged to set it, and actors'
 Depth in the inspector.
+
+## Link play (phase 26, `engine/link.s`)
+
+Two consoles on a Compete.com cable. The design is `docs/link.md`. Milestone 1 (2026-12-22)
+is the link itself: the UART driven by the engine, the handshake, and losing the link.
+Milestone 2 (the same day) is lockstep and player 2.
+
+All of it is assembled only when `LINK` is 1, which the compiler sets for a game whose
+scripts use `link.wait`, `link.close`, `link.turn`, `engine.link`, `engine.linked`,
+`engine.who` or `$player2`. Every hook in the engine is inside `.if LINK`, so a game without
+link play is byte for byte what it was.
+
+- **The link bank** (`link.s`), a memory bank of its own run at `$6000` through MMU3 (the
+  save bank's other half, after the save bank's tables): `lk_boot` at boot (the link's RAM
+  cleared, since `F600` is battery RAM), `lk_gate` in the main loop before each logic tick,
+  `lk_input` in `update` after `read_input`, `lk_p2_in` and `lk_p2_out` in `update` after the
+  checks, and `lk_op` for the `LINK` opcode. It calls the engine only at `lk_next`, below
+  `$6000`, and reads no table of the engine's (`layout.rs`): what needs them (player 2's
+  moves and checks) is `lk_pass`, in the engine.
+- **The UART's handler** (`uart_irq`) and `lk_next` are in bank `$20` below `$6000`, since
+  the BIOS's stub maps the handler's bank (`$A5`) at MMU2 and calls it on the interrupted
+  register bank, as Timer0's. It takes a received byte into a 64-byte ring and sends the
+  next byte of the other 64-byte ring when the transmitter is idle. A byte lost (the UART's
+  overrun bit, or the receive ring full) counts in `lk_over`.
+- **Blits.** With `LINK`, `dma_go` enables the UART's request with DMA's, runs the handler
+  itself when that wakes its `halt`, and halts again until the transfer ends. Then it puts
+  back IE0 from `lk_ie0` (`IE0_RUN`, or `IE0_LINK` while the link has Timer0).
+- **Timer0.** Opening the link sets Timer0 to the UART's rate (TM0D 7, selection 0,
+  22 kbaud in COMplete's model) and takes Timer0's interrupt out of IE0. It cuts a sample
+  that is playing, and `smp_start` does nothing until the link closes (`docs/link.md`, (b)).
+- **The lines.** Open, P3.0 and P3.1 (DTR and RTS) are outputs held low. Closed, they are
+  inputs again and read high, as with no cable.
+
+**`LINK` (86)**, a byte, then:
+
+| Which | Operands | What |
+|---|---|---|
+| 0 | the lost scene (word, 0: none) | Open the link and start searching (an open link is left as it is) |
+| 1 | | Wait while searching: the op runs again next tick (`lk_op` puts the PC back and returns carry set, so `op_link` yields). Not linked at the end (B gave up), it goes to the lost scene |
+| 2 | | Close the link |
+| 3 | | Push 1 or 2: the player whose script this is (`engine.who`) |
+| 4, 5 | | This script is player 1's (4) or player 2's (5) from now (`link.turn`) |
+
+`link.wait` compiles to `LINK 0` and `LINK 1`, `link.close` to `LINK 2`. `LINK 1` waits
+until the consoles play in lockstep: it runs again after joining, when the scene restarts,
+and is over at once.
+
+**`engine.link`** (`ENGINE` 9) is `lk_state`: 0 off, 1 searching, 2 linked, 3 searching
+with another game answering, 4 with another build of this one, 5 given up or lost, 6 a
+desync. `engine.linked` compiles to `engine.link == 2`.
+
+**The handshake** (`lk_gate`, before each logic tick while searching). Searching, the console sends a HELLO every
+30 ticks (`docs/link.md`, (d)): its program id (`LK_PID`), the build's hash (`LK_HASH`,
+which the compiler takes over the game's source) and a number of its own (the tick it
+opened, with bit 15 set). B gives up. A HELLO of the same game and build is noted, and
+answered at once with `heard` set. One with `heard` set from a console already heard
+links them, and the lower number is player 1 (`lk_seat` 0). Two equal numbers move on by the
+tick, which differs unless two emulated twins opened on the same tick. Linked, it sends
+an ALIVE every 20 ticks. The link is lost after 120 ticks with nothing heard, at once when
+CTS reads high, or on a HELLO without `heard` (the other console started again). Lost, it
+closes and goes to the lost scene, the player where they are.
+
+**Joining** (`lk_mode` 1). Linked, the logic holds still (the gate says no to every tick)
+while player 1 sends its level, variables and flags (`cur_level` to the end of `flags`) and
+its room, objects and what it carries (`cur_room` to the end of `inv_list`) in 32-byte DATA
+chunks, each acknowledged, then START. `lk_begin` sets `rng`, `tick_count` and the scene to
+start (player 1's, with its player where it was), and the gate holds one more tick so the
+main loop starts it before link tick 0.
+
+**Lockstep** (`lk_mode` 2). The gate lets tick `lk_t` run only once both consoles' inputs
+for it are in their slots (8 a console, by the tick's low byte); otherwise the tick stays
+due, and the gate asks again next frame. `lk_input`, after `read_input`, hashes the state,
+compares the other console's hash for tick - 2, sends this console's input for tick + 2
+(INPUT), and sets `pad`, `pad2`, `pad_new`, `pad2_new`, `touch_col` and `touch_row` to
+player 1's input for this tick (what was new worked out from that player's buttons the
+tick before), keeping player 2's in `lk_p2in`. While a thread of player 2's (`lk_thr2`) waits
+on a button, text box, choice, password, number or menu, the two are swapped, so player 2
+answers it. After the checks, `lk_p2_in` swaps player 2 in (its actor, slot 15, into slot 0
+with `F_PLAYER`; its input, trigger bits and `speed_acc`), `lk_pass` runs `move_player`,
+`check_triggers`, `check_talk`, `check_tap` and `check_keys`, and `lk_p2_out` swaps back and
+marks the threads that started meanwhile as player 2's. With no player in the scene, only
+the input is swapped, and `lk_pass` checks taps and buttons. Player 2's actor is spawned
+(player 1's copied, 16 pixels right, `A_PAL` `$F8`) the first tick a scene with a player
+runs.
+
+**A fade in** (`fx_in`) runs one tick itself, before the main loop, so the scene is drawn as it
+fades. That tick asks `lk_gate` too: ungated, the consoles ran it with different inputs and
+desynced on going to another room.
+
+**Cost.** In a game with link play, the engine's banks take 305 bytes more (`layout.rs`
+allows `LINK_ENGINE_EXTRA`, 320, over the budget), and the link bank 2,582 bytes of its
+4,096. A tick with the link closed costs the far calls and a few compares. Lockstep costs a
+hash of 48 bytes and the swaps a tick.
+
+`crates/gc-studio/tests/link.rs` pairs two consoles with COMplete's `PairClock` and
+`Cable`: they find each other, take seats, join and run in lockstep for ten seconds with no
+bad packet, lost byte or desync; pulling the cable loses the link on both at once and goes
+to the lost scene; a lone console sends its HELLOs (checked byte for byte), and B gives up
+and sends nothing more; another build, then another game, refuses to pair; a sample effect
+is silent while linked (Timer0 the UART's, the DAC off) and plays once `link.close` runs.
+Both players move, the same on both consoles; a slow cable makes ticks wait and they stay in
+step; a lost burst of input is asked for again; a desync is caught; player 2 talks
+(`engine.who` 2) and only player 2 closes the text box; `examples/quest` plays for two and
+`examples/sticks` takes turns.
 
 ## Milestone 1 (2026-11-30)
 

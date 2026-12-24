@@ -4,10 +4,10 @@ Ready-made art for Game.com games: characters, enemies, objects, collectables, e
 backgrounds, stamps, scene templates and actors with their scripts, all original and drawn for the console's 200x160 screen and four shades. It is
 CC0 (`LICENSE`): use it in your games however you like.
 
-The editor has it built in (`crates/gc-editor/src/library.rs`): the kits' **+ Coin**, **+ Enemy**,
+The editor has it built in (`crates/gc-project/src/library.rs`): the kits' **+ Coin**, **+ Enemy**,
 **+ Key**, **+ Locked door**, **+ Heart** and **+ Sword** add their sprites from it, and the
 Library view and each sidebar kind's **+** browse it and add any asset, and New game's
-starters (`crates/gc-editor/src/starter.rs`) build a game from it (phase 23 in `docs/plan.md`).
+starters (`crates/gc-project/src/starter.rs`) build a game from it (phase 23 in `docs/plan.md`).
 Each `asset.json` lists its files and where they go in a project.
 
 | Folder | What |

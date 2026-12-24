@@ -110,6 +110,171 @@ fn the_sidebar_menu_deletes() {
     assert!(h.query_all_by_label_contains("Couldn't delete it").count() > 0, "a notice says why");
 }
 
+/// Right-click `row` in the sidebar, and choose `item` of its menu.
+fn menu(h: &mut Harness<App>, row: &str, item: &str) {
+    let at = h.get_by_label(row).rect().center();
+    h.get_by_label(row).click_secondary();
+    h.run();
+    // (The view beside it may have a button of the same name: the menu opens at the pointer.)
+    h.get_all_by_label(item).min_by_key(|n| n.rect().distance_to_pos(at) as i32).unwrap().click();
+    h.run();
+}
+
+/// Actors, objects and collectables have the same right-click menu as scenes and sprites; so
+/// have the views at the top and the headings, with what makes sense there.
+#[test]
+fn everything_in_the_sidebar_has_a_menu() {
+    let mut h = harness();
+    // A tall window: every row in sight.
+    h.set_size(egui::vec2(1200.0, 1600.0));
+    open_room(&mut h);
+    let actors = |h: &Harness<App>| -> Vec<String> {
+        let s = scene_by_id(h.state().project(), "sc_room").unwrap().scene;
+        s["actors"].as_object().unwrap().values().map(|a| a["name"].as_str().unwrap().to_owned()).collect()
+    };
+    let undo = |h: &mut Harness<App>| {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+        h.run();
+    };
+    let sel = |h: &Harness<App>| h.state().scene_ui().unwrap().sel.clone();
+
+    // An actor: a copy, its new name, and gone, with Undo.
+    menu(&mut h, "Old man, in Room", "Duplicate");
+    assert_eq!(actors(&h), ["Old man", "Old man 2"]);
+    assert!(matches!(sel(&h), Some(gc_editor::scene::Sel::Actor(a)) if a != "a_old_man"), "the copy is selected");
+    menu(&mut h, "Old man 2, in Room", "Rename");
+    assert!(h.get_by_label("New name").is_focused());
+    h.event(Event::Text("Guard".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(actors(&h), ["Old man", "Guard"]);
+    menu(&mut h, "Guard, in Room", "Delete");
+    assert_eq!(actors(&h), ["Old man"]);
+    assert_eq!(sel(&h), None, "nothing left selected");
+    assert!(h.query_all_by_label_contains("Deleted the actor Guard.").count() > 0);
+    undo(&mut h);
+    assert_eq!(actors(&h).len(), 2);
+    undo(&mut h);
+    undo(&mut h);
+    h.get_by_label("Old man, in Room").click_secondary();
+    h.run();
+    assert!(h.query_by_label("Save to My library").is_some() && h.query_by_label("Show in Explorer").is_some());
+    h.key_press(Key::Escape);
+    h.run();
+
+    // An object, from its heading's menu.
+    h.get_by_label("OBJECTS").click_secondary();
+    h.run();
+    h.get_all_by_label("New object").last().unwrap().click();
+    h.run();
+    let objects = |h: &Harness<App>| gc_editor::objects::all(h.state().project()).into_iter().map(|(_, o)| o["name"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    let name = objects(&h)[0].clone();
+    menu(&mut h, &format!("{name}, starts in Room"), "Duplicate");
+    let two = objects(&h);
+    assert_eq!(two.len(), 2);
+    assert!(two.iter().all(|n| n.len() <= 15) && two[0] != two[1], "{two:?}");
+    menu(&mut h, &format!("{}, starts in Room", two[1]), "Delete");
+    assert_eq!(objects(&h), [name]);
+
+    // A collectable: its kind, and the one placed.
+    h.get_by_label("COLLECTABLES").click_secondary();
+    h.run();
+    h.get_all_by_label("New collectable").last().unwrap().click();
+    h.run();
+    let kinds = |h: &Harness<App>| gc_editor::collectables::kinds(h.state().project()).into_iter().map(|(id, k)| (id, k["name"].as_str().unwrap().to_owned())).collect::<Vec<_>>();
+    let (id, name) = kinds(&h)[0].clone();
+    let placed = |h: &Harness<App>| gc_editor::collectables::total(h.state().project(), &id);
+    let one = scene_by_id(h.state().project(), "sc_room").unwrap().scene["collectables"].as_object().unwrap().values().next().unwrap().clone();
+    menu(&mut h, &format!("{name} 1, in Room at {}, {}", one["x"], one["y"]), "Duplicate");
+    assert_eq!(placed(&h), 2);
+    assert!(matches!(sel(&h), Some(gc_editor::scene::Sel::Collectable(_))));
+    menu(&mut h, &format!("{name} 1, in Room at {}, {}", one["x"], one["y"]), "Delete");
+    assert_eq!(placed(&h), 1);
+    menu(&mut h, &format!("Every {name}, 1 placed"), "Rename");
+    h.event(Event::Text("Ruby".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(kinds(&h)[0].1, "Ruby");
+    menu(&mut h, "Every Ruby, 1 placed", "Duplicate");
+    assert_eq!(kinds(&h).iter().map(|k| k.1.as_str()).collect::<Vec<_>>(), ["Ruby", "Ruby 2"]);
+    assert_eq!(h.state().view(), "settings");
+    menu(&mut h, "Every Ruby, 1 placed", "Delete");
+    assert_eq!(kinds(&h).len(), 1);
+    assert_eq!(placed(&h), 0, "and the one placed with it");
+    let b = gc_studio::build(&h.state().project().mem_files());
+    assert!(b.is_ok(), "{:?}", b.err().map(|f| f.errors));
+
+    // The views at the top.
+    for v in ["Game settings", "World", "Variables", "HUD", "Library"] {
+        h.get_all_by_role_and_label(egui::accesskit::Role::Button, v).next().unwrap().click_secondary();
+        h.run();
+        assert!(h.query_by_label("Open").is_some(), "{v} has a menu");
+        h.key_press(Key::Escape);
+        h.run();
+    }
+}
+
+/// A long comment or text box in a scene's script is cut short on its card: it doesn't push the
+/// inspector wide and the canvas out of sight.
+#[test]
+fn long_events_leave_the_inspector_its_width() {
+    let quest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/quest");
+    let mut h = Harness::builder().with_size((1200.0, 800.0)).with_max_steps(16).with_step_dt(1.0 / 60.0).wgpu().build_eframe(|_| {
+        let mut a = App::new(Some(quest));
+        a.without_speakers();
+        a
+    });
+    h.run();
+    h.get_by_label("Two players").click();
+    h.run();
+    h.run();
+    let menus: Vec<egui::Rect> = h.query_all_by_label("Event menu").map(|n| n.rect()).collect();
+    assert!(menus.len() >= 3, "its script's events are showing");
+    assert!(menus.iter().all(|r| r.right() <= 1200.0), "each card's menu is in the window: {menus:?}");
+    let left = h.query_all_by_label("Drag to move").map(|n| n.rect().left()).fold(f32::MAX, f32::min);
+    assert!(left > 700.0, "the inspector keeps to its side: it starts at {left}");
+    let _one = crate::RENDER.lock().unwrap_or_else(|e| e.into_inner());
+    if let Ok(img) = h.render() {
+        let _ = img.save(std::env::temp_dir().join("gcstudio-long-events.png"));
+    }
+}
+
+/// Play two: the keyboard plays the console last clicked, and each controller its own.
+#[test]
+fn play_two_has_one_set_of_keys() {
+    use gc_core::button;
+    let mut h = harness();
+    h.state_mut().play_two();
+    h.step();
+    let held = |h: &mut Harness<App>| {
+        h.step();
+        let s = h.state();
+        [s.console().unwrap().sys.bus().input().buttons, s.console2().unwrap().sys.bus().input().buttons]
+    };
+    // Past the consoles' start, where nothing is pressed for the player.
+    for _ in 0..900 {
+        h.step();
+        if h.state().console().unwrap().launched() && h.state().console2().unwrap().launched() {
+            break;
+        }
+    }
+    h.event(Event::Key { key: Key::Z, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
+    assert_eq!(held(&mut h), [button::A, 0], "player 1's to start with");
+    let at = h.get_by_label("Player 2's console's screen (the mouse is the stylus)").rect().center();
+    h.event(Event::PointerMoved(at));
+    h.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.step();
+    h.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    assert_eq!(held(&mut h), [0, button::A], "the console clicked");
+    assert!(h.query_by_label_contains("The keyboard plays player 2's console").is_some());
+    h.state_mut().pads.fake = Some(vec![button::LEFT, button::B]);
+    assert_eq!(held(&mut h), [button::LEFT, button::A | button::B], "a controller each");
+    h.state_mut().play_two();
+    assert_eq!(h.state().play_focus, 0, "a new Play starts at player 1's");
+}
+
 /// The right-click menu duplicates a scene or a sprite, opening the copy; Undo takes it away.
 #[test]
 fn the_sidebar_menu_duplicates() {

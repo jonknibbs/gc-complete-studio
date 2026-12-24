@@ -75,11 +75,7 @@ impl Default for Config {
 /// The editor's own folder in the user's config folder: the config, recovery copies and
 /// crash reports.
 pub fn dir() -> Option<PathBuf> {
-    let base = std::env::var_os("APPDATA")
-        .or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    Some(base.join("gcstudio"))
+    gc_project::studio_dir()
 }
 
 /// The user's config file.

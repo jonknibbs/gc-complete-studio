@@ -227,6 +227,14 @@ pub struct App {
     /// The project as last seen, and when it changed (seconds): builds wait for a pause.
     seen: Option<(Project, f64)>,
     console: Option<Console>,
+    /// Play two: player 2's console, and the cable from player 1's (once both play).
+    console2: Option<Console>,
+    link: Option<crate::play::Link>,
+    screen2: Option<egui::TextureHandle>,
+    /// The console the keyboard plays in Play two: 0 or 1, the one last clicked.
+    pub play_focus: usize,
+    /// The game controllers.
+    pub pads: crate::pads::Pads,
     /// Music or a sound effect playing in the editor.
     preview: Option<Preview>,
     /// The speakers, opened the first time something is previewed.
@@ -255,6 +263,8 @@ pub struct App {
     stamps: crate::outside::Stamps,
     watch: crate::outside::Watch,
     watching: Option<Project>,
+    /// How much of the project's `.gcstudio/journal.jsonl` has been followed, in bytes.
+    journal_seen: u64,
     /// Opens a picture in another program (tests put a recorder here).
     pub launcher: crate::outside::Launcher,
     /// Answers file dialogs: the OS's, or a test's (`commands.rs`).
@@ -352,6 +362,11 @@ impl App {
             usage: None,
             seen: None,
             console: None,
+            console2: None,
+            link: None,
+            screen2: None,
+            play_focus: 0,
+            pads: Default::default(),
             preview: None,
             audio: None,
             audition: Default::default(),
@@ -368,6 +383,7 @@ impl App {
             stamps: Default::default(),
             watch: Default::default(),
             watching: None,
+            journal_seen: 0,
             launcher: Box::new(crate::outside::launch),
             asker: Box::new(commands::ask_with_rfd),
             ran: vec![],
@@ -757,6 +773,7 @@ impl App {
         self.saved = dir.as_ref().map(|_| p.clone());
         self.base = Some(p.clone());
         self.stamps = dir.as_ref().map(|d| crate::outside::Stamps::of(d, &p)).unwrap_or_default();
+        self.journal_seen = dir.as_deref().map_or(0, journal_end);
         self.watching = None;
         self.history = History::new(p);
         if let Some(d) = &dir {
@@ -865,6 +882,9 @@ impl App {
                 self.say_done(if first { format!("Saved to {}.", dir.display()) } else { format!("Saved {}.", model::count(n, "file", "files")) });
                 self.saved = Some(self.project().clone());
                 self.stamps = crate::outside::Stamps::of(&dir, self.project());
+                if self.dir.as_deref() != Some(dir.as_path()) {
+                    self.journal_seen = journal_end(&dir);
+                }
                 self.watching = None;
                 self.config.remember(&dir, crate::recovery::now());
                 if let Some(r) = &mut self.recovery {
@@ -919,6 +939,41 @@ impl App {
         self.play_project(&self.project().clone());
     }
 
+    /// Play two: the game on two consoles joined by a link cable, side by side (link play).
+    pub fn play_two(&mut self) {
+        let p = self.project().clone();
+        self.play_project_two(&p);
+    }
+
+    fn play_project_two(&mut self, p: &Project) {
+        self.play_project(p);
+        let Some(Ok(b)) = &self.build else { return };
+        let (rom, linked) = (b.rom.clone(), b.label("lk_gate").is_some());
+        let Some(c) = &mut self.console else { return };
+        // No script trace: its breakpoints would stop the pair part way through a frame.
+        c.trace = None;
+        match Console::new(&self.bios(), &rom) {
+            Ok(c2) => {
+                self.console2 = Some(c2);
+                self.play_focus = 0;
+            }
+            Err(e) => self.say_error(format!("The second console couldn't start: {e}")),
+        }
+        if !linked {
+            self.tell(crate::theme::Tone::Warning, "This game has no link play: each console plays alone. Wait for player 2 (in Link) joins them.", None);
+        }
+    }
+
+    /// Read the system's game controllers while a game plays (the window does; tests don't).
+    pub fn open_controllers(&mut self) {
+        self.pads.open();
+    }
+
+    /// Player 2's console in Play two.
+    pub fn console2(&self) -> Option<&Console> {
+        self.console2.as_ref()
+    }
+
     /// Play from here: the game from `scene`, the player standing at x, y.
     pub fn play_from(&mut self, scene: &str, x: i64, y: i64) {
         let values = self.scene_ui.as_ref().map(|s| s.start_with.clone()).unwrap_or_default();
@@ -955,6 +1010,7 @@ impl App {
             return;
         }
         let Some(dir) = self.dir.clone() else { return };
+        self.follow_journal(&dir);
         // A JSON file that doesn't read (saved half-done, or broken) is left as it was until
         // it's saved again.
         let (changed, bad): (Vec<_>, Vec<_>) = self
@@ -999,6 +1055,55 @@ impl App {
             }
             None => self.say(note),
         }
+    }
+
+    /// Reload what `gcs` changed (the headless mode, an agent): each new line of the project's
+    /// journal names the files a command added, changed and removed. They're read as they
+    /// are on disk now, all in one step Undo takes back, with the lines' notes said.
+    pub fn follow_journal(&mut self, dir: &Path) {
+        let Ok(bytes) = std::fs::read(dir.join(gc_project::journal::JOURNAL)) else { return };
+        let seen = self.journal_seen as usize;
+        if bytes.len() < seen {
+            self.journal_seen = bytes.len() as u64; // started again (a new project's)
+            return;
+        }
+        // Whole lines only: a line being written is read next time.
+        let Some(end) = bytes[seen..].iter().rposition(|b| *b == b'\n') else { return };
+        self.journal_seen = (seen + end + 1) as u64;
+        let mut files = std::collections::BTreeSet::new();
+        let mut notes = vec![];
+        for line in bytes[seen..seen + end + 1].split(|b| *b == b'\n') {
+            let Ok(e) = serde_json::from_slice::<serde_json::Value>(line) else { continue };
+            for k in ["added", "changed", "removed"] {
+                files.extend(e[k].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_owned)));
+            }
+            if let Some(n) = e["note"].as_str().filter(|n| !n.is_empty()) {
+                notes.push(n.to_owned());
+            }
+        }
+        let was_saved = self.saved.as_ref().is_some_and(|s| s.same(self.project()));
+        let mut p = self.project().clone();
+        let mut saved = self.saved.clone();
+        let mut lost = false;
+        for f in &files {
+            let data = std::fs::read(dir.join(f)).ok();
+            lost |= self.saved.as_ref().and_then(|s| s.files.get(f)) != p.files.get(f);
+            p = p.with_file(f, data.clone());
+            saved = saved.map(|s| s.with_file(f, data));
+            self.stamps.note(dir, f);
+        }
+        if p.same(self.project()) || changed_paths(self.project(), &p).is_empty() {
+            return;
+        }
+        self.history.apply(p, None);
+        self.saved = if was_saved { Some(self.project().clone()) } else { saved };
+        self.watching = None;
+        self.stale_due = true;
+        let mut note = format!("An agent changed the project: {}. Undo takes it back.", notes.join("; "));
+        if lost {
+            note.push_str(" Your unsaved changes to those files were replaced: Undo brings them back.");
+        }
+        self.say(note);
     }
 
     /// Use this Aseprite (for tests: it isn't kept in the settings).
@@ -1049,6 +1154,8 @@ impl App {
 
     fn play_project(&mut self, p: &Project) {
         self.stop_preview();
+        self.console2 = None;
+        self.link = None;
         let Some(rom) = self.compile(p) else {
             self.build_stopped("Play");
             return;
@@ -1107,7 +1214,7 @@ impl App {
     }
 
     /// The BIOS Play uses: the user's dumps when they've chosen or we found them, otherwise
-    /// the studio's open BIOS.
+    /// the COMplete open BIOS.
     pub fn bios(&self) -> BiosChoice {
         if self.no_dumps {
             return BiosChoice::Open;
@@ -1218,11 +1325,13 @@ impl App {
 
     fn play_view(&mut self, ui: &mut Ui) {
         let dt = ui.input(|i| i.stable_dt) as f64;
-        let buttons = if ui.ctx().egui_wants_keyboard_input() {
-            0
-        } else {
-            ui.input(|i| KEYS.iter().filter(|(k, _)| i.key_down(*k)).fold(0, |b, (_, bit)| b | bit))
-        };
+        let keys = if ui.ctx().egui_wants_keyboard_input() { 0 } else { ui.input(|i| KEYS.iter().filter(|(k, _)| i.key_down(*k)).fold(0, |b, (_, bit)| b | bit)) };
+        // The controllers (read even behind another window, so nothing piles up, but not heard).
+        let mut pads = self.pads.held();
+        if !ui.input(|i| i.focused) {
+            pads.clear();
+        }
+        let [buttons, buttons2] = crate::pads::share(self.console2.is_some(), self.play_focus, keys, &pads);
         let p = self.project().clone();
         let Some(c) = &mut self.console else { return };
         let launched = c.launched();
@@ -1233,22 +1342,34 @@ impl App {
         match act {
             Some(PlayAct::Restart) => {
                 if let Some(q) = self.played.clone() {
-                    self.play_project(&q);
+                    if self.console2.is_some() {
+                        self.play_project_two(&q);
+                    } else {
+                        self.play_project(&q);
+                    }
                 }
             }
             Some(PlayAct::Screenshot) => self.save_screenshot(),
-            Some(PlayAct::Step) => c.step(buttons),
+            Some(PlayAct::Step) => match &mut self.console2 {
+                Some(c2) if c.launched() && c2.launched() => {
+                    crate::play::frame_two(c, c2, &mut self.link, buttons, buttons2);
+                }
+                _ => c.step(buttons),
+            },
             Some(PlayAct::Muted) => self.quiet(),
             None => {}
         }
         // (Restart may have failed to build: then it's the old console, still running.)
         let Some(c) = &mut self.console else { return };
         // The panel before the frame: it turns the script trace on, so a new Play's first
-        // frames are traced too (under the open BIOS the game starts in the first frame).
+        // frames are traced too (the open BIOS's start screen goes by in Play's first frame or two).
         let watch = egui::Panel::right("live-watch").resizable(true).default_size(crate::panel_sizes::size(ui, "live-watch", 240.0));
         let shown = watch.min_size(180.0).max_size(480.0).show(ui, |ui| live_watch(ui, c, &p));
         crate::panel_sizes::note(ui, "live-watch", 240.0, &shown.response, false);
-        c.advance(dt, buttons);
+        match &mut self.console2 {
+            Some(c2) => crate::play::advance_two(c, c2, &mut self.link, dt, buttons, buttons2),
+            None => c.advance(dt, buttons),
+        }
         // The game's sound, to the speakers unless muted (taken either way, so none piles up).
         let sound = c.sound();
         if !sound.is_empty()
@@ -1258,33 +1379,69 @@ impl App {
             o.push(&sound);
             self.play_sounding = true;
         }
-        let image = c.image();
+        let image = crate::play::image(c);
         match &mut self.screen {
             Some(t) => t.set(image, TextureOptions::NEAREST),
             None => self.screen = Some(ui.ctx().load_texture("screen", image, TextureOptions::NEAREST)),
         }
-        let launched = c.launched();
-        let progress = c.progress();
+        if let Some(c2) = &mut self.console2 {
+            c2.sound(); // (player 1's console is the one heard)
+            let image = crate::play::image(c2);
+            match &mut self.screen2 {
+                Some(t) => t.set(image, TextureOptions::NEAREST),
+                None => self.screen2 = Some(ui.ctx().load_texture("screen2", image, TextureOptions::NEAREST)),
+            }
+        }
+        let two = self.console2.is_some();
+        let launched = c.launched() && self.console2.as_ref().is_none_or(Console::launched);
+        let progress = c.progress().min(self.console2.as_ref().map_or(1.0, Console::progress));
         let lcd = self.play_lcd;
         ui.vertical_centered(|ui| {
             // A whole number of the screen's own pixels to each of the game's, so every pixel
-            // is the same size at any UI size; `scale` is that in points.
+            // is the same size at any UI size; `scale` is that in points. Play two shows the
+            // consoles side by side, player 1's on the left.
             use egui::emath::GuiRounding;
             let ppp = ui.pixels_per_point();
-            let fits = ((ui.available_width() / 200.0).min((ui.available_height() - 40.0) / 160.0) * ppp).floor();
+            let gap = if two { 16.0 } else { 0.0 };
+            let across = if two { 400.0 } else { 200.0 };
+            let fits = (((ui.available_width() - gap) / across).min((ui.available_height() - 40.0) / 160.0) * ppp).floor();
             let scale = fits.clamp(1.0, (4.0 * ppp).round()) / ppp;
-            let (space, resp) = ui.allocate_exact_size(egui::vec2(200.0 * scale, 160.0 * scale), egui::Sense::drag());
-            let rect = egui::Rect::from_min_size(space.min.round_to_pixels(ppp), space.size());
-            let tex = self.screen.as_ref().unwrap();
-            egui::Image::new((tex.id(), rect.size())).paint_at(ui, rect);
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "The console's screen (the mouse is the stylus)"));
-            if lcd && scale * ppp >= 3.0 {
-                lcd_grid(ui.painter(), rect, scale, ppp);
+            let size = egui::vec2(200.0 * scale, 160.0 * scale);
+            let mut screens = vec![];
+            let mut draw = |ui: &mut Ui, tex: &egui::TextureHandle, name: &str| {
+                let (space, resp) = ui.allocate_exact_size(size, egui::Sense::drag());
+                let rect = egui::Rect::from_min_size(space.min.round_to_pixels(ppp), space.size());
+                egui::Image::new((tex.id(), rect.size())).paint_at(ui, rect);
+                let name = name.to_owned();
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &name));
+                if lcd && scale * ppp >= 3.0 {
+                    lcd_grid(ui.painter(), rect, scale, ppp);
+                }
+                screens.push(egui::Response { rect, ..resp });
+            };
+            if two {
+                let width = 2.0 * size.x + gap;
+                ui.allocate_ui_with_layout(egui::vec2(width, size.y), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    draw(ui, self.screen.as_ref().unwrap(), "Player 1's console's screen (the mouse is the stylus)");
+                    draw(ui, self.screen2.as_ref().unwrap(), "Player 2's console's screen (the mouse is the stylus)");
+                });
+            } else {
+                draw(ui, self.screen.as_ref().unwrap(), "The console's screen (the mouse is the stylus)");
             }
-            let resp = egui::Response { rect, ..resp };
-            self.screen_rect = Some((rect, scale));
-            // The mouse is the stylus.
-            if let Some(c) = &mut self.console {
+            self.screen_rect = Some((screens[0].rect, scale));
+            if two {
+                // The keyboard plays the console last clicked: its screen has a border.
+                if let Some(k) = screens.iter().position(|r| r.is_pointer_button_down_on()) {
+                    self.play_focus = k;
+                }
+                let stroke = egui::Stroke::new(2.0, crate::theme::palette(ui).accent);
+                ui.painter().rect_stroke(screens[self.play_focus.min(1)].rect.expand(2.0), 2.0, stroke, egui::StrokeKind::Outside);
+            }
+            // The mouse is the stylus, on the screen it's on.
+            for (k, resp) in screens.iter().enumerate() {
+                let c = if k == 0 { self.console.as_mut() } else { self.console2.as_mut() };
+                let Some(c) = c else { continue };
                 match resp.interact_pointer_pos().filter(|_| resp.is_pointer_button_down_on()) {
                     Some(pos) => {
                         let x = ((pos.x - resp.rect.min.x) / scale).clamp(0.0, 199.0) as u32;
@@ -1295,10 +1452,15 @@ impl App {
                     None => {}
                 }
             }
-            if launched {
-                ui.weak("Arrows: D-pad, Z: A, X: B, C: C, V: D, Enter: the console's Pause, click: tap");
+            if !launched {
+                ui.add(egui::ProgressBar::new(progress).text("Starting the console...").desired_width(size.x));
+            } else if two {
+                ui.weak(format!(
+                    "The keyboard plays player {}'s console: click the other to play that. Arrows: D-pad, Z: A, X: B, C: C, V: D, Enter: Pause. Controllers: the first plays player 1's, the second player 2's",
+                    self.play_focus + 1
+                ));
             } else {
-                ui.add(egui::ProgressBar::new(progress).text("Starting the console...").desired_width(200.0 * scale));
+                ui.weak("Arrows: D-pad, Z: A, X: B, C: C, V: D, Enter: the console's Pause, click: tap");
             }
         });
         ui.ctx().request_repaint();
@@ -1605,4 +1767,9 @@ impl eframe::App for App {
             self.stop_preview(); // it may be of what's gone
         }
     }
+}
+
+/// The length of the project's journal in `dir`: what's there already isn't followed.
+fn journal_end(dir: &Path) -> u64 {
+    std::fs::metadata(dir.join(gc_project::journal::JOURNAL)).map_or(0, |m| m.len())
 }

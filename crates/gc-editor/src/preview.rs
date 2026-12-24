@@ -446,6 +446,23 @@ impl Preview {
 mod tests {
     use super::*;
 
+    /// Every preset is a sound effect the build takes, on its channel, played in a scene.
+    #[test]
+    fn every_preset_builds() {
+        let mut p = blank_project("T");
+        for name in music::SOUND_PRESETS {
+            let (q, id) = music::add_sound_preset(&p, name, name);
+            let v = music::find(&q, &id).unwrap().value;
+            assert!(!music::is_music(&v) && !music::channels(&v)[0].is_empty(), "{name}");
+            let noisy = matches!(name, "Hit" | "Explosion");
+            assert_eq!(v["channel"].as_u64() == Some(2), noisy, "{name} is on the noise channel");
+            let pq = preview_project(&q, &id, 0).unwrap();
+            assert!(gc_studio::build(&pq.mem_files()).is_ok(), "{name}");
+            p = q;
+        }
+        assert_eq!(music::all(&p, false).len(), music::SOUND_PRESETS.len());
+    }
+
     #[test]
     fn the_preview_cart_plays_the_sound_as_it_starts() {
         let (p, mu) = music::add_music(&blank_project("T"), "Theme");

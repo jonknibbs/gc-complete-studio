@@ -14,7 +14,7 @@ gcs studio build DIR -o out/game.tgc            # .sym, .map and .s are written 
 | `.tgc` | the cart image, both security checks passing |
 | `.sym` | every label, `BB:AAAA name`, as `gcs asm` writes |
 | `Build::usage` | code bytes, image banks, number variables and flags, each with its limit (the editor's budget bar) |
-| `.map` | JSON: each variable's RAM address (flags with their bit; a scene's variables with their `scene`, an actor's with its `scene` and `actor`, in its record), each scene's address, each event's address (`g_ev_<id>` labels), `playing` (where the engine keeps the scene playing, `cur_scene`) and `vm` (`next`, the VM's fetch, and `threads`). For the editor's live watch and script trace |
+| `.map` | JSON: each variable's RAM address (flags with their bit; a scene's variables with their `scene`, an actor's with its `scene` and `actor`, in its record), each scene's address, each scene's actors in the order of their RAM records (`actors`, from the second record: the first is the player's), each event's address (`g_ev_<id>` labels), `playing` (where the engine keeps the scene playing, `cur_scene`) and `vm` (`next`, the VM's fetch, and `threads`). For the editor's live watch and script trace |
 | `.s` | the generated assembly, for reading and debugging |
 
 Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.scripts.interact[2]: "v_x" doesn't exist`), and a build reports all the errors it can find, not just the first.
@@ -203,6 +203,27 @@ when left out, `group` 1 when left out) and talks with B; the `fly` and `zigzag`
 falling walkers in a platformer; and the diagonal directions `down_left`, `down_right`,
 `up_left`, `up_right` for `actor.launch` and the shot (`docs/engine.md`, Shmups).
 `examples/shmup` is a one-screen example.
+
+Behaviour (phase 33): movement `flee` walks away from the player while they are within 48 pixels (and falls in a platformer,
+as wander, follow and patrol do). A `patrol` with a `range` walks from where it starts that
+many pixels the way it faces and back (left out: only walls and ledges turn it), the range
+going in AMOVET's width byte. `notice` (`distance` 1-255, `movement` any type but `platform`,
+`ahead`, `returns` true when left out, `faster`) and the `notice` script become an ASENSE
+after the actor's AMOVET, the script compiled as `g_notice_<actor>`; a static actor that
+starts to move when it notices the player gets the default speed (ASPEED), and in a platformer
+it falls if either movement walks (`docs/engine.md`, Noticing the player).
+
+A `path` (`points`, 1-16 after where the actor starts, as its x and y are; `loop`: round
+rather than back the way it came) goes in the scene's data as `g_path_<actor>`: the points
+once round, for its hitbox's top-left, then `$8000` and the label (`scene_chunk`); its AMOVET
+(type 9) is followed by APATH to it. `points` are kept with any movement, for an
+`actor.set_movement` to `path`. An actor on a path can't wander, patrol or zigzag when it
+notices the player (they keep their state where a path keeps its point). `notice.giveUp`
+(1-60 seconds) is ASENSE's give-up byte, in 16-tick beats rounded up (`project::beats`).
+`actor.set_movement` (`movement`; `speed`, left out 0, the speed it has; `range` for a patrol,
+`width` for a zigzag) is an AMOVET, and for `path` an APATH to the actor's own path (an error
+if it has none, or for `$self` in a custom script); not for the player or as a platform. An
+expression `{ "actor", "near", "ahead" }` is ANEAR (`docs/engine.md`, Noticing the player).
 
 Touch: `pointclick` scenes (no player), `touchRegions` (cells of the 13x10 grid) with `tap`
 scripts, the scene's `touch` script for a tap outside them, `release` scripts (the scene's
@@ -604,7 +625,7 @@ Since milestone 5: the editor's kits and starters make HUD elements instead of `
 ## Background layers (phase 29)
 
 Decided on 2026-12-19 (phase 29, milestone 0, `docs/plan.md`) and built in the editor the same
-day (`crates/gc-editor/src/layers.rs`, the Layers section of the background view; the book's
+day (`crates/gc-project/src/layers.rs`; the Layers section of the background view; the book's
 Pictures and animation, Layers). Nothing here changes the compiler, the engine or a cart: **the editor flattens the layers into the
 background's `source` every time it saves**, and everything else reads `source` as before.
 
@@ -716,7 +737,7 @@ compiler writes the depth into each actor's record in the scene's data (a byte);
 no actor behind or in front in a platformer or shmup costs nothing more at run time.
 
 The editor's scene canvas draws the start, actors, collectables, objects and animated areas in
-the same order (`crates/gc-editor/src/depth.rs`).
+the same order (`crates/gc-project/src/depth.rs`).
 
 **Scenery in front (milestone 2).** A still prop with **`front: true`**
 (`schemas/scene.schema.json`) stands in front of the characters whose feet are above its foot
@@ -744,8 +765,36 @@ passes 30%.
 **Planned (milestone 4).** The library's tall pieces (trees, houses, fences, tables, pillars)
 get foot lines and **Stands in front** in a new revision.
 
+## Link play (phase 26)
+
+The design is `docs/link.md`, the engine's side `docs/engine.md`, Link play. Milestones 1
+and 2 (2026-12-22):
+
+- **Events**: `link.wait` (Wait for player 2), with an optional `lost` scene (to go to if B
+  gives up or the link is lost later), compiled to `LINK 0` with the scene and `LINK 1`;
+  `link.close` (back to one player), `LINK 2`; `link.turn` (Whose turn), with `player` 1 or
+  2, `LINK 4` or `LINK 5`.
+- **Engine values**: `engine.link` (the link's state, 0-6) and `engine.linked` (1 while
+  linked: `engine.link == 2`); `engine.who` (`LINK 3`: 1 or 2, whose the script is).
+- **Player 2's actor**: `$player2` in an actorRef is slot 15 (its sprite the player's). In a
+  game with link play, a scene's player, actors, animated areas and starting objects must
+  fit in 15 slots.
+- **Samples**: a game with link play and a sample warns that samples are silent while the
+  link is open.
+- **The build**: any of these sets `Gen::link`, and the game is built with `LINK = 1`: the
+  link bank (`engine/link.s`) in the save bank's other half, and the engine's link hooks.
+  `LK_PID` is the program id; `LK_HASH`, a CRC-16 of the generated source, which the build
+  adds at its end, tells builds apart, so two builds of a game refuse to pair.
+- A game without link play builds as before: `LINK = 0`, and no link bank.
+
 ## Tests
 
+- `crates/gc-studio/tests/link.rs`: two consoles on an emulated cable (COMplete's `PairClock`
+  and `Cable`): finding each other, taking seats and joining, lockstep with nothing lost,
+  pulling the cable, a lone console's HELLOs and B giving up, another game or build refusing
+  to pair, samples silent while linked (and the build's warning), both players moving the
+  same on both consoles, a slow cable, a lost input asked for again, a desync, player 2's
+  text box, `examples/quest` for two and `examples/sticks`' turns.
 - `crates/gc-studio/src/*`: the JSON parser, image conversion and dithering, the packer, text
   layout.
 - `crates/gc-studio/tests/animation.rs`: scripts' animations, frame events, signals and

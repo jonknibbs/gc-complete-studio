@@ -790,21 +790,4 @@ mod tests {
         assert!(find(&gone, &id).is_none());
         assert!(!gone.files.contains_key("sounds/boom.wav"), "the recording goes with it");
     }
-
-    /// Every preset is a sound effect the build takes, on its channel, played in a scene.
-    #[test]
-    fn every_preset_builds() {
-        let mut p = blank_project("T");
-        for name in SOUND_PRESETS {
-            let (q, id) = add_sound_preset(&p, name, name);
-            let v = find(&q, &id).unwrap().value;
-            assert!(!is_music(&v) && !channels(&v)[0].is_empty(), "{name}");
-            let noisy = matches!(name, "Hit" | "Explosion");
-            assert_eq!(v["channel"].as_u64() == Some(2), noisy, "{name} is on the noise channel");
-            let pq = crate::preview::preview_project(&q, &id, 0).unwrap();
-            built(&pq);
-            p = q;
-        }
-        assert_eq!(all(&p, false).len(), SOUND_PRESETS.len());
-    }
 }

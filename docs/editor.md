@@ -29,6 +29,16 @@ signed installers). Phase 8 handles packaging.
 
 ## Architecture
 
+What doesn't draw lives in `crates/gc-project` (phase 32, milestone 1; `docs/headless.md`), so
+`gcs` can run it without a window. That covers the project value, undo and every edit to the
+files: `project`, `history`, `model`, `expr`, `events`, `template` (with the kits),
+`starter`, `library`, `mylib`, `shelf`, `layers`, `stamps`, `props`, `depth`, `duplicate`,
+`assets`, `sprites`, `areas`, `music`, `hud`, `cart_icon`, and the data halves of
+`collectables`, `objects`, `walls` (the cells, shapes and clipboard text), `images` (the
+conversion), `paint` (the drawing), `walk` (the walking) and `play` (the console). The editor
+re-exports them, so `crate::model::...` reads the same in both crates. Its own files of those
+names hold only the window's half: panels, textures, the tools' keys and icons.
+
 ```
 crates/gc-editor
   project.rs   path -> bytes, values shared between versions; read and save folders
@@ -109,10 +119,11 @@ crates/gc-editor
   (`/actors/a_old_man/scripts/interact`). Pasted and duplicated events get new ids, nested
   ones too. An emptied script slot is removed, and so is an empty `scripts`.
 - **The BIOS.** Play and Preview use the console's BIOS dumps when they're found, and the
-  studio's open BIOS (`docs/bios.md`) otherwise, so they work with nothing to set up
-  (`play::BiosChoice`). Under the dumps the console boots to its menu and the Cartridge icon is
-  tapped; the open BIOS starts the game at once (counted as running after 30 frames, or when
-  Preview sees the engine's tick move). The toolbar's button says "BIOS: open" or "BIOS:
+  COMplete open BIOS (a release's images in `bios/complete/`, `docs/bios.md`) otherwise, so they
+  work with nothing to set up (`play::BiosChoice`). Under the dumps the console boots to its
+  menu and the Cartridge icon is tapped; the open BIOS, set to start slot 1, shows the cart's
+  start screen and runs it after `OPEN_START` (242) frames (counted as running 30 frames later,
+  or when Preview sees the engine's tick move). The toolbar's button says "BIOS: open" or "BIOS:
   yours". The editor looks for dumps in the emulator's ROM folder, or a folder you choose
   with that button, and remembers it in `%APPDATA%\gcstudio\config.json`
   (`~/.config/gcstudio` elsewhere), with the last project. Dumps are told apart by size,
@@ -302,8 +313,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   speed once a button is picked.
 - **Inspector**: the scene (name, background, delete; not the start scene), an actor (name,
   sprite, position, facing, solid, visible, its shades (as drawn, a silhouette, other shades,
-  or a flash), how it moves (stays put, wanders, follows the player, patrols, flies or zigzags
-  round the screen) and its speed (and a zigzag's sway),
+  or a flash), how it moves (stays put, wanders, follows the player, runs away from the player,
+  patrols, flies or zigzags round the screen) and its speed (and a zigzag's sway, a patrol's
+  **Between two points**), how it notices the player (Behaviour, below),
   its group and what runs its "when hit" (checkboxes: the player, groups 1-3), and what it says
   when talked to, in boxes split
   at blank lines, each shown under it as the console draws it ("On the console":
@@ -456,6 +468,11 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   here: its frames, converted to shades as the build converts them, in a PNG beside it that
   the editor lays out, with the animations, origins, durations and frame events kept; the
   Aseprite file stays in the folder, unused.
+- **Changes from an agent** (`App::follow_journal`, phase 32): the same thread watches the
+  project's `.gcstudio/journal.jsonl`, which `gcs` writes a line to for each change. A new
+  line's files (new and removed ones too) reload as one step Undo takes back, its note said.
+  A window with unsaved work says so (`ID.unsaved` beside its instance files), and `gcs`
+  won't write the project then without `--force` (`docs/headless.md`, milestone 5).
 - **The import window** opens for a PNG or JPEG background, a PNG sprite sheet and a pasted
   picture (Ctrl+V: a sprite in a sprite's view, else a background), before anything is added.
   The picture (left) and how the cart shows it (right) change together. **Size** (one screen,
@@ -956,6 +973,63 @@ them over the actors behind them as the cart will. The status bar's **Depth** me
 most pictures of scenery in front any scene shows at once (the engine keeps 17) and about how
 much of a frame drawing them over the actors may take; past 30% the build warns that the
 scene may slow down.
+
+### Behaviour (phase 33)
+
+A patrol's **Between two points** (Moving and hitting) gives it a far point: it walks from
+where it stands to there and back, still turned back early by walls. Selected, the canvas
+draws the route, the actor faint at the far point and a gold handle on it; dragging the handle
+sets the facing (across or up and down, whichever is further; across only in a platformer)
+and the distance, 1-255 pixels (`model::set_patrol_end`, one undo step a drag).
+**Runs away from the player** is the `flee` movement (within 48 pixels; the inspector says so).
+
+**Noticing the player** (its own section, open to start with) turns on `notice`: **Within** pixels (between their
+hitboxes), **Then it** (chases the player, runs away, stops where it is, wanders, patrols or
+flies), **Only sees what's in front of it**, **Twice as fast once it has seen them** and
+**Gives up when they get away, and goes back** (on by default). The canvas shades where it
+looks for the selected actor (`model::notice_box`: its hitbox grown by the distance, or the
+half in front), and its Scripts gain **When it notices the player**; unticking it drops both.
+**Gives up after a while** adds **After** (1-60 seconds, `notice.giveUp`). An actor on a path
+isn't offered wander or patrol there.
+
+**Walks a path: from point to point** (Moves) starts a path with one point 32 pixels the way the
+actor faces; **Add a point** adds one 32 pixels on, square to the last leg so it turns a
+corner, up to 16, and **Remove the last** takes one off (at least one stays). **Round** goes
+from the last point straight back to the start; off, back the way it came. The canvas draws
+the path from the actor through each point, the actor faint and numbered at each, and the
+handles drag them as a patrol's far point drags (`model::set_path_point`). Another movement
+keeps the points but takes them off the canvas, unless a Set movement event in the scene sends
+the actor along them (`model::walks_path`): then they are drawn fainter.
+
+**Set movement** (Actors events): the actor (not the player), **Movement** (any but the moving
+platform), **Change its speed** (off: the speed it has), and a patrol's **Between two points**
+or a zigzag's sway. Expressions gain `guard.near`, `guard.near(40)`, `guard.sees` and
+`guard.sees(40)` (`expr.rs`).
+
+`tests/editor/behaviour.rs` drives it in the window: a patrol's far point dragged to the left,
+noticing set to run away and look ahead, and the build's operands; then a path made, grown
+and its second point dragged, giving up after 5 seconds, a Set movement event in the notice
+script, and the build's operands.
+
+### Link play (phase 26, milestones 1 and 2)
+
+The events' **Link** group: **Wait for player 2** (`link.wait`), whose form picks the scene to
+go to if B gives up or the link is lost (**Stay here**: none), **Back to one player**
+(`link.close`) and **Whose turn** (`link.turn`, player 1 or 2). Expressions take
+`engine.linked`, `engine.link` and `engine.who`, and `player2` (player 2's actor,
+`$player2`) wherever an actor is picked.
+
+**Play two** (Game menu, Ctrl+F5) plays the game on two consoles joined by a cable, side by
+side, player 1's on the left (`play::advance_two`, COMplete's `PairClock` and `Cable`). Each
+starts its cart alone; once both play, player 2's console runs a few frames on its own (so
+the two aren't twins) and the cable goes in. The keyboard plays the console last clicked
+(`play_focus`, player 1's to start with; its screen has a border), as in COMplete, and the mouse
+taps the screen it is on. Game controllers (`pads.rs`, gilrs; opened by `main.rs`, so tests never
+see real ones) play too: the first player 1's console, the second player 2's, and in Play every
+one plays the one console. Player 1's console is the one heard and watched, and there is no script trace. Restart plays two
+again. A game without link play gets a notice that each console plays alone.
+`tests/editor/views.rs` presses keys and pretend controllers for both. `tests/editor/link.rs` makes the events and expressions, builds the project with the link
+bank, and links two consoles as Play two runs them; `keys.rs` runs Ctrl+F5.
 
 ### HUD (phase 27, milestone 4)
 

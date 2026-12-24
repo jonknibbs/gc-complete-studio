@@ -75,6 +75,9 @@ pub struct Gen<'a> {
     /// that an actor has the animation a script plays.
     pub sprite_anims: HashMap<String, Vec<String>>,
     pub actor_sprites: HashMap<String, String>,
+    /// The scene actors with a path (`movement.points`), which a Set movement event can
+    /// send along it.
+    pub actor_paths: HashSet<String>,
     pub player_sprite: String,
     /// Each sprite's hitbox width and height (a menu's cursor actor is centred by it).
     pub sprite_boxes: HashMap<String, (i32, i32)>,
@@ -101,6 +104,9 @@ pub struct Gen<'a> {
     /// Some printed text or menu is in a panel (`"box": true`): the build adds the panel
     /// sheet (engine::panel_sheet).
     pub panels: bool,
+    /// Some script uses link play (`link.*`, `engine.link`, `engine.linked`): the build has
+    /// the link bank (engine/link.s; docs/link.md).
+    pub link: bool,
     /// Said when using an object fits none of its Use table.
     pub use_text: String,
     /// Each kind of collectable's numbers (project.rs, expand_collectables).
@@ -147,6 +153,7 @@ impl<'a> Gen<'a> {
             signals: BTreeMap::new(),
             sprite_anims: HashMap::new(),
             actor_sprites: HashMap::new(),
+            actor_paths: HashSet::new(),
             player_sprite: String::new(),
             sprite_boxes: HashMap::new(),
             launch_sprites: HashMap::new(),
@@ -158,6 +165,7 @@ impl<'a> Gen<'a> {
             no_room_text: String::new(),
             use_tables: HashMap::new(),
             panels: false,
+            link: false,
             use_text: String::new(),
             collectables: BTreeMap::new(),
             hud_ids: HashMap::new(),
@@ -671,6 +679,49 @@ impl Sc<'_, '_, '_> {
                 self.b(a);
                 self.w(format!("${s:04X}"));
             }
+            "actor.set_movement" => {
+                // AMOVET (motion.s, mo_amovet), and for a path APATH to the actor's own.
+                use crate::project::MoveKind;
+                let an = e.req("actor")?;
+                let a = self.actor(&an)?;
+                if a == "0" || (a == "SELF" && self.cx.actor.is_none() && self.cx.custom.is_none()) {
+                    return Err(an.err("the player moves by the buttons: its movement can't be set"));
+                }
+                let mn = e.req("movement")?;
+                let kind = match MoveKind::named(mn.str()?) {
+                    Some(MoveKind::Platform) | None => return Err(mn.err(format!("an actor can't be set to move as \"{}\"", mn.str()?))),
+                    Some(k) => k,
+                };
+                let speed = match e.get("speed") {
+                    Some(sp) => crate::project::speed(&sp)?,
+                    None => 0,
+                };
+                let width = match kind {
+                    MoveKind::Patrol => e.opt_int_in("range", 1, 255)?.unwrap_or(0),
+                    MoveKind::Zigzag => e.opt_int_in("width", 1, 255)?.unwrap_or(crate::project::DEFAULT_SWAY as i64),
+                    _ => 0,
+                };
+                self.op("AMOVET", 0);
+                self.b(a);
+                self.b((kind as u8).to_string());
+                self.w(format!("${speed:04X}"));
+                self.b(width.to_string());
+                if kind == MoveKind::Path {
+                    let id = match an.str()? {
+                        "$self" => match (self.cx.actor, self.cx.custom) {
+                            (Some(id), None) => id,
+                            _ => return Err(an.err("a custom script can't tell whose path to take: name the actor")),
+                        },
+                        id => id,
+                    };
+                    if !self.g.actor_paths.contains(id) {
+                        return Err(mn.err(format!("\"{id}\" has no path: give it one in its scene (its movement, Path)")));
+                    }
+                    self.op("APATH", 0);
+                    self.b(a);
+                    self.w(format!("g_path_{id}"));
+                }
+            }
             "actor.remove" => {
                 let an = e.req("actor")?;
                 let a = self.actor(&an)?;
@@ -760,6 +811,42 @@ impl Sc<'_, '_, '_> {
                 self.b(column.map_or("$FF".into(), |c| c.to_string()));
                 self.b(row.to_string());
                 self.b((ink | if boxed { 2 } else { 0 }).to_string());
+            }
+            "link.wait" => {
+                // LINK 0 opens the link (with the scene to go to if it's lost), LINK 1 waits
+                // while it searches (engine/link.s, lk_op).
+                self.g.link = true;
+                let lost = match e.get("lost") {
+                    None => "0".to_owned(),
+                    Some(s) => {
+                        let id = s.str()?;
+                        let Sym::Scene(label) = self.sym(&s, id)? else {
+                            return Err(s.err(format!("\"{id}\" is not a scene")));
+                        };
+                        label
+                    }
+                };
+                self.op("LINK", 0);
+                self.b("0");
+                self.w(lost);
+                self.op("LINK", 0);
+                self.b("1");
+            }
+            "link.close" => {
+                self.g.link = true;
+                self.op("LINK", 0);
+                self.b("2");
+            }
+            "link.turn" => {
+                // LINK 4 or 5: this script is player 1's or player 2's (engine/link.s, lk_op).
+                self.g.link = true;
+                let n = e.req("player")?;
+                let player = n.int()?;
+                if !(1..=2).contains(&player) {
+                    return Err(n.err("player is 1 or 2"));
+                }
+                self.op("LINK", 0);
+                self.b((3 + player).to_string());
             }
             "hud.show" | "hud.hide" => {
                 let id = match e.get("element") {
@@ -1283,10 +1370,15 @@ impl Sc<'_, '_, '_> {
         }
     }
 
-    fn actor(&self, n: &N) -> Result<&'static str, String> {
+    fn actor(&mut self, n: &N) -> Result<&'static str, String> {
         Ok(match n.str()? {
             "$self" => "SELF",
             "$player" => "0",
+            "$player2" => {
+                // Player 2's actor in link play (engine/ram.s LK_P2_SLOT).
+                self.g.link = true;
+                "15"
+            }
             id => match self.sym(n, id)? {
                 Sym::Actor { scene, index } if Some(scene.as_str()) == self.cx.scene => {
                     // Leaked strings stay small: one per actor index.
@@ -1302,7 +1394,7 @@ impl Sc<'_, '_, '_> {
     /// in a custom script, which any actor may call).
     fn sprite_of(&self, n: &N) -> Result<Option<String>, String> {
         Ok(match n.str()? {
-            "$player" => Some(self.g.player_sprite.clone()),
+            "$player" | "$player2" => Some(self.g.player_sprite.clone()),
             "$self" if self.cx.custom.is_some() => None,
             "$self" => match self.cx.actor {
                 Some(a) => self.g.actor_sprites.get(a).cloned(),
@@ -1429,7 +1521,27 @@ impl Sc<'_, '_, '_> {
             self.w("g_save");
             return Ok(());
         }
+        if name == "linked" {
+            // 1 while linked to player 2's console (LK_ON), else 0.
+            self.g.link = true;
+            self.op("ENGINE", 1);
+            self.b("ENGINE_LINK");
+            self.push_const(2);
+            self.alu("EQ");
+            return Ok(());
+        }
+        if name == "link" {
+            self.g.link = true;
+        }
+        if name == "who" {
+            // 1 or 2: the player whose action started this script (LINK 3, engine/link.s).
+            self.g.link = true;
+            self.op("LINK", 1);
+            self.b("3");
+            return Ok(());
+        }
         let op = match name {
+            "link" => "ENGINE_LINK",
             "touch_col" => "ENGINE_TOUCH_COL",
             "touch_row" => "ENGINE_TOUCH_ROW",
             "touch_held" => "ENGINE_HELD",
@@ -1591,7 +1703,7 @@ impl Sc<'_, '_, '_> {
         if let Some(Ok(id)) = e.get("var").map(|v| v.str()) {
             return matches!(self.g.syms.get(id), Some(Sym::Flag(_)));
         }
-        e.get("object").is_some() || matches!(e.get("op").map(|o| o.str()), Some(Ok("==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or" | "not")))
+        e.get("object").is_some() || (e.get("actor").is_some() && e.get("near").is_some()) || matches!(e.get("op").map(|o| o.str()), Some(Ok("==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or" | "not")))
     }
 
     /// A condition: any value, tested against 0.
@@ -1727,6 +1839,15 @@ impl Sc<'_, '_, '_> {
         }
         if let Some(a) = e.get("actor") {
             let a = self.actor(&a)?;
+            if let Some(d) = e.get("near") {
+                // 1 if the player is within near pixels of it (and in front of it, ahead).
+                let px = d.int_in(0, 255)?;
+                self.op("ANEAR", 1);
+                self.b(a);
+                self.b(px.to_string());
+                self.b(if e.opt_bool("ahead", false)? { "1" } else { "0" });
+                return Ok(());
+            }
             let p = e.req("prop")?;
             let prop = match p.str()? {
                 "x" => "0",

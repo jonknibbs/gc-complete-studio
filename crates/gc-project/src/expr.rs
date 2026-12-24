@@ -57,12 +57,13 @@ pub struct Scope {
 /// Words that can't be variable names.
 pub const KEYWORDS: [&str; 13] =
     ["and", "or", "not", "min", "max", "abs", "rnd", "true", "false", "self", "player", "engine", "this"];
-const PROPS: [&str; 4] = ["x", "y", "direction", "visible"];
-const ENGINE: [&str; 11] = ["scene", "room", "tick", "touch_col", "touch_row", "touch_held", "tap", "choice", "saved", "level", "carried"];
+pub const PROPS: [&str; 6] = ["x", "y", "direction", "visible", "near", "sees"];
+pub const ENGINE: [&str; 14] =
+    ["scene", "room", "tick", "touch_col", "touch_row", "touch_held", "tap", "choice", "saved", "level", "carried", "linked", "link", "who"];
 /// What an object can be asked: where it is, and whether it was picked in the inventory.
-const OBJECT_PROPS: [&str; 6] = ["carried", "here", "gone", "used", "near", "in"];
+pub const OBJECT_PROPS: [&str; 6] = ["carried", "here", "gone", "used", "near", "in"];
 /// What a kind of collectable can be asked: how many.
-const KIND_PROPS: [&str; 4] = ["taken", "total", "left", "here"];
+pub const KIND_PROPS: [&str; 4] = ["taken", "total", "left", "here"];
 /// `key.near` without a distance: within this many pixels of the player.
 pub const NEAR: i64 = 16;
 
@@ -127,6 +128,7 @@ impl Scope {
             s.actors.push(("self".into(), "$self".into(), "this actor".into()));
         }
         s.actors.push(("player".into(), "$player".into(), "the player".into()));
+        s.actors.push(("player2".into(), "$player2".into(), "player 2 (link play)".into()));
         if let Some(sc) = &scene {
             for (id, a) in sc.scene["actors"].as_object().into_iter().flatten() {
                 let name = a["name"].as_str().unwrap_or(id);
@@ -158,6 +160,7 @@ impl Scope {
         match r {
             "$self" => "self".into(),
             "$player" => "player".into(),
+            "$player2" => "player2".into(),
             _ => self.actors.iter().find(|a| a.1 == r).map_or_else(|| format!("?{r}"), |a| a.0.clone()),
         }
     }
@@ -450,6 +453,15 @@ impl Parser<'_> {
             if !PROPS.contains(&prop.as_str()) {
                 return Err(format!("actors have {}, not \"{prop}\"", PROPS.join(", ")));
             }
+            if prop == "near" || prop == "sees" {
+                // Whether the player is within so many pixels of it (sees: and in front of it).
+                let px = self.pixels(&prop)?;
+                let mut v = json!({ "actor": a.1, "near": px });
+                if prop == "sees" {
+                    v["ahead"] = true.into();
+                }
+                return Ok(v);
+            }
             return Ok(json!({ "actor": a.1, "prop": prop }));
         }
         if let Some(v) = self.scope.vars.iter().find(|v| v.name == n) {
@@ -462,7 +474,7 @@ impl Parser<'_> {
             return Ok(json!({ "const": sc.0 }));
         }
         if self.scope.actors.iter().any(|a| a.0 == n) {
-            return Err(format!("\"{n}\" is an actor: use {n}.x, {n}.y, {n}.direction or {n}.visible"));
+            return Err(format!("\"{n}\" is an actor: use {n}.x, {n}.y, {n}.direction, {n}.visible, {n}.near or {n}.sees"));
         }
         if self.scope.kinds.iter().any(|k| k.0 == n) {
             return Err(format!("\"{n}\" is a kind of collectable: use {n}.taken, {n}.total, {n}.left or {n}.here"));
@@ -475,6 +487,20 @@ impl Parser<'_> {
 }
 
 impl Parser<'_> {
+    /// After `near` or `sees`: `(24)`, the pixels, or NEAR without.
+    fn pixels(&mut self, what: &str) -> Result<i64, String> {
+        if !self.eat("(") {
+            return Ok(NEAR);
+        }
+        let Some(Tok::Num(n)) = self.peek().cloned() else { return Err(format!("{what} takes a number of pixels: {what}(24)")) };
+        self.at += 1;
+        if !(0..=255).contains(&n) {
+            return Err(format!("{what} is 0 to 255 pixels"));
+        }
+        self.expect(")")?;
+        Ok(n)
+    }
+
     /// After `key.`: where object `id` is, or whether it was picked in the inventory.
     fn object(&mut self, id: String, prop: &str) -> Result<Value, String> {
         Ok(match prop {
@@ -482,19 +508,7 @@ impl Parser<'_> {
             "here" => json!({ "object": id, "in": "here" }),
             "gone" => json!({ "object": id, "in": "nowhere" }),
             "used" => json!({ "object": id, "used": true }),
-            "near" => {
-                let mut px = NEAR;
-                if self.eat("(") {
-                    let Some(Tok::Num(n)) = self.peek().cloned() else { return Err("near takes a number of pixels: near(24)".into()) };
-                    self.at += 1;
-                    if !(0..=255).contains(&n) {
-                        return Err("near is 0 to 255 pixels".into());
-                    }
-                    px = n;
-                    self.expect(")")?;
-                }
-                json!({ "object": id, "near": px })
-            }
+            "near" => json!({ "object": id, "near": self.pixels("near")? }),
             "in" => {
                 self.expect("(")?;
                 let Some(Tok::Name(s)) = self.peek().cloned() else { return Err("in takes a scene: in(garden)".into()) };
@@ -575,7 +589,14 @@ fn write(v: &Value, scope: &Scope, min: u8, out: &mut String) {
         return;
     }
     if let Some(a) = v["actor"].as_str() {
-        out.push_str(&format!("{}.{}", scope.actor_ident(a), v["prop"].as_str().unwrap_or("?")));
+        let what = match v["near"].as_i64() {
+            Some(px) => {
+                let w = if v["ahead"] == true { "sees" } else { "near" };
+                if px == NEAR { w.to_owned() } else { format!("{w}({px})") }
+            }
+            None => v["prop"].as_str().unwrap_or("?").to_owned(),
+        };
+        out.push_str(&format!("{}.{what}", scope.actor_ident(a)));
         return;
     }
     if let Some(o) = v["object"].as_str() {
@@ -739,6 +760,15 @@ mod tests {
         assert_eq!(p("player.x"), json!({ "actor": "$player", "prop": "x" }));
         assert_eq!(p("old_man.y >= self.y"), json!({ "op": ">=", "args": [{ "actor": "a_old_man", "prop": "y" }, { "actor": "$self", "prop": "y" }] }));
         assert_eq!(p("!met_old_man && visits > 2"), p("not met_old_man and visits > 2"));
+        // Whether the player is near an actor (phase 33): within 16 pixels, or as many as given;
+        // sees, in front of it too.
+        assert_eq!(p("old_man.near"), json!({ "actor": "a_old_man", "near": NEAR }));
+        assert_eq!(p("old_man.sees(40) and not self.near(8)"), json!({ "op": "and", "args": [{ "actor": "a_old_man", "near": 40, "ahead": true }, { "op": "not", "args": [{ "actor": "$self", "near": 8 }] }] }));
+        for t in ["old_man.near", "old_man.near(40)", "old_man.sees", "self.sees(0)"] {
+            assert_eq!(print(&p(t), &s), t);
+        }
+        assert!(parse("old_man.near(300)", &s).unwrap_err().contains("0 to 255"));
+        assert!(parse("old_man.sees(x)", &s).unwrap_err().contains("sees(24)"));
         assert_eq!(p("engine.tick"), json!({ "engine": "tick" }));
         assert_eq!(p("engine.choice"), json!({ "engine": "choice" }));
         // A scene by its name, to compare with engine.scene.

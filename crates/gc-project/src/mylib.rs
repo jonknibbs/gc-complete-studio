@@ -33,7 +33,7 @@ fn kind_of(folder: &str) -> Option<&'static str> {
 
 /// The default folder: in the editor's own folder.
 pub fn default_dir() -> Option<std::path::PathBuf> {
-    Some(crate::config::dir()?.join("library"))
+    Some(crate::studio_dir()?.join("library"))
 }
 
 fn write(dir: &Path, rel: &str, data: &[u8]) -> Result<(), String> {
