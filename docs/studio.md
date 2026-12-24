@@ -794,7 +794,8 @@ and 2 (2026-12-22):
 
 Milestones 0, the design, 1, bursts (2026-12-22), 2, emitters, weather and walls, and 3,
 pictures and the budget (2026-12-24); the engine's side is
-`docs/engine.md`, Particles. The plan is `docs/plan.md`, phase 24. 
+`docs/engine.md`, Particles. The plan is `docs/plan.md`, phase 24.
+
 **The files.** An effect is `particles/<name>.json`, checked by
 `schemas/particles.schema.json`:
 
@@ -803,7 +804,7 @@ pictures and the budget (2026-12-24); the engine's side is
   "format": "gcs-particles", "version": 1, "id": "fx_spark", "name": "Spark",
   "shape": { "frames": [{ "shade": 3, "size": 3 }, { "shade": 2, "size": 2 }], "ticks": 4 },
   "burst": 8,
-  "from": { "kind": "point", "dx": 0, "dy": -4 },
+  "start": { "kind": "point", "dx": 0, "dy": -4 },
   "direction": 0, "spread": 32, "speed": [1.0, 2.5],
   "gravity": 0.125, "drag": 4,
   "life": [12, 20],
@@ -823,7 +824,7 @@ pictures and the budget (2026-12-24); the engine's side is
   ticks. `gravity` is -4 to 4, `speed` 0 to 16.
 - `burst`: how many particles a burst makes (1-16). An emitter adds `every` (ticks between
   bursts, 1-255, 10 left out) and `count` (bursts in all, 0 for ever, the default).
-- `from`: `point` (the place or the actor's middle, moved by `dx`, `dy`), `box` (`w`, `h`
+- `start`: `point` (the place or the actor's middle, moved by `dx`, `dy`), `box` (`w`, `h`
   around it, 16 each left out) or `top` (a line across the top of the camera's view: rain and
   snow, which stay in the view as it scrolls and end below it).
 - `direction` (0-31, 0 is up, 8 right: the engine's table of 32), `spread` (0-32, the
@@ -847,7 +848,7 @@ pictures and the budget (2026-12-24); the engine's side is
 
 `engine.particles` is the particles alive (`ENGINE 10`). A scene's **weather**,
 `"weather": "fx_snow"` (the effect's id), starts an emitter of that effect with the scene
-(`PART 7`); its `from` must be `top`. At most 4 emitters run at once, the weather among them.
+(`PART 7`); its `start` must be `top`. At most 4 emitters run at once, the weather among them.
 
 **The build.** Any of these sets `Gen::particles`, and the game is built with `PARTICLES =
 1`: the particle bank, the effects' table and their pictures, and the engine's hooks. The

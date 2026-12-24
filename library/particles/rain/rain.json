@@ -1,0 +1,40 @@
+{
+  "format": "gcs-particles",
+  "version": 1,
+  "id": "fx_rain",
+  "name": "Rain",
+  "source": "particles/rain.png",
+  "import": {
+    "colourOrder": [
+      "#ffffff",
+      "#aaaaaa",
+      "#555555",
+      "#000000"
+    ]
+  },
+  "shape": {
+    "frames": [
+      {
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "w": 8,
+          "h": 8
+        }
+      }
+    ],
+    "ticks": 4
+  },
+  "burst": 1,
+  "every": 6,
+  "start": {
+    "kind": "top"
+  },
+  "direction": 17,
+  "spread": 0,
+  "speed": [
+    3.4,
+    4.4
+  ],
+  "life": 60
+}

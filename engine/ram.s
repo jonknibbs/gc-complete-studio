@@ -642,6 +642,7 @@ PA_SEED = $ACE1                 ; pa_rng at each scene's start
 ; An emitter (EM_SIZE bytes), started by a script or a scene's weather: a burst of its effect
 ; every PE_EVERY ticks, until its bursts run out, a script stops it or its actor is gone.
 EM_MAX = 4                      ; emitters at once
+LAND_AIR = 8                    ; ticks in the air that make coming down a landing (pa_lands)
 EM_FX = 0                       ; its effect + 1 (0: free)
 EM_ACT = 1                      ; the actor it follows (its address, a word; 0: none)
 EM_X = 3                        ; where it is in the world, or from its actor's place (word)
@@ -665,5 +666,7 @@ pa_dr:      .ds 6               ; pa_draw: x, y, w, h on the screen, the source'
                                 ;   pa_emit: the actor to follow (word)
 pa_held:    .ds 1               ; pa_tick: not 0 while the game is paused or the text box open
 pa_em:      .ds EM_SIZE * EM_MAX
+pa_land:    .ds 1               ; a platformer scene's landing: the effect + 1 (0: none)
+pa_air:     .ds 1               ;   ticks the player has been in the air (255 at most)
 pa_end:
         .endif

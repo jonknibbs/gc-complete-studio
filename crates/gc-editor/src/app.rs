@@ -48,6 +48,8 @@ enum View {
     Library,
     /// The game's HUD (None), or a scene's own (phase 27).
     Hud(Option<String>),
+    /// A particle effect (`particles_ui.rs`).
+    Particles(String),
     Scene(String),
     /// A custom script, by id.
     Script(String),
@@ -83,6 +85,8 @@ enum Dialog {
     NewScript(String),
     /// New music (true) or a new sound effect (false), its name, and (an effect) the preset.
     NewSound(bool, String, usize),
+    /// A new particle effect: its name.
+    NewEffect(String),
     /// Importing a MIDI file: the tracks for each channel, and what changes.
     ImportMidi(Box<MidiImport>),
     /// A new background: its name, its size in screens across and down, and its shade.
@@ -204,6 +208,7 @@ pub struct App {
     scene_ui: Option<SceneUi>,
     sprite_ui: Option<SpriteUi>,
     hud_ui: Option<crate::hud_ui::HudUi>,
+    particles_ui: Option<crate::particles_ui::ParticlesUi>,
     background_ui: Option<BackgroundUi>,
     music_ui: Option<MusicUi>,
     world_ui: WorldUi,
@@ -345,6 +350,7 @@ impl App {
             scene_ui: None,
             sprite_ui: None,
             hud_ui: None,
+            particles_ui: None,
             background_ui: None,
             music_ui: None,
             world_ui: WorldUi::default(),
@@ -442,6 +448,7 @@ impl App {
             View::Hud(Some(id)) => format!("hud:{id}"),
             View::Scene(id) => format!("scene:{id}"),
             View::Script(id) => format!("script:{id}"),
+            View::Particles(id) => format!("particles:{id}"),
             View::Sprite(id) => format!("sprite:{id}"),
             View::Background(id) => format!("background:{id}"),
             View::Music(id) => match music::find(self.project(), id) {
@@ -656,6 +663,7 @@ impl App {
                     self.go(match kind {
                         Kind::Sprite => View::Sprite(id),
                         Kind::Background => View::Background(id),
+                        Kind::Particles => View::Particles(id),
                     });
                 }
             }
@@ -687,6 +695,7 @@ impl App {
                 self.go(match kind {
                     Kind::Sprite => View::Sprite(id),
                     Kind::Background => View::Background(id),
+                    Kind::Particles => View::Particles(id),
                 });
             }
             Err(e) => self.say_error(format!("Couldn't import {file}: {e}")),
@@ -695,7 +704,8 @@ impl App {
 
     fn pick_import(&mut self, kind: Kind) {
         let (title, exts): (&str, &[&str]) = match kind {
-            Kind::Sprite => ("Import a sprite (PNG or Aseprite)", &["png", "aseprite", "ase"]),
+            // (A particle effect takes its sheet in its own view.)
+            Kind::Sprite | Kind::Particles => ("Import a sprite (PNG or Aseprite)", &["png", "aseprite", "ase"]),
             Kind::Background => ("Import a background (a PNG or JPEG)", &["png", "jpg", "jpeg"]),
         };
         match assets_ui::pick_file(title, exts) {
@@ -706,6 +716,10 @@ impl App {
     }
 
     /// The HUD view's state (tests).
+    pub fn particles_ui(&self) -> Option<&crate::particles_ui::ParticlesUi> {
+        self.particles_ui.as_ref()
+    }
+
     pub fn hud_ui(&self) -> Option<&crate::hud_ui::HudUi> {
         self.hud_ui.as_ref()
     }
@@ -1282,6 +1296,16 @@ impl App {
         {
             self.sprite_ui = Some(SpriteUi::new(id));
         }
+        if let View::Particles(id) = &v
+            && self.particles_ui.as_ref().is_none_or(|s| &s.id != id)
+        {
+            let file = crate::particles::find(self.project(), id).map(|a| a.v).unwrap_or_default();
+            // The scene behind stays as chosen.
+            let behind = self.particles_ui.take().and_then(|s| s.behind);
+            let mut st = crate::particles_ui::ParticlesUi::new(id, &file);
+            st.behind = behind;
+            self.particles_ui = Some(st);
+        }
         if let View::Background(id) = &v
             && self.background_ui.as_ref().is_none_or(|s| &s.id != id)
         {
@@ -1300,6 +1324,7 @@ impl App {
             View::Sprite(id) => assets::find(p, Kind::Sprite, id).is_some(),
             View::Background(id) => assets::find(p, Kind::Background, id).is_some(),
             View::Music(id) => music::find(p, id).is_some(),
+            View::Particles(id) => crate::particles::find(p, id).is_some(),
             View::Hud(Some(id)) => model::scene_by_id(p, id).is_some(),
             View::Settings | View::World | View::Variables | View::Library | View::Hud(None) => true,
         }
@@ -1670,6 +1695,15 @@ impl eframe::App for App {
                         self.go(View::Scene(id));
                     }
                 }
+                View::Particles(id) => {
+                    let file = crate::particles::find(self.project(), &id).map(|a| a.v).unwrap_or_default();
+                    let st = self.particles_ui.get_or_insert_with(|| crate::particles_ui::ParticlesUi::new(&id, &file));
+                    if crate::particles_ui::show(ui, &mut self.history, &mut self.images, st) {
+                        self.deleted(&View::Particles(id));
+                    } else if let Some(path) = st.paint.save_stamp.take() {
+                        self.save_stamp_to_my_library(&path);
+                    }
+                }
                 View::Script(id) => {
                     if variables::custom(ui, &mut self.history, &mut self.scripts, &id) {
                         self.deleted(&View::Script(id));
@@ -1737,6 +1771,10 @@ impl eframe::App for App {
                     let st = self.scene_ui.get_or_insert_with(|| SceneUi::new(&id));
                     let note = scene::show(ui, &mut self.history, &mut self.images, st, &mut self.scripts);
                     let from = st.play_from.take();
+                    if let Some(fx) = st.open_effect.take() {
+                        self.go(View::Particles(fx));
+                        return;
+                    }
                     if let Some(which) = st.open_hud.take() {
                         self.go(View::Hud(which));
                         return;

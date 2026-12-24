@@ -446,7 +446,7 @@ op_part:
         cmp r7, #5
         br z, .go
         cmp r7, #7
-        br z, .go
+        br nc, .go              ; 7 and 8: nothing more
         call vm_actor
         cmp r7, #6
         br z, .go

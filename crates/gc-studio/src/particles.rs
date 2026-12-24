@@ -192,7 +192,7 @@ pub fn load(file: &str, n: &N) -> Result<Effect, String> {
     if frames.is_empty() {
         return Err(shape.err("an effect has a frame at least"));
     }
-    let (from, dx, dy) = match n.get("from") {
+    let (from, dx, dy) = match n.get("start") {
         Some(f) => {
             let side = |k: &str| f.opt_int_in(k, 1, 255);
             let kind = f.opt_str("kind")?.unwrap_or("point");

@@ -6,6 +6,7 @@ asset.json (library/README.md):
     library/sprites/<category>/<slug>/   <slug>.png, <slug>.json (gcs-sprite), asset.json
     library/backgrounds/<slug>/          <slug>.png, <slug>.json (gcs-background), asset.json
     library/stamps/<set>/                a PNG a stamp, asset.json
+    library/particles/<slug>/            <slug>.json (gcs-particles), <slug>.png if drawn, asset.json
     library/scenes/<slug>/               <slug>.json (gcs-scene: a background's walls), asset.json
 
 A sprite's picture is the editor's own layout ("layout": "frames"): a row per animation
@@ -25,6 +26,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from px import T  # noqa: E402
 import sprites_art  # noqa: E402
 import bg_art  # noqa: E402
+import particles_art  # noqa: E402
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), '..'))
 GREYS = [255, 170, 85, 0]
@@ -439,6 +441,7 @@ def main():
         shutil.rmtree(os.path.join(ROOT, d), ignore_errors=True)
     write_sprites()
     write_backgrounds()
+    particles_art.write()
     os.makedirs(os.path.join(ROOT, 'sheet'), exist_ok=True)
     sprite_sheet(os.path.join(ROOT, 'sheet', 'sprites.png'))
     background_sheet(os.path.join(ROOT, 'sheet', 'backgrounds.png'))

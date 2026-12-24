@@ -137,7 +137,8 @@ OP_PART = 87                    ; which, an effect, then (1, 4 and 6) an actor: 
                                 ; (pop y, x), 1 an actor, 2 the last touch; an emitter at 3 a
                                 ; point (pop y, x), 4 an actor, following it, 7 nowhere (a
                                 ; scene's weather); stop the emitters of the effect ($FF:
-                                ; of any), 5 all or 6 an actor's
+                                ; of any), 5 all or 6 an actor's; 8 a platformer scene's
+                                ; landing: a burst at the player's feet each time they land
         .if PARTICLES
 VM_OP_COUNT = 88                ; PART only with particles (and 86 a placeholder without LINK)
         .else

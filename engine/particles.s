@@ -72,8 +72,8 @@ pa_scene:
         br nz, .clr
         mov pa_alive, r2
         movw rr0, #pa_em
-.clre:  mov (rr0)+, r2
-        cmpw rr0, #pa_em + EM_SIZE * EM_MAX
+.clre:  mov (rr0)+, r2          ; and no landing (pa_land, pa_air)
+        cmpw rr0, #pa_end
         br nz, .clre
         movw rr0, #PA_SEED
         movw pa_rng, rr0
@@ -91,11 +91,17 @@ pa_op:
         br z, pa_stop
         cmp r7, #6
         br z, pa_stop
+        cmp r7, #8
+        br z, .land
         cmp r7, #7
         jmp nz, pa_emit
         movw rr0, #0            ; weather: its effect starts at the view's top, wherever it is
         movw rr2, #0
         jmp pa_emit
+.land:  inc r9
+        mov r0, r9
+        mov pa_land, r0
+        ret
 .touch: movw rr2, #pa_tx        ; the middle of the cell last touched, moved by the camera
         mov r0, touch_col
         add r3, r0
@@ -466,10 +472,43 @@ pa_tick:
         call pa_emitter
 .enext: addw rr10, #EM_SIZE
         dbnz r5, .e
+        call pa_lands
         popw rr12
         popw rr10
         pop r6
         pop r5
+        ret
+
+; A platformer scene's landing effect (pa_land): a burst at the player's feet as they come
+; down to something solid after LAND_AIR ticks or more in the air (a step down is no landing,
+; nor is a ladder). Uses rr0-rr2, r4, r9 and rr10.
+pa_lands:
+        mov r0, pa_land
+        cmp r0, #0
+        br z, .ret
+        mov r1, pa_air
+        movw rr10, #actors      ; the player
+        mov r2, A_CLIMB(rr10)
+        cmp r2, #0
+        br nz, .zero
+        mov r2, A_GROUND(rr10)
+        cmp r2, #0
+        br nz, .down
+        inc r1
+        br z, .ret              ; 255 stays
+        mov pa_air, r1
+.ret:   ret
+.down:  cmp r1, #LAND_AIR
+        br c, .zero
+        dec r0
+        mov r9, r0
+        mov r0, A_XH(rr10)
+        mov r1, A_X(rr10)
+        mov r2, A_YH(rr10)
+        mov r3, A_Y(rr10)
+        call pa_burst
+.zero:  clr r0
+        mov pa_air, r0
         ret
 
 ; A tick of the emitter at rr10: a burst when its time comes. It stops when its bursts run out

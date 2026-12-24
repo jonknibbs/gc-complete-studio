@@ -91,6 +91,8 @@ pub struct SceneUi {
     pub follow: Option<(String, String)>,
     /// Set by Edit the HUD: the HUD view to open, the game's (None) or the scene's own.
     pub open_hud: Option<Option<String>>,
+    /// Open this particle effect (the weather's Edit).
+    pub open_effect: Option<String>,
 }
 
 impl SceneUi {
@@ -115,6 +117,7 @@ impl SceneUi {
             props: Default::default(),
             follow: None,
             open_hud: None,
+            open_effect: None,
         }
     }
 
@@ -2238,6 +2241,10 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                         .response
                 });
                 hud_row(ui, h, p, &sid, scene, st);
+                effect_row(ui, h, p, &sid, scene, st, true);
+                if scene["type"] == "platformer" {
+                    effect_row(ui, h, p, &sid, scene, st, false);
+                }
                 let count = |k: &str| scene[k].as_object().map_or(0, |o| o.len());
                 // In words a newcomer has: doors apart from other triggers, touch regions only
                 // where there are any (or the scene is point and click).
@@ -2327,6 +2334,36 @@ fn hud_row(ui: &mut Ui, h: &mut History, p: &Project, sid: &str, scene: &Value, 
     if c == Choice::Game && hud::of_scene(p, scene).is_none() && model::project_json(p)["hud"].is_object() {
         ui.weak("The game's HUD isn't shown on scenes of this type (the HUD view's types).");
     }
+}
+
+/// The scene's weather (an effect that falls from the top of the view), or a platformer's
+/// landing (one at the player's feet as they land): none, the game's, or one of the
+/// library's, added as it's chosen.
+fn effect_row(ui: &mut Ui, h: &mut History, p: &Project, sid: &str, scene: &Value, st: &mut SceneUi, weather: bool) {
+    let (key, label, edit, tip) = if weather {
+        ("weather", "Weather", "Edit the weather", "Particles that fall over the whole scene from its start: rain, snow or leaves from the library, or an effect of yours that starts along the top of the screen")
+    } else {
+        ("landing", "Landing", "Edit the landing", "Particles at the player's feet each time they land from a jump or a fall: the library's Dust, or an effect of yours")
+    };
+    let cur = scene[key].as_str().unwrap_or("").to_owned();
+    crate::theme::row(ui, label, |ui| {
+        let r = ComboBox::from_id_salt(("scene-effect", key))
+            .selected_text(if cur.is_empty() { "None".to_owned() } else { crate::particles::name(p, &cur) })
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(cur.is_empty(), "None").clicked() && !cur.is_empty() {
+                    h.apply(crate::particles::set_of_scene(p, sid, key, None), None);
+                }
+                if let Some((q, fx)) = crate::particles_ui::pick(ui, p, &cur, weather) {
+                    h.apply(crate::particles::set_of_scene(&q, sid, key, Some(&fx)), None);
+                }
+            })
+            .response
+            .on_hover_text(tip);
+        if !cur.is_empty() && ui.button(edit).clicked() {
+            st.open_effect = Some(cur.clone());
+        }
+        r
+    });
 }
 
 /// Scene kinds (scene.schema.json, type), as the inspector names them.

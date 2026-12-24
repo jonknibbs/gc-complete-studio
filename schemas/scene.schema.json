@@ -32,7 +32,11 @@
       "default": false
     },
     "weather": {
-      "description": "A particle effect (particles/) that falls from the scene's start: an emitter of it, whose from is top. Stop emitter with the effect ends it.",
+      "description": "A particle effect (particles/) that falls from the scene's start: an emitter of it, whose start is top. Stop emitter with the effect ends it.",
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "landing": {
+      "description": "Platformers: a particle effect (particles/) that bursts at the player's feet each time they land after 8 ticks or more in the air: dust.",
       "$ref": "common.schema.json#/$defs/id"
     },
     "background": { "$ref": "common.schema.json#/$defs/id" },

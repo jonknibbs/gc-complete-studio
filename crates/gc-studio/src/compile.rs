@@ -935,7 +935,7 @@ fn particle_loads(p: &Project, scene_actors: &[Vec<ActorRec>], r: &mut Report) -
         // One started again where it already is starts over: the same effect, actor and place
         // is one emitter ("$self": the actor whose script it is).
         let mut emitters: Vec<&particles::Effect> = fx(s.weather.as_ref().map(|w| json::Value::Str(w.clone())).as_ref()).into_iter().collect();
-        let mut bursts: Vec<&particles::Effect> = vec![];
+        let mut bursts: Vec<&particles::Effect> = fx(s.landing.as_ref().map(|w| json::Value::Str(w.clone())).as_ref()).into_iter().collect();
         let mut seen = vec![];
         for sc in &from {
             let mut evs = vec![];
@@ -1348,11 +1348,22 @@ fn scene_scripts(g: &mut Gen, s: &project::Scene, nglobal: usize, hud_when: Opti
         match g.effects.get(w) {
             None => r.error(&s.file, format!("/weather: there is no particle effect \"{w}\"")),
             Some(_) if !g.falling.contains(w) => {
-                r.error(&s.file, format!("/weather: \"{w}\" doesn't start along the top of the view (its \"from\" is \"top\" for weather)"));
+                r.error(&s.file, format!("/weather: \"{w}\" doesn't start along the top of the view (its \"start\" is \"top\" for weather)"));
             }
             Some(fx) => {
                 g.particles = true;
                 pro.push(format!("OP_PART, 7, {fx}"));
+            }
+        }
+    }
+    if let Some(l) = &s.landing {
+        match g.effects.get(l) {
+            None => r.error(&s.file, format!("/landing: there is no particle effect \"{l}\"")),
+            Some(_) if g.falling.contains(l) => r.error(&s.file, format!("/landing: \"{l}\" is weather: it starts along the top of the view, not at the player's feet")),
+            Some(_) if s.kind != SceneKind::Platformer => r.warn(&s.file, "/landing: only a platformer's player lands".to_owned()),
+            Some(fx) => {
+                g.particles = true;
+                pro.push(format!("OP_PART, 8, {fx}"));
             }
         }
     }

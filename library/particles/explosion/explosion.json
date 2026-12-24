@@ -1,0 +1,46 @@
+{
+  "format": "gcs-particles",
+  "version": 1,
+  "id": "fx_explosion",
+  "name": "Explosion",
+  "shape": {
+    "frames": [
+      {
+        "shade": 3,
+        "size": 6
+      },
+      {
+        "shade": 3,
+        "size": 5
+      },
+      {
+        "shade": 2,
+        "size": 5
+      },
+      {
+        "shade": 2,
+        "size": 4
+      },
+      {
+        "shade": 1,
+        "size": 3
+      },
+      {
+        "shade": 1,
+        "size": 2
+      }
+    ],
+    "ticks": 4
+  },
+  "burst": 9,
+  "spread": 32,
+  "speed": [
+    0.4,
+    2.2
+  ],
+  "drag": 4,
+  "life": [
+    16,
+    26
+  ]
+}

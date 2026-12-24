@@ -117,7 +117,7 @@ pub struct Asset {
     /// It's in My library.
     pub mine: bool,
     pub name: String,
-    /// `sprite`, `background`, `stamps`, `scene`, `music` or `sound`.
+    /// `sprite`, `background`, `particles`, `stamps`, `scene`, `music` or `sound`.
     pub kind: String,
     /// One line on what it does (an actor's), from `about`.
     pub about: Option<String>,
@@ -372,6 +372,7 @@ pub fn heading(a: &Asset) -> &'static str {
         ("sprite", Some("effect")) => "Effects",
         ("sprite", Some("hud")) => "HUD pictures",
         ("sprite", _) => "Objects",
+        ("particles", _) => "Particles",
         ("background", _) => "Backgrounds",
         ("stamps", _) => "Stamps",
         ("scene", _) => "Scene templates",
@@ -382,7 +383,7 @@ pub fn heading(a: &Asset) -> &'static str {
 }
 
 /// The headings, in the order the Library view shows them.
-pub const HEADINGS: [&str; 11] = ["My library", "Characters", "Enemies", "Objects", "Collectables", "Effects", "HUD pictures", "Actors", "Backgrounds", "Stamps", "Scene templates"];
+pub const HEADINGS: [&str; 12] = ["My library", "Characters", "Enemies", "Objects", "Collectables", "Effects", "Particles", "HUD pictures", "Actors", "Backgrounds", "Stamps", "Scene templates"];
 
 fn json_part(a: &Asset) -> Result<Value, String> {
     let (bytes, _) = part(a, ".json").ok_or_else(|| format!("{} has no JSON file", a.id))?;
@@ -510,6 +511,7 @@ fn add_with(p: &Project, id: &str, ad: &mut Adding) -> Result<(Project, String),
     let (q, new) = match a.kind.as_str() {
         "sprite" => picture(&q, &a, Kind::Sprite, ids),
         "background" => picture(&q, &a, Kind::Background, ids),
+        "particles" => effect(&q, &a, ids),
         "scene" => scene(&q, &a, ad),
         "script" => script(&q, &a, ids),
         "actor" => Err(format!("{} is an actor: it's placed in a scene.", a.name)),
@@ -650,6 +652,29 @@ fn sound(p: &Project, a: &Asset, ids: &mut Vec<(String, String)>) -> Result<(Pro
         let (src, _) = assets::free_paths(&q, dir, &assets::stem_of(&name), "wav");
         q = q.with_file(&src, Some(wav));
         v["sample"] = src.into();
+    }
+    v["id"] = new.clone().into();
+    v["name"] = name.into();
+    v["from"] = from_of(a);
+    ids.push((old, new.clone()));
+    Ok((q.with_json(&path, &v), new))
+}
+
+/// A particle effect: its JSON and its sheet, if it has one, named to fit.
+fn effect(p: &Project, a: &Asset, ids: &mut Vec<(String, String)>) -> Result<(Project, String), String> {
+    let mut v = json_part(a)?;
+    let taken: Vec<String> = crate::particles::all(p).iter().map(|x| x.name().to_owned()).collect();
+    let name = if taken.contains(&a.name) { copy_name(&a.name, &taken) } else { a.name.clone() };
+    let old = v["id"].as_str().unwrap_or("").to_owned();
+    let new = fresh_if_taken(p, &old);
+    let mut q = p.clone();
+    let mut path = crate::music::file_for(p, "particles", &name);
+    if let Some((pic, to)) = picture_part(a) {
+        let ext = to.rsplit_once('.').map_or("png", |(_, e)| e);
+        let (src, json) = assets::free_paths(p, "particles", &assets::stem_of(&name), ext);
+        q = q.with_file(&src, Some(pic));
+        v["source"] = src.into();
+        path = json;
     }
     v["id"] = new.clone().into();
     v["name"] = name.into();

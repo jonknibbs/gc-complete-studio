@@ -79,6 +79,9 @@ pub const KINDS: &[Kind] = &[
     k("link.wait", "Wait for player 2", "Link"),
     k("link.close", "Back to one player", "Link"),
     k("link.turn", "Whose turn", "Link"),
+    k("particles.burst", "Particles burst", "Particles"),
+    k("particles.emit", "Start emitter", "Particles"),
+    k("particles.stop", "Stop emitter", "Particles"),
     k("sound.music", "Play music", "Sound"),
     k("sound.stop_music", "Stop the music", "Sound"),
     k("sound.effect", "Play a sound effect", "Sound"),
@@ -92,7 +95,7 @@ pub const KINDS: &[Kind] = &[
     k("raw.bytecode", "VM bytecode", "Other"),
 ];
 
-pub const GROUPS: [&str; 11] = ["Text", "Control", "Variables", "Actors", "Objects", "Scene", "Input", "Link", "Sound", "Save", "Other"];
+pub const GROUPS: [&str; 12] = ["Text", "Control", "Variables", "Actors", "Objects", "Scene", "Input", "Link", "Particles", "Sound", "Save", "Other"];
 
 pub fn kind(ty: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.ty == ty)
@@ -121,6 +124,13 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
         "save.if_saved" | "password.enter" => json!({ "then": [] }),
         "sound.music" => json!({ "music": model::music(p).first().and_then(|m| m["id"].as_str()).unwrap_or("") }),
         "sound.effect" => json!({ "sound": model::sound_effects(p).first().and_then(|m| m["id"].as_str()).unwrap_or("") }),
+        "particles.burst" | "particles.emit" => {
+            let fx = crate::particles::all(p);
+            // Not weather: it falls from the top of the view, whoever makes it.
+            let e = fx.iter().find(|e| !crate::particles::falls(&e.v)).or(fx.first()).map_or("", |e| e.id()).to_owned();
+            json!({ "effect": e, "actor": actor })
+        }
+        "particles.stop" => json!({}),
         "control.loop" => json!({ "count": 3, "body": [] }),
         "control.while" => json!({ "condition": 0, "body": [] }),
         "control.wait" => json!({ "ticks": 30 }),
@@ -414,6 +424,23 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
             let name = all.iter().find(|m| m["id"] == id).and_then(|m| m["name"].as_str()).map_or_else(|| format!("?{id}"), str::to_owned);
             format!("Play {what} {name}")
         }
+        "particles.burst" | "particles.emit" => {
+            let name = crate::particles::name(p, e["effect"].as_str().unwrap_or(""));
+            let at = if e["at"] == "touch" {
+                "where the stylus touches".to_owned()
+            } else if e["actor"].is_string() {
+                actor()
+            } else {
+                format!("{}, {}", x("x"), x("y"))
+            };
+            if ty == "particles.burst" { format!("Burst of {name} at {at}") } else { format!("Start {name} at {at}") }
+        }
+        "particles.stop" => match (e["effect"].as_str(), e["actor"].is_string()) {
+            (Some(id), true) => format!("Stop {} on {}", crate::particles::name(p, id), actor()),
+            (Some(id), false) => format!("Stop every {}", crate::particles::name(p, id)),
+            (None, true) => format!("Stop the particles on {}", actor()),
+            (None, false) => "Stop every emitter".into(),
+        },
         "sound.stop_music" => "Stop the music".into(),
         "save.save" => "Save the game".into(),
         "save.load" => "Load the save".into(),
@@ -1022,6 +1049,8 @@ mod tests {
         let q = crate::assets::update(&q, crate::assets::Kind::Sprite, "sp_old_man", |s| {
             s["animations"]["idle"]["facings"]["all"][0]["events"] = json!([{ "type": "signal", "name": "blink" }]);
         });
+        // ...and the particle events, an effect.
+        let (q, _) = crate::particles::add_effect(&q, "Spark");
         // ...and the level events, a level.
         let mut pj = model::project_json(&q);
         pj["levels"] = json!({ "list": [{ "scene": "sc_room", "x": 40, "y": 40 }] });

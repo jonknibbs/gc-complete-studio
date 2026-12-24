@@ -72,7 +72,8 @@
     "burst": { "description": "Particles a burst makes.", "type": "integer", "minimum": 1, "maximum": 16, "default": 1 },
     "every": { "description": "An emitter's: ticks from one burst to the next.", "type": "integer", "minimum": 1, "maximum": 255, "default": 10 },
     "count": { "description": "An emitter's: its bursts in all, 0 for ever.", "type": "integer", "minimum": 0, "maximum": 65535, "default": 0 },
-    "from": {
+    "from": { "$ref": "common.schema.json#/$defs/from" },
+    "start": {
       "description": "Where they start, moved by dx and dy pixels: point (the point, or the actor's middle), box (anywhere in a box w by h around it) or top (weather: anywhere along the top of the camera's view, wherever the burst is; they stay in the view as the camera moves across, and end below it).",
       "type": "object",
       "properties": {

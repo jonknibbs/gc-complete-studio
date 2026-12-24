@@ -34,6 +34,8 @@ impl Asset {
 pub enum Kind {
     Sprite,
     Background,
+    /// A particle effect (`particles.rs`): its picture is its particle sheet.
+    Particles,
 }
 
 impl Kind {
@@ -41,6 +43,7 @@ impl Kind {
         match self {
             Kind::Sprite => "sprites",
             Kind::Background => "backgrounds",
+            Kind::Particles => "particles",
         }
     }
 }
@@ -238,7 +241,7 @@ pub fn make_drawn(p: &Project, kind: Kind, id: &str) -> Result<Project, String> 
         .unwrap();
     let data = p.files.get(&old).ok_or("The picture is missing.")?.to_vec();
     let src = format!("{stem}.png");
-    let transparent = kind == Kind::Sprite;
+    let transparent = kind != Kind::Background;
     let mut np = p.with_file(&old, None).with_file(&kept, Some(data)).with_file(&src, Some(gc_studio::image::encode_png(&pens, transparent)));
     let mut v = a.v.clone();
     v["source"] = src.into();
@@ -513,6 +516,7 @@ pub fn replace_source(p: &Project, kind: Kind, id: &str, file: &str, data: &[u8]
     let Some(a) = find(p, kind, id) else { return Err("It's gone.".into()) };
     match kind {
         Kind::Background => check_background(file, data, &a.v["import"])?,
+        Kind::Particles => return crate::particles::import_sheet(p, id, file, data),
         Kind::Sprite => {
             if is_aseprite(a.source()) != is_aseprite(file) {
                 return Err(if is_aseprite(a.source()) {
@@ -557,6 +561,7 @@ pub fn delete(p: &Project, kind: Kind, id: &str) -> Result<Project, String> {
     let uses = match kind {
         Kind::Sprite => sprite_uses(p, id),
         Kind::Background => background_uses(p, id),
+        Kind::Particles => crate::particles::uses(p, id),
     };
     if !uses.is_empty() {
         return Err(format!("It's used by {}: change those first.", uses.join(", ")));
@@ -573,7 +578,7 @@ pub fn delete(p: &Project, kind: Kind, id: &str) -> Result<Project, String> {
         }
     }
     let src = a.source().to_owned();
-    let shared = [Kind::Sprite, Kind::Background].iter().any(|&k| all(&next, k).iter().any(|o| o.source() == src))
+    let shared = src.is_empty() || [Kind::Sprite, Kind::Background, Kind::Particles].iter().any(|&k| all(&next, k).iter().any(|o| o.source() == src))
         || project_json(&next)["cart"]["icon"]["source"] == src.as_str();
     let mut next = if shared { next } else { next.with_file(&src, None) };
     // A layered background's layer pictures go too, unless another background uses them.

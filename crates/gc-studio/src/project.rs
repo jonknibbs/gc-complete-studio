@@ -331,6 +331,8 @@ pub struct Scene {
     pub show_name: Option<Script>,
     /// `weather`: the particle effect an emitter makes from the scene's start.
     pub weather: Option<String>,
+    /// `landing`: the particle effect a platformer's player makes at their feet on landing.
+    pub landing: Option<String>,
     pub update: Option<Script>,
     pub kind: SceneKind,
     pub touch_regions: Vec<TouchRegion>,
@@ -1808,6 +1810,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
         init: slot("init"),
         show_name,
         weather: n.opt_str("weather")?.map(str::to_owned),
+        landing: n.opt_str("landing")?.map(str::to_owned),
         update: slot("update"),
         kind,
         touch_regions,

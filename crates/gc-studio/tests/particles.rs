@@ -22,7 +22,7 @@ const SPARK: &str = r#"{ "format": "gcs-particles", "version": 1, "id": "fx_spar
 
 /// A still dot that lives 255 ticks, 4 pixels above where it's put.
 const DOT: &str = r#"{ "format": "gcs-particles", "version": 1, "id": "fx_dot", "name": "Dot",
-  "shape": { "frames": [{ "shade": 3, "size": 2 }] }, "from": { "dx": 0, "dy": -4 },
+  "shape": { "frames": [{ "shade": 3, "size": 2 }] }, "start": { "dx": 0, "dy": -4 },
   "speed": 0, "life": 255 }"#;
 
 /// The one-screen scene of `common::project`, with no walls.
@@ -304,7 +304,7 @@ fn later(events: &str) -> String {
 /// Smoke: 2 puffs every 7 ticks from a 20x6 box, rising; 6 bursts in all.
 const SMOKE: &str = r#"{ "format": "gcs-particles", "version": 1, "id": "fx_smoke", "name": "Smoke",
   "shape": { "frames": [{ "shade": 1, "size": 4 }, { "shade": 2, "size": 2 }], "ticks": 9 }, "burst": 2, "every": 7, "count": 6,
-  "from": { "kind": "box", "w": 20, "h": 6, "dy": -3 }, "spread": 3, "speed": [0.25, 0.75], "gravity": -0.0078125, "life": [15, 35] }"#;
+  "start": { "kind": "box", "w": 20, "h": 6, "dy": -3 }, "spread": 3, "speed": [0.25, 0.75], "gravity": -0.0078125, "life": [15, 35] }"#;
 
 #[test]
 fn an_emitter_makes_its_bursts_as_the_preview_says() {
@@ -364,7 +364,7 @@ fn walls_stop_particles_or_turn_them_back() {
 
 /// Snow: one flake every 6 ticks along the top, drifting down.
 const SNOW: &str = r#"{ "format": "gcs-particles", "version": 1, "id": "fx_snow", "name": "Snow",
-  "shape": { "frames": [{ "shade": 3, "size": 2 }] }, "every": 6, "from": { "kind": "top" },
+  "shape": { "frames": [{ "shade": 3, "size": 2 }] }, "every": 6, "start": { "kind": "top" },
   "direction": 16, "spread": 3, "speed": [1.0, 2.0], "life": 255 }"#;
 
 #[test]
