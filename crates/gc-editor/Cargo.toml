@@ -22,6 +22,7 @@ cpal = "0.15"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 egui = "0.37"
 midir = "0.11.2"
+gilrs = "0.11"
 
 [dev-dependencies]
 # tests/schemas.rs: a new project's files against schemas/ (draft 2020-12).

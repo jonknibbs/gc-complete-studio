@@ -36,6 +36,7 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             let mut app = App::new(open);
             app.enable_preferences();
+            app.open_controllers();
             // A My library window: no game, so not among the games' windows or recovered.
             if let Some(e) = lib {
                 app.start_my_library(e);

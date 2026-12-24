@@ -802,9 +802,10 @@ fn canvas(
             painter.rect_filled(rect(handle), 0.0, gold);
             route_handles.push((id.clone(), None, handle));
         }
-        // A path (or the points kept for a Set movement event's): from where it starts to each
-        // point, and back round or the way it came; fainter when it doesn't walk it yet.
-        let points = model::path_points(a);
+        // A path: from where it starts to each point, and back round or the way it came; fainter
+        // when only a Set movement event sends it along it. Points merely kept (it moves another
+        // way now) aren't drawn.
+        let points = if model::walks_path(scene, id) { model::path_points(a) } else { vec![] };
         if !points.is_empty() {
             let walks = a["movement"]["type"] == "path";
             let (dir, anim) = (a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
@@ -1647,6 +1648,9 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     } else if scene["type"] == "platformer" {
                         ui.weak("In a platformer it walks left and right, and falls.");
                     }
+                    if mv == "flee" {
+                        ui.weak("It stands until the player is within 48 pixels, and runs until they aren't. For another distance, choose Stays put here and Runs away under Noticing the player, below.");
+                    }
                     if mv == "patrol" {
                         let mut between = a["movement"]["range"].is_i64();
                         if ui
@@ -1719,7 +1723,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     set(h, "hitBy", &|a| a["hitBy"] = v.clone());
                 }
             });
-            crate::theme::section(ui, "Noticing the player", a["notice"].is_object(), |ui| {
+            crate::theme::section(ui, "Noticing the player", true, |ui| {
                 let mut on = a["notice"].is_object();
                 if ui
                     .checkbox(&mut on, "It notices the player when they come close")

@@ -22,7 +22,7 @@ use crate::theme;
 #[derive(Default)]
 pub struct Sidebar {
     filter: String,
-    renaming: Option<(View, String)>,
+    renaming: Option<(Thing, String)>,
     /// The rename field is new: give it the keyboard, the name selected.
     focus: bool,
     pub(super) picker: crate::picker::Picker,
@@ -30,6 +30,21 @@ pub struct Sidebar {
 
 /// Things in a game before the filter box shows.
 const FILTER_FROM: usize = 16;
+
+/// What a row of the tree is.
+#[derive(Clone, PartialEq)]
+enum Thing {
+    /// Something with a view of its own.
+    View(View),
+    /// An actor: its scene, its id.
+    Actor(String, String),
+    /// An object: the scene to show it in, its id.
+    Object(String, String),
+    /// A kind of collectable.
+    Kind(String),
+    /// A collectable placed: its scene, its id.
+    Collectable(String, String),
+}
 
 /// A row of the tree.
 struct Item {
@@ -58,23 +73,19 @@ struct Kind_ {
 enum Ask {
     Go(View),
     New(&'static str),
-    Rename(View, String),
-    StartRename(View, String),
-    Duplicate(View),
-    Delete(View),
+    /// Show it: its view, its scene with it selected, or Game settings at it.
+    Open(Thing),
+    Rename(Thing, String),
+    StartRename(Thing, String),
+    Duplicate(Thing),
+    Delete(Thing),
     Show(String),
     TakeOut(String),
     AddToGame(String),
     SaveToMyLibrary(String),
     Update(String),
-    /// Select an actor of a scene: the scene opened, the actor chosen.
-    Actor(String, String),
-    /// Select an object: its scene opened, the object chosen.
-    Object(String, String),
-    /// A kind of collectable: Game settings opened at its settings.
-    Kind(String),
-    /// Select a collectable: its scene opened, it chosen.
-    Collectable(String, String),
+    /// An actor of a scene, kept in My library.
+    SaveActor(String, String),
     /// A new kind of collectable, then Game settings opened at it to name it.
     NewKind(crate::collectables::NewKind),
 }
@@ -175,9 +186,19 @@ impl App {
                     continue;
                 }
                 let on = self.view == v && self.console.is_none();
-                if row(ui, glyph, name, name, on, None).clicked() {
-                    ask = Some(Ask::Go(v));
+                let r = row(ui, glyph, name, name, on, None);
+                if r.clicked() {
+                    ask = Some(Ask::Go(v.clone()));
                 }
+                r.context_menu(|ui| {
+                    if ui.button("Open").clicked() {
+                        ask = Some(Ask::Go(v.clone()));
+                    }
+                    // (The libraries aren't in the game's folder.)
+                    if v != View::Library {
+                        show_item(ui, self.dir.is_some(), "project.json", &mut ask);
+                    }
+                });
             }
             let mut kinds = self.kinds();
             if lib {
@@ -248,6 +269,16 @@ impl App {
                 let state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true);
                 let (_, _, body) = state
                     .show_header(ui, |ui| {
+                        // Under the heading's words, so a right-click anywhere on it has its menu.
+                        ui.style_mut().interaction.selectable_labels = false;
+                        let whole = ui.interact(ui.max_rect(), id.with("menu"), egui::Sense::CLICK);
+                        if let Some(add) = k.add {
+                            whole.context_menu(|ui| {
+                                if theme::menu_item(ui, add.0, "", true).on_hover_text(add.1).clicked() {
+                                    ask = Some(Ask::New(add.0));
+                                }
+                            });
+                        }
                         ui.label(theme::icon(k.glyph).color(pal.weak));
                         theme::group_label(ui, k.title);
                         if let Some(add) = k.add {
@@ -282,9 +313,9 @@ impl App {
                             }
                             for (id, actor) in list {
                                 let on = matches!(sel, Some(crate::scene::Sel::Actor(a)) if *a == id);
-                                if row(ui, k.glyph, &actor, &format!("{actor}, in {name}"), on, None).clicked() {
-                                    ask = Some(Ask::Actor(sid.clone(), id));
-                                }
+                                let path = model::scene_by_id(self.project(), sid).map(|s| s.path).unwrap_or_default();
+                                let r = Row { thing: Thing::Actor(sid.clone(), id), glyph: k.glyph, shown: actor.clone(), label: format!("{actor}, in {name}"), name: actor, on, path, tip: None };
+                                self.thing(ui, r, &mut ask);
                             }
                             return;
                         }
@@ -292,17 +323,16 @@ impl App {
                             if kinds_.is_empty() {
                                 ui.label(RichText::new("None yet: + puts one in the scene open.").size(theme::size::SMALL).color(pal.weak));
                             }
-                            let p = self.project();
+                            let p = &self.project().clone();
                             let sel = open.as_ref().and_then(|o| o.2.clone()).filter(|_| matches!(self.view, View::Scene(_)) && self.console.is_none());
                             for (id, name, n) in &kinds_ {
                                 // The kind: a click opens its settings, shared by every one.
                                 let label = format!("Every {name}");
                                 let tip = format!("Every {name}: {}. Click to change what they all look like and do.", crate::collectables::where_line(p, id));
-                                let r = row(ui, k.glyph, &label, &format!("{label}, {n} placed"), false, None);
-                                let end = r.rect.right_center() - egui::vec2(theme::space::S, 0.0);
-                                ui.painter().text(end, egui::Align2::RIGHT_CENTER, n.to_string(), egui::FontId::proportional(theme::size::SMALL), pal.weak);
-                                if r.on_hover_text(tip).clicked() {
-                                    ask = Some(Ask::Kind(id.clone()));
+                                let r = Row { thing: Thing::Kind(id.clone()), glyph: k.glyph, name: name.clone(), label: format!("{label}, {n} placed"), shown: label, on: false, path: "project.json".into(), tip: Some(tip) };
+                                if let Some(rect) = self.thing(ui, r, &mut ask) {
+                                    let end = rect.right_center() - egui::vec2(theme::space::S, 0.0);
+                                    ui.painter().text(end, egui::Align2::RIGHT_CENTER, n.to_string(), egui::FontId::proportional(theme::size::SMALL), pal.weak);
                                 }
                                 // Under it, the scene open's ones, each selected on the canvas.
                                 if let Some((sid, scene_name, _, scene)) = &open {
@@ -312,9 +342,10 @@ impl App {
                                             let on = matches!(&sel, Some(crate::scene::Sel::Collectable(a)) if a == cid);
                                             let one = format!("{name} {}", i + 1);
                                             let at = format!("{one}, in {scene_name} at {}, {}", c["x"].as_i64().unwrap_or(0), c["y"].as_i64().unwrap_or(0));
-                                            if row(ui, icons::CIRCLE, &one, &at, on, None).on_hover_text(format!("In {scene_name}: click to select this one only")).clicked() {
-                                                ask = Some(Ask::Collectable(sid.clone(), cid.clone()));
-                                            }
+                                            let path = model::scene_by_id(p, sid).map(|s| s.path).unwrap_or_default();
+                                            let tip = Some(format!("In {scene_name}: click to select this one only"));
+                                            let r = Row { thing: Thing::Collectable(sid.clone(), cid.clone()), glyph: icons::CIRCLE, name: one.clone(), shown: one, label: at, on, path, tip };
+                                            self.thing(ui, r, &mut ask);
                                         }
                                     });
                                 }
@@ -335,9 +366,10 @@ impl App {
                             let sel = open.as_ref().and_then(|o| o.2.clone());
                             for (id, name, sc, scene_name) in &objects {
                                 let on = matches!(&sel, Some(crate::scene::Sel::Object(a)) if a == id);
-                                if row(ui, k.glyph, name, &format!("{name}, starts in {scene_name}"), on, None).on_hover_text(format!("Starts in {scene_name}")).clicked() {
-                                    ask = Some(Ask::Object(sc.clone(), id.clone()));
-                                }
+                                let label = format!("{name}, starts in {scene_name}");
+                                let tip = Some(format!("Starts in {scene_name}"));
+                                let r = Row { thing: Thing::Object(sc.clone(), id.clone()), glyph: k.glyph, name: name.clone(), shown: name.clone(), label, on, path: "project.json".into(), tip };
+                                self.thing(ui, r, &mut ask);
                             }
                             return;
                         }
@@ -355,39 +387,20 @@ impl App {
             ui.add_space(theme::space::S);
             ui.collapsing(RichText::new("Files").size(theme::size::SMALL).color(pal.weak), |ui| {
                 for f in self.project().files.keys() {
-                    ui.label(RichText::new(f).small().weak());
+                    let r = ui.add(egui::Label::new(RichText::new(f).small().weak()).sense(egui::Sense::CLICK));
+                    r.context_menu(|ui| show_item(ui, self.dir.is_some(), f, &mut ask));
                 }
             });
         });
         match ask {
             Some(Ask::Go(v)) => self.go(v),
-            Some(Ask::Actor(sc, id)) => {
-                self.go(View::Scene(sc));
-                if let Some(st) = &mut self.scene_ui {
-                    st.sel = Some(crate::scene::Sel::Actor(id));
-                }
-            }
-            Some(Ask::Object(sc, id)) => {
-                self.go(View::Scene(sc));
-                if let Some(st) = &mut self.scene_ui {
-                    st.sel = Some(crate::scene::Sel::Object(id));
-                }
-            }
-            Some(Ask::Kind(id)) => {
-                crate::collectables::focus_kind(ui.ctx(), &id);
-                self.go(View::Settings);
-            }
+            Some(Ask::Open(t)) => self.open_thing(ui.ctx(), t),
+            Some(Ask::SaveActor(sc, id)) => self.save_actor_to_my_library(&sc, &id),
             Some(Ask::NewKind(from)) => {
                 let (q, id) = crate::collectables::make_kind(self.project(), &from);
                 self.history.apply(q, None);
                 crate::collectables::focus_kind(ui.ctx(), &id);
                 self.go(View::Settings);
-            }
-            Some(Ask::Collectable(sc, id)) => {
-                self.go(View::Scene(sc));
-                if let Some(st) = &mut self.scene_ui {
-                    st.sel = Some(crate::scene::Sel::Collectable(id));
-                }
             }
             Some(Ask::New("New object")) => self.new_object(),
             Some(Ask::New("New collectable")) => self.new_collectable(),
@@ -397,7 +410,7 @@ impl App {
                 self.sidebar.focus = true;
             }
             Some(Ask::Rename(v, name)) => self.rename_thing(&v, &name),
-            Some(Ask::Duplicate(v)) => self.duplicate_thing(&v),
+            Some(Ask::Duplicate(t)) => self.duplicate_thing(ui.ctx(), &t),
             Some(Ask::Delete(v)) => self.delete_thing(&v),
             Some(Ask::TakeOut(id)) => self.take_out_of_game(&id),
             Some(Ask::AddToGame(id)) => self.add_to_game(&id),
@@ -415,12 +428,14 @@ impl App {
         }
     }
 
-    /// An item's row, or its rename field; its right-click menu.
-    fn item(&mut self, ui: &mut Ui, glyph: &str, it: &Item) -> Option<Ask> {
+    /// The rename field, in place of the row of `t` (called `name`), while it's being renamed.
+    /// False when it isn't.
+    fn rename_field(&mut self, ui: &mut Ui, t: &Thing, name: &str, ask: &mut Option<Ask>) -> bool {
         if let Some((v, text)) = &mut self.sidebar.renaming
-            && *v == it.view
+            && v == t
         {
-            let r = ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
+            let most = if matches!(t, Thing::Object(..)) { crate::objects::NAME_MAX } else { usize::MAX };
+            let r = ui.add(egui::TextEdit::singleline(text).char_limit(most).desired_width(f32::INFINITY));
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "New name"));
             if std::mem::take(&mut self.sidebar.focus) {
                 r.request_focus();
@@ -433,14 +448,70 @@ impl App {
             if escape {
                 self.sidebar.renaming = None;
             } else if r.lost_focus() || enter {
-                let name = text.trim().to_owned();
-                let v = v.clone();
+                let new = text.trim().to_owned();
                 self.sidebar.renaming = None;
-                if !name.is_empty() && name != it.name {
-                    return Some(Ask::Rename(v, name));
+                if !new.is_empty() && new != name {
+                    *ask = Some(Ask::Rename(t.clone(), new));
                 }
             }
+            return true;
+        }
+        false
+    }
+
+    /// The row of an actor, an object or a collectable (or its rename field), with a right-click
+    /// menu like the other items'. Its rectangle, unless it's being renamed.
+    fn thing(&mut self, ui: &mut Ui, it: Row, ask: &mut Option<Ask>) -> Option<egui::Rect> {
+        if self.rename_field(ui, &it.thing, &it.name, ask) {
             return None;
+        }
+        // A collectable placed has no name of its own: its kind has.
+        let named = !matches!(it.thing, Thing::Collectable(..));
+        let r = row(ui, it.glyph, &it.shown, &it.label, it.on, None);
+        let rect = r.rect;
+        let r = if let Some(tip) = it.tip { r.on_hover_text(tip) } else { r };
+        let r = theme::hint(r, if named { "Click to open; double-click to rename; right-click for more" } else { "Click to select; right-click for more" });
+        if named && r.double_clicked() {
+            *ask = Some(Ask::StartRename(it.thing.clone(), it.name.clone()));
+        } else if r.clicked() {
+            *ask = Some(Ask::Open(it.thing.clone()));
+        }
+        r.context_menu(|ui| {
+            if ui.button("Open").clicked() {
+                *ask = Some(Ask::Open(it.thing.clone()));
+            }
+            if named && theme::menu_item(ui, "Rename", "", true).clicked() {
+                *ask = Some(Ask::StartRename(it.thing.clone(), it.name.clone()));
+            }
+            let tip = match it.thing {
+                Thing::Kind(_) => "A new kind like it, with a name of its own: none of it is placed yet",
+                Thing::Collectable(..) => "Another of the same, beside it",
+                _ => "A copy with a name of its own, beside it",
+            };
+            if theme::menu_item(ui, "Duplicate", "", true).on_hover_text(tip).clicked() {
+                *ask = Some(Ask::Duplicate(it.thing.clone()));
+            }
+            show_item(ui, self.dir.is_some(), &it.path, ask);
+            if let Thing::Actor(sc, id) = &it.thing {
+                ui.separator();
+                let tip = "Keep a copy in My library, with its sprite and scripts, for every game of yours (in the Library view, and under each +)";
+                if theme::menu_item(ui, "Save to My library", "", true).on_hover_text(tip).clicked() {
+                    *ask = Some(Ask::SaveActor(sc.clone(), id.clone()));
+                }
+            }
+            ui.separator();
+            if theme::danger(ui, "Delete").clicked() {
+                *ask = Some(Ask::Delete(it.thing.clone()));
+            }
+        });
+        Some(rect)
+    }
+
+    /// An item's row, or its rename field; its right-click menu.
+    fn item(&mut self, ui: &mut Ui, glyph: &str, it: &Item) -> Option<Ask> {
+        let mut ask = None;
+        if self.rename_field(ui, &Thing::View(it.view.clone()), &it.name, &mut ask) {
+            return ask;
         }
         let on = self.view == it.view && self.console.is_none();
         let playing = it.mark.is_some_and(|m| m.0 == icons::PLAY);
@@ -466,9 +537,9 @@ impl App {
         }
         let id = view_id(&it.view).map(str::to_owned);
         let shelved = id.as_deref().is_some_and(|id| crate::shelf::on_shelf(self.project(), id));
-        let mut ask = None;
+        let thing = Thing::View(it.view.clone());
         if r.double_clicked() {
-            ask = Some(Ask::StartRename(it.view.clone(), it.name.clone()));
+            ask = Some(Ask::StartRename(thing.clone(), it.name.clone()));
         } else if r.clicked() {
             ask = Some(Ask::Go(it.view.clone()));
         }
@@ -477,16 +548,12 @@ impl App {
                 ask = Some(Ask::Go(it.view.clone()));
             }
             if theme::menu_item(ui, "Rename", "", true).clicked() {
-                ask = Some(Ask::StartRename(it.view.clone(), it.name.clone()));
+                ask = Some(Ask::StartRename(thing.clone(), it.name.clone()));
             }
             if theme::menu_item(ui, "Duplicate", "", true).on_hover_text("A copy with a name of its own, opened").clicked() {
-                ask = Some(Ask::Duplicate(it.view.clone()));
+                ask = Some(Ask::Duplicate(thing.clone()));
             }
-            let saved = self.dir.is_some();
-            let tip = if saved { "Open the folder its file is in" } else { "Save the game first: then it has a folder" };
-            if theme::menu_item(ui, "Show in Explorer", "", saved).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
-                ask = Some(Ask::Show(it.path.clone()));
-            }
+            show_item(ui, self.dir.is_some(), &it.path, &mut ask);
             // My library: sprites, backgrounds, songs, sounds, scripts and scenes.
             if let Some(id) = id.as_ref().filter(|_| matches!(it.view, View::Sprite(_) | View::Background(_) | View::Music(_) | View::Script(_) | View::Scene(_))) {
                 ui.separator();
@@ -519,10 +586,29 @@ impl App {
             }
             ui.separator();
             if theme::danger(ui, "Delete").clicked() {
-                ask = Some(Ask::Delete(it.view.clone()));
+                ask = Some(Ask::Delete(thing.clone()));
             }
         });
         ask
+    }
+
+    /// Show `t`: its view, its scene with it selected, or Game settings at it.
+    fn open_thing(&mut self, ctx: &egui::Context, t: Thing) {
+        use crate::scene::Sel;
+        let (sc, sel) = match t {
+            Thing::View(v) => return self.go(v),
+            Thing::Kind(id) => {
+                crate::collectables::focus_kind(ctx, &id);
+                return self.go(View::Settings);
+            }
+            Thing::Actor(sc, id) => (sc, Sel::Actor(id)),
+            Thing::Object(sc, id) => (sc, Sel::Object(id)),
+            Thing::Collectable(sc, id) => (sc, Sel::Collectable(id)),
+        };
+        self.go(View::Scene(sc));
+        if let Some(st) = &mut self.scene_ui {
+            st.sel = Some(sel);
+        }
     }
 
     /// The view that edits the project's asset `id`.
@@ -610,10 +696,17 @@ impl App {
         });
     }
 
-    /// Give what view `v` shows the name `name`.
-    fn rename_thing(&mut self, v: &View, name: &str) {
+    /// Give `t` the name `name`.
+    fn rename_thing(&mut self, t: &Thing, name: &str) {
         let p = self.project();
         let n = name.to_owned();
+        let v = match t {
+            Thing::View(v) => v,
+            Thing::Actor(sc, id) => return self.history.apply(model::update_scene(p, sc, |s| s["actors"][id]["name"] = n.into()), None),
+            Thing::Object(_, id) => return self.history.apply(crate::objects::update(p, id, |o| o["name"] = n.into()), None),
+            Thing::Kind(id) => return self.history.apply(crate::collectables::update_kind(p, id, |k| k["name"] = n.into()), None),
+            Thing::Collectable(..) => return,
+        };
         let q = match v {
             View::Scene(id) => model::update_scene(p, id, |s| s["name"] = n.into()),
             View::Script(id) => model::update_custom_script(p, id, |s| s["name"] = n.into()),
@@ -625,9 +718,21 @@ impl App {
         self.history.apply(q, None);
     }
 
-    /// A copy of what view `v` shows, opened.
-    fn duplicate_thing(&mut self, v: &View) {
+    /// A copy of `t`, opened.
+    fn duplicate_thing(&mut self, ctx: &egui::Context, t: &Thing) {
         let p = self.project();
+        let done = match t {
+            Thing::View(_) => None,
+            Thing::Actor(sc, id) => template::duplicate_actor(p, sc, id).map(|(q, id)| (q, Thing::Actor(sc.clone(), id))),
+            Thing::Object(sc, id) => crate::objects::duplicate(p, id).map(|(q, id)| (q, Thing::Object(sc.clone(), id))),
+            Thing::Kind(id) => crate::collectables::duplicate_kind(p, id).map(|(q, id)| (q, Thing::Kind(id))),
+            Thing::Collectable(sc, id) => crate::collectables::duplicate(p, sc, id).map(|(q, id)| (q, Thing::Collectable(sc.clone(), id))),
+        };
+        if let Some((q, new)) = done {
+            self.history.apply(q, None);
+            return self.open_thing(ctx, new);
+        }
+        let Thing::View(v) = t else { return };
         let done = match v {
             View::Scene(id) => crate::duplicate::scene(p, id).map(|(q, id)| (q, View::Scene(id))),
             View::Script(id) => crate::duplicate::script(p, id).map(|(q, id)| (q, View::Script(id))),
@@ -645,8 +750,53 @@ impl App {
         }
     }
 
-    /// Delete what view `v` shows, saying so with Undo (or why it can't be).
-    fn delete_thing(&mut self, v: &View) {
+    /// Delete an actor, an object or a collectable, saying so with Undo (or why it can't be).
+    /// False when `t` is something with a view.
+    fn delete_placed(&mut self, t: &Thing) -> bool {
+        let p = self.project();
+        let name = |v: &serde_json::Value, id: &str| v["name"].as_str().unwrap_or(id).to_owned();
+        let kind_name = |k: &serde_json::Value| crate::collectables::kind_name(p, k.as_str().unwrap_or(""));
+        let scene = |sc: &str| model::scene_by_id(p, sc).map(|s| s.scene).unwrap_or_default();
+        let (q, uses, said) = match t {
+            Thing::View(_) => return false,
+            Thing::Actor(sc, id) => (model::remove(p, sc, "actors", id), vec![], format!("Deleted the actor {}.", name(&scene(sc)["actors"][id], id))),
+            Thing::Object(_, id) => (crate::objects::remove(p, id), crate::objects::uses(p, id), format!("Deleted the object {}.", crate::objects::name(p, id))),
+            Thing::Collectable(sc, id) => (crate::collectables::remove(p, sc, id), vec![], format!("Deleted a collectable ({}).", kind_name(&scene(sc)["collectables"][id]["kind"]))),
+            Thing::Kind(id) => {
+                let n = crate::collectables::total(p, id);
+                let placed = if n == 0 { String::new() } else { format!(", and the {n} placed") };
+                (crate::collectables::remove_kind(p, id), crate::collectables::uses(p, id), format!("Deleted the collectable {}{placed}.", crate::collectables::kind_name(p, id)))
+            }
+        };
+        if let Some((first, _)) = uses.first() {
+            let more = if uses.len() > 1 { format!(" and {} more", model::count(uses.len() - 1, "place", "places")) } else { String::new() };
+            self.say_error(format!("Couldn't delete it: it's used in {first}{more}. The Delete in its settings can delete it anyway."));
+            return true;
+        }
+        self.history.apply(q, None);
+        if let Some(st) = &mut self.scene_ui {
+            use crate::scene::Sel;
+            let gone = match (&st.sel, t) {
+                (Some(Sel::Actor(a)), Thing::Actor(sc, id)) | (Some(Sel::Collectable(a)), Thing::Collectable(sc, id)) => a == id && st.scene == *sc,
+                (Some(Sel::Object(a)), Thing::Object(_, id)) => a == id,
+                (Some(Sel::Collectable(_)), Thing::Kind(_)) => true,
+                _ => false,
+            };
+            if gone {
+                st.sel = None;
+            }
+        }
+        let undo = feedback::Act::Undo(self.project().clone());
+        self.tell(theme::Tone::Info, said, Some(undo));
+        true
+    }
+
+    /// Delete `t`, saying so with Undo (or why it can't be).
+    fn delete_thing(&mut self, t: &Thing) {
+        if self.delete_placed(t) {
+            return;
+        }
+        let Thing::View(v) = t else { return };
         let p = self.project();
         let done = match v {
             View::Scene(id) => model::delete_scene(p, id),
@@ -663,6 +813,29 @@ impl App {
             }
             Err(e) => self.say_error(format!("Couldn't delete it: {e}")),
         }
+    }
+}
+
+/// The row of an actor, an object or a collectable.
+struct Row {
+    thing: Thing,
+    glyph: &'static str,
+    name: String,
+    /// What the row says: its name, or "Every " and it for a kind.
+    shown: String,
+    /// Its accessible name.
+    label: String,
+    on: bool,
+    /// The file it's kept in, for Show in Explorer.
+    path: String,
+    tip: Option<String>,
+}
+
+/// A menu's Show in Explorer, for the file at `path` of a game that is `saved` in a folder.
+fn show_item(ui: &mut Ui, saved: bool, path: &str, ask: &mut Option<Ask>) {
+    let tip = if saved { "Open the folder its file is in" } else { "Save the game first: then it has a folder" };
+    if theme::menu_item(ui, "Show in Explorer", "", saved).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
+        *ask = Some(Ask::Show(path.to_owned()));
     }
 }
 

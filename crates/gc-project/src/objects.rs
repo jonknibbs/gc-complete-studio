@@ -71,6 +71,37 @@ pub fn update(p: &Project, id: &str, f: impl FnOnce(&mut Value)) -> Project {
     update_project_json(p, |j| f(&mut j["objects"][id]))
 }
 
+/// The longest name an object has: the inventory's menu shows it.
+pub const NAME_MAX: usize = 15;
+
+/// A copy of object `id` beside it, its scripts with fresh event ids and a name of its own:
+/// (the project, its id).
+pub fn duplicate(p: &Project, id: &str) -> Option<(Project, String)> {
+    let mut o = get(p, id)?;
+    let new = model::new_id(p, "o");
+    let taken: Vec<String> = all(p).into_iter().filter_map(|(_, o)| o["name"].as_str().map(str::to_owned)).collect();
+    // (Names are at most 15 characters: room is left for the number.)
+    let name = o["name"].as_str().unwrap_or("Object").to_owned();
+    let mut copy = crate::duplicate::copy_name(&name, &taken);
+    if copy.chars().count() > NAME_MAX {
+        copy = crate::duplicate::copy_name(name.chars().take(NAME_MAX - 3).collect::<String>().trim_end(), &taken);
+    }
+    o["name"] = copy.into();
+    if let Some(x) = o["x"].as_i64() {
+        o["x"] = (x + 16).into();
+    }
+    if o["scripts"].is_object() {
+        crate::template::fresh_events(p, &mut o["scripts"]);
+    }
+    let q = update_project_json(p, |j| {
+        if saved(&o) {
+            model::bump_layout(j);
+        }
+        j["objects"][&new] = o;
+    });
+    Some((q, new))
+}
+
 /// Whether an object's place is kept in the save (`saved`, true when left out).
 pub fn saved(o: &Value) -> bool {
     o["saved"].as_bool().unwrap_or(true)

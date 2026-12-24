@@ -589,12 +589,41 @@ fn flee_walks_away_from_the_player() {
                   "movement": { "type": "flee", "speed": 1 } }"#;
     let b = compiled(&project("topdown", &open_rows(), (80, 70), actors, ""));
     let mut c = Console::launch(&b);
-    // The player is up and left of it: it has run into the bottom right corner, and stays.
-    assert_eq!(c.pos(1), (192, 152), "in the far corner, against the screen's edges");
-    assert_eq!(c.actor(1, MDIR), 0xFF, "standing, with nowhere further to go");
-    // The player comes closer: it can't get away, and stays in its corner.
-    c.hold(button::RIGHT | button::DOWN, 40);
-    assert_eq!(c.pos(1), (192, 152));
+    // The player starts up and left of it: it ran until they were 48 pixels apart, and stays.
+    c.frames(60);
+    let (px, py) = c.pos(0);
+    let (x, y) = c.pos(1);
+    let gap = |a: i32, b: i32| (a - b).abs() - 8;
+    assert_eq!(gap(x.into(), px.into()).max(gap(y.into(), py.into())), 49, "just out of reach: {:?} from {:?}", (x, y), (px, py));
+    assert_eq!(c.actor(1, MDIR), 0xFF, "standing");
+    // The player comes after it: into the far corner, with nowhere further to go.
+    c.hold(button::RIGHT | button::DOWN, 100);
+    assert_eq!(c.pos(1), (192, 152), "against the screen's edges");
+    assert_eq!(c.actor(1, MDIR), 0xFF);
+}
+
+/// It stays where it's put until the player comes near, so it is still there when a game
+/// starts with the player across the room.
+#[test]
+fn flee_stands_until_the_player_is_near() {
+    let actors = r#""a_hen": { "name": "Hen", "sprite": "sp_box", "x": 120, "y": 70, "solid": false,
+                  "movement": { "type": "flee", "speed": 1 } }"#;
+    let b = compiled(&project("topdown", &open_rows(), (20, 70), actors, ""));
+    let mut c = Console::launch(&b);
+    c.frames(120);
+    assert_eq!(c.pos(1), (120, 70), "92 pixels away: it hasn't moved");
+    c.hold(button::RIGHT, 60);
+    c.frames(1);
+    assert!(c.pos(1).0 > 120, "and runs once they come close: {:?}", c.pos(1));
+}
+
+/// Running away because it noticed the player goes by its own distance, not flee's.
+#[test]
+fn a_noticing_actor_flees_from_further_off() {
+    let mut c = guard(r#"{ "distance": 100, "movement": "flee", "returns": false }"#);
+    c.frames(60);
+    assert_eq!(c.actor(1, MOVE), LOOKS | 8, "fleeing");
+    assert_eq!(c.pos(1).0, 192, "to the edge, though more than 48 pixels off");
 }
 
 /// A guard at x 160 facing left, standing until it notices the player within 24 pixels, then

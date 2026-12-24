@@ -130,7 +130,9 @@ Two consoles on a Compete.com cable, each playing the same game, as player 1 and
 Once they are linked, both consoles play the same game in step: each sees the same screen,
 the camera following player 1. In a scene with a player, player 2 walks beside player 1 (a
 shade darker), with the other console's buttons, and talks, uses triggers and taps for
-themselves. **Play two** in the Game menu plays the game on two consoles in the editor.
+themselves. **Play two** in the Game menu plays the game on two consoles in the editor: the
+keyboard plays the one you clicked last, which has a border. With game controllers, the first
+plays player 1's console and the second player 2's.
 
 | Event | What it does |
 |---|---|

@@ -28,6 +28,7 @@ pub mod midi_in;
 pub mod music_ui;
 pub mod objects;
 pub mod outside;
+pub mod pads;
 pub mod paint;
 pub mod paint_ui;
 pub mod panel_sizes;

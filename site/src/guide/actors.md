@@ -62,7 +62,7 @@ Under **Moving and hitting**, **Moves** says how an actor gets about without a s
 | Stays put (scripts move it) | nothing, unless a script moves it |
 | Wanders about | every second or so, stands or walks a random way |
 | Follows the player | walks towards the player, and stops when it touches them |
-| Runs away from the player | walks away from the player, until a wall or the edge stops it |
+| Runs away from the player | stands until the player is within 48 pixels, then walks away until they aren't, or a wall or the edge stops it. For another distance, see [Noticing the player](#noticing-the-player) |
 | Patrols: walks, turns back at walls | walks the way it faces, and turns round when stopped. With **Between two points**, walks to a point and back (below) |
 | Walks a path: from point to point | walks to each of its points in turn, then back (see [Walking a path](#walking-a-path)) |
 | Flies straight on, round the screen | flies the way it faces, through walls, and comes back in at the other side |
@@ -95,12 +95,14 @@ where it started, over and over. Tick **Round** and from the last point it walks
 to its start instead, going round and round. A point it can't reach, because a wall is in the
 way, it gives up on and walks on to the next.
 
-Changing the actor to move another way keeps its points (drawn fainter), so a **Set movement**
-event can send it along them later.
+Changing the actor to move another way takes the points off the scene. They aren't lost:
+choose the path again and they are back. While a **Set movement** event in the scene sends the
+actor along its path, they stay in sight, drawn fainter.
 
 ## Noticing the player
 
-Tick **It notices the player when they come close**, under **Noticing the player**, to give
+Click an actor on the scene. In the inspector on the right, **Noticing the player** is the
+section under **Moving and hitting**. Tick **It notices the player when they come close** to give
 an actor a mind of its own: a guard who chases you once you're close, a chicken that runs
 off. While it's selected, a gold box on the scene shows where it looks.
 

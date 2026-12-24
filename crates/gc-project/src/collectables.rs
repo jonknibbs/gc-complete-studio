@@ -193,6 +193,27 @@ pub fn place(p: &Project, sid: &str, kind: &str, x: i64, y: i64) -> (Project, St
     (q, id)
 }
 
+/// Another of the same beside collectable `id` of scene `sid`: (the project, its id).
+pub fn duplicate(p: &Project, sid: &str, id: &str) -> Option<(Project, String)> {
+    let c = get(&model::scene_by_id(p, sid)?.scene, id)?;
+    let at = |k: &str| c[k].as_i64().unwrap_or(0);
+    let (q, new) = place(p, sid, c["kind"].as_str()?, at("x") + 16, at("y"));
+    Some((q, new))
+}
+
+/// A copy of kind `id`, with a name of its own and its script's events given fresh ids. None
+/// of the copy is placed. (The project, its id.)
+pub fn duplicate_kind(p: &Project, id: &str) -> Option<(Project, String)> {
+    let mut k = kind(p, id)?;
+    let new = model::new_id(p, "k");
+    let taken: Vec<String> = kinds(p).into_iter().filter_map(|(_, k)| k["name"].as_str().map(str::to_owned)).collect();
+    k["name"] = crate::duplicate::copy_name(k["name"].as_str().unwrap_or("Collectable"), &taken).into();
+    if k["script"].is_array() {
+        crate::template::fresh_events(p, &mut k["script"]);
+    }
+    Some((update_project_json(p, |j| j["collectables"][&new] = k), new))
+}
+
 /// A new one in scene `sid`, on free floor, for the canvas's New collectable and the sidebar's
 /// +: of the kind last placed there, else the game's first, else a new Coin. (The project, its
 /// id.)
