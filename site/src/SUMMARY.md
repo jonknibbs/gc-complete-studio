@@ -12,6 +12,7 @@
 - [A game from the library](tutorials/from-the-library.md)
 - [Items and puzzles](tutorials/items-and-puzzles.md)
 - [Score, lives and health](tutorials/score-lives-and-health.md)
+- [A game for two players](tutorials/two-players.md)
 
 # Guide
 

@@ -132,7 +132,9 @@ the camera following player 1. In a scene with a player, player 2 walks beside p
 shade darker), with the other console's buttons, and talks, uses triggers and taps for
 themselves. **Play two** in the Game menu plays the game on two consoles in the editor: the
 keyboard plays the one you clicked last, which has a border. With game controllers, the first
-plays player 1's console and the second player 2's.
+plays player 1's console and the second player 2's. Which console is player 1 is settled as
+they link: in Play two, it's the one that starts waiting first. The tutorial
+[A game for two players](../tutorials/two-players.md) makes a game with these events.
 
 | Event | What it does |
 |---|---|
