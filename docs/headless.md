@@ -227,9 +227,9 @@ that console moved into gc-project (b), with a runner in front of it.
 3 seconds of wall time on this machine, including boot: about ten times real time. A few
 seconds of play, the usual check, takes well under a second plus the build.
 
-**The BIOS.** As Play chooses: the dumps when they're found (`GC_ROM_DIR`, or the editor's
-choice), otherwise the open BIOS, which starts the cart at once (`OPEN_LAUNCHED` frames
-instead of `LAUNCHED`). `--bios open|dumps` picks one. Frame 0 of a run is the first frame of
+**The BIOS.** The open BIOS, which starts the cart at once (`OPEN_LAUNCHED` frames instead
+of `LAUNCHED`), or with `--bios dumps` the console's, when its dumps are found
+(`GC_ROM_DIR`). Finding them doesn't choose them, and the editor's choice isn't read. Frame 0 of a run is the first frame of
 the game under either BIOS, so an input script means the same thing under both.
 
 **Input scripts.** A JSON list of steps, frames counted from the game's first frame:
@@ -454,5 +454,5 @@ step that Undo takes back, `gcs`'s own undo followed, unsaved work told to `gcs`
 3. Operations preferred, hand edits checked by `gcs check`, whose messages have a `path` and
    a `fix` (made in `report.rs`, not on `Diag`: milestone 2).
 4. Headless play is the editor's console, moved, plus input scripts, `until`, shots, the
-   watch and the actors' places, under the dumps or the open BIOS.
+   watch and the actors' places, under the open BIOS or the dumps.
 5. A journal, a lock, snapshots and a check for unsaved work in an open window (milestone 5).

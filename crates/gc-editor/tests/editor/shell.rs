@@ -8,6 +8,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use gc_editor::app::App;
 use gc_editor::config::{Config, Recent};
+use gc_editor::play::BiosChoice;
 
 /// A copy of the demo, a config file naming it and a folder that is gone in its Recent list,
 /// and the editor started with no game (the start screen).
@@ -259,4 +260,72 @@ fn the_panels_open_at_the_sizes_they_were_left() {
     h.run();
     assert!(h.state().closing());
     assert_eq!(Config::read(&place.config).panels.get("nav"), Some(&300.0));
+}
+
+/// The open BIOS is the default, even where dumps are found; dumps are used once chosen, and
+/// both choices outlast a restart (phase 35). The "dumps" are the open BIOS's own images: a
+/// folder is taken for one by its files' sizes.
+#[test]
+fn play_uses_the_open_bios_until_dumps_are_chosen() {
+    use gc_studio::bios::complete;
+    let place = Place::new("bios");
+    let dumps = place.base.join("dumps");
+    std::fs::create_dir_all(&dumps).unwrap();
+    std::fs::write(dumps.join("internal.bin"), complete::INTERNAL).unwrap();
+    std::fs::write(dumps.join("kernel.bin"), complete::KERNEL).unwrap();
+    let open = |h: &mut Harness<App>| {
+        h.get_by_label("Quest").click();
+        h.run();
+    };
+
+    let mut h = place.start();
+    open(&mut h);
+    assert_eq!(h.state().bios(), BiosChoice::Open, "whatever dumps this machine has");
+    let folder = dumps.clone();
+    h.state_mut().asker = Box::new(move |_| Some(folder.clone()));
+    menu(&mut h, "BIOS: open", "Choose the dumps' folder...");
+    assert_eq!(h.state().bios(), BiosChoice::Dumps(dumps.clone()));
+    assert!(h.query_by_label("BIOS: your dumps").is_some());
+    drop(h);
+
+    let mut h = place.start();
+    open(&mut h);
+    assert_eq!(h.state().bios(), BiosChoice::Dumps(dumps.clone()), "kept");
+    menu(&mut h, "BIOS: your dumps", "Open BIOS");
+    assert_eq!(h.state().bios(), BiosChoice::Open);
+    drop(h);
+    assert_eq!(place.start().state().bios(), BiosChoice::Open, "kept too");
+
+    // Your dumps: where they're found, or else asked for.
+    let mut h = place.start();
+    open(&mut h);
+    let folder = dumps.clone();
+    h.state_mut().asker = Box::new(move |_| Some(folder.clone()));
+    menu(&mut h, "BIOS: open", "Your dumps");
+    assert_eq!(h.state().bios(), BiosChoice::Dumps(gc_editor::play::default_bios_dir().unwrap_or(dumps)));
+}
+
+/// A chosen folder that has gone: Play says so and offers the open BIOS.
+#[test]
+fn a_dumps_folder_that_has_gone_offers_the_open_bios() {
+    let place = Place::new("bios-gone");
+    let mut c = Config::read(&place.config);
+    c.bios_dir = Some(place.base.join("gone"));
+    c.save();
+    let mut h = place.start();
+    h.get_by_label("Quest").click();
+    h.run();
+    h.get_by_label("Play").click();
+    for _ in 0..500 {
+        h.step();
+        if h.query_by_label("Use the open BIOS").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(h.state().console().is_none());
+    h.get_by_label("Use the open BIOS").click();
+    h.run();
+    assert_eq!(h.state().bios(), BiosChoice::Open);
+    assert_eq!(Config::read(&place.config).bios_dir, None);
 }

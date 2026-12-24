@@ -35,7 +35,6 @@ fn app_of(choice: Choice, dir: std::path::PathBuf) -> Harness<'static, App> {
     let mut h = Harness::builder().with_size((1200.0, 800.0)).with_max_steps(16).wgpu().build_eframe(move |_| {
         let mut a = App::new(Some(dir));
         a.without_speakers();
-        a.without_dumps(); // the toolbar says "BIOS: open" on every machine
         a.set_look(choice, 1.0);
         a
     });
@@ -147,7 +146,6 @@ fn start_screen(choice: Choice, name: &str) {
         let mut h = Harness::builder().with_size((1200.0, 800.0)).with_max_steps(16).wgpu().build_eframe(move |_| {
             let mut a = App::new(None);
             a.without_speakers();
-            a.without_dumps();
             a.use_config(file);
             a.set_look(choice, 1.0);
             a
@@ -299,7 +297,6 @@ fn scene_small(choice: Choice, name: &str) {
         let mut h = Harness::builder().with_size((1280.0 / 1.5, 720.0 / 1.5)).with_pixels_per_point(1.5).with_max_steps(16).wgpu().build_eframe(move |_| {
             let mut a = App::new(Some(dir));
             a.without_speakers();
-            a.without_dumps();
             a.set_look(choice, 1.0);
             a
         });
@@ -368,7 +365,6 @@ fn drawing_small(choice: Choice, name: &str) {
         let mut h = Harness::builder().with_size((1280.0 / 1.5, 720.0 / 1.5)).with_pixels_per_point(1.5).with_max_steps(16).wgpu().build_eframe(move |_| {
             let mut a = App::new(Some(dir));
             a.without_speakers();
-            a.without_dumps();
             a.set_look(choice, 1.0);
             a
         });

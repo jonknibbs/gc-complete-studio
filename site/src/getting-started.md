@@ -47,9 +47,10 @@ The `examples` folder (in the zip, and in the source) has a game of each kind to
 No. Every Game.com has a built-in program, its BIOS, that starts the cartridge. Play uses
 a free replacement, the COMplete **open BIOS**, so games start the moment you press Play. The button at the top right says **BIOS: open**.
 
-If you have copies (dumps) of your own console's BIOS, click that button and choose the
-folder they're in. Play then starts your game the way the console does, from its menu, and
-the button says **BIOS: your dumps**. That's worth doing now and then, because it's what players
+If you have copies (dumps) of your own console's BIOS, click that button and choose
+**Your dumps** (it asks for their folder if it can't find them). Play then starts your game the way the console does, from its menu, and
+the button says **BIOS: your dumps**. **Open BIOS**, in the same menu, goes back. Your dumps are worth
+using now and then, and before you release a game, because it's what players
 of your game will see, but you never need to.
 
 ## Next

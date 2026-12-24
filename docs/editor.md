@@ -118,14 +118,14 @@ crates/gc-editor
 - **Events are found by id**, which is unique in the project, and lists by a JSON pointer
   (`/actors/a_old_man/scripts/interact`). Pasted and duplicated events get new ids, nested
   ones too. An emptied script slot is removed, and so is an empty `scripts`.
-- **The BIOS.** Play and Preview use the console's BIOS dumps when they're found, and the
-  COMplete open BIOS (a release's images in `bios/complete/`, `docs/bios.md`) otherwise, so they
+- **The BIOS.** Play and Preview use the COMplete open BIOS (a release's images in
+  `bios/complete/`, `docs/bios.md`) unless the user chooses their console's BIOS dumps, so they
   work with nothing to set up (`play::BiosChoice`). Under the dumps the console boots to its
   menu and the Cartridge icon is tapped; the open BIOS, set to start slot 1, shows the cart's
   start screen and runs it after `OPEN_START` (242) frames (counted as running 30 frames later,
   or when Preview sees the engine's tick move). The toolbar's button says "BIOS: open" or "BIOS:
-  yours". The editor looks for dumps in the emulator's ROM folder, or a folder you choose
-  with that button, and remembers it in `%APPDATA%\gcstudio\config.json`
+  your dumps"; its menu (also Game > BIOS) switches between them. The dumps are the ones found
+  in the emulator's ROM folder, or in a folder you choose there, remembered in `%APPDATA%\gcstudio\config.json`
   (`~/.config/gcstudio` elsewhere), with the last project. Dumps are told apart by size,
   carts skipped.
 
@@ -197,7 +197,7 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
 - **The menus**: File (New game... Ctrl+N, Open... Ctrl+O, Open recent, Save Ctrl+S, Save
   as... Ctrl+Shift+S, Show in Explorer, Export cart Ctrl+E, Close game, Exit), Edit (Undo,
   Redo), View (World, Variables, Game settings, Theme, Size), Game (Play F5 or Stop
-  Shift+F5, Export cart, BIOS...), Help (the book, the first tutorial, About). The toolbar
+  Shift+F5, Export cart, BIOS), Help (the book, the first tutorial, About). The toolbar
   on the right keeps Save, Undo, Redo, Play and Export at hand. The window's title is
   "name • — GC COMplete Studio", the dot while there is unsaved work; its size, place and
   maximised state are kept in the config.
@@ -225,7 +225,7 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   project (`App::age_notices`); one with **Undo** (a deletion) stays 8 s. Warnings and
   errors stay until closed. After Export the done notice has the cart's path, in the
   system's separators, with **Show in folder** (through the launcher); when the emulator
-  can't start, the error has **BIOS...**.
+  can't start because the dumps' folder has gone, the error has **Use the open BIOS**.
 - **The status bar** (along the bottom): what is going on (**Building...** or **Starting
   the console...** with a spinner, **Playing**, **Ready**, or the count of problems or
   warnings, which opens and closes the problems panel), then the hint for what the pointer

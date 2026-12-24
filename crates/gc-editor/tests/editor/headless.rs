@@ -243,7 +243,7 @@ fn an_agent_makes_a_game_plays_it_and_the_editor_opens_it() {
     talk.extend([json!({ "hold": [way], "frames": 40 }), json!({ "press": "a" }), json!({ "until": "talks >= 1", "within": 60 }), json!({ "shot": "agent-talk.png" })]);
     let open = tool(&mut s, "play", json!({ "dir": d, "bios": "open", "steps": talk }));
     assert_eq!(open["ok"], true, "{open}");
-    if let gc_editor::play::BiosChoice::Dumps(_) = gc_editor::play::BiosChoice::find(None) {
+    if let gc_editor::play::BiosChoice::Dumps(_) = gc_editor::play::BiosChoice::dumps_if_found() {
         let dumps = tool(&mut s, "play", json!({ "dir": d, "bios": "dumps", "steps": talk }));
         assert_eq!(dumps["ok"], true, "under the console's BIOS: {dumps}");
     } else {

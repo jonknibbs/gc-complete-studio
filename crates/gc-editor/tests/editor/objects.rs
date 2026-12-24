@@ -63,7 +63,7 @@ fn an_object_made_with_the_editor_is_given_asked_about_and_used() {
 
     let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
     assert!(b.warnings.is_empty(), "{:?}", b.warnings);
-    let mut c = Console::new(&BiosChoice::find(None), &b.rom).unwrap();
+    let mut c = Console::new(&BiosChoice::dumps_if_found(), &b.rom).unwrap();
     c.watch = watch_list(&b.map, &p);
     while !c.launched() {
         c.launch_step();

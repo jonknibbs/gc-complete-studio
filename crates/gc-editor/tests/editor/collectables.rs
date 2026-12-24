@@ -88,7 +88,7 @@ fn collectables_made_with_the_editor_are_counted_tested_and_reset() {
     assert_eq!(summary(&reset, &scope, &p), "Put every collectable back, none collected");
 
     let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
-    let mut c = Console::new(&BiosChoice::find(None), &b.rom).unwrap();
+    let mut c = Console::new(&BiosChoice::dumps_if_found(), &b.rom).unwrap();
     c.watch = watch_list(&b.map, &p);
     while !c.launched() {
         c.launch_step();

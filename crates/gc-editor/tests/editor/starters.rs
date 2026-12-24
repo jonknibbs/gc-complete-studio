@@ -9,7 +9,7 @@ fn boot(s: Starter) -> (gc_studio::Build, Console) {
     let (_, name, _) = STARTERS.iter().find(|(x, ..)| *x == s).unwrap();
     let p = new_game(name, s);
     let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{name}: {:?}", f.errors));
-    let mut c = Console::new(&BiosChoice::find(None), &b.rom).unwrap();
+    let mut c = Console::new(&BiosChoice::dumps_if_found(), &b.rom).unwrap();
     while !c.launched() {
         c.launch_step();
     }

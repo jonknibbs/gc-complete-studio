@@ -1,5 +1,5 @@
-//! Play: the game in the emulator, under the user's BIOS dumps or the COMplete open BIOS
-//! (a release's images, `bios/complete/`). Under the dumps it boots, taps the Cartridge icon and
+//! Play: the game in the emulator, under the COMplete open BIOS (a release's images,
+//! `bios/complete/`) or, when they're chosen, the user's BIOS dumps. Under the dumps it boots, taps the Cartridge icon and
 //! waits for the game as fast as it can; the open BIOS, set to start slot 1, shows the cart's
 //! start screen and runs it. Then it runs at the LCD's rate with the keyboard and the mouse.
 
@@ -24,7 +24,7 @@ const CART_ICON: (u32, u32) = (30, 40);
 pub const FPS: f64 = 59.73;
 
 
-/// The folder holding the user's BIOS dumps; where to look first.
+/// The folder where the user's BIOS dumps are found, if any: offered to them, never used unasked.
 pub fn default_bios_dir() -> Option<PathBuf> {
     gc_core::bios::default_rom_dir().filter(|d| gc_core::Bios::find_paths_in_dir(d).is_ok())
 }
@@ -40,9 +40,16 @@ pub enum BiosChoice {
 }
 
 impl BiosChoice {
-    /// The dumps in `dir`, or where gc-core looks first; the open BIOS without them.
-    pub fn find(dir: Option<PathBuf>) -> BiosChoice {
-        dir.or_else(default_bios_dir).map_or(BiosChoice::Open, BiosChoice::Dumps)
+    /// What Play uses: the dumps in the folder the user chose, otherwise the open BIOS, even
+    /// where dumps are found.
+    pub fn chosen(dir: Option<PathBuf>) -> BiosChoice {
+        dir.map_or(BiosChoice::Open, BiosChoice::Dumps)
+    }
+
+    /// The dumps where gc-core looks for them, otherwise the open BIOS: for tests, which
+    /// check games under the console's own BIOS wherever they can.
+    pub fn dumps_if_found() -> BiosChoice {
+        BiosChoice::chosen(default_bios_dir())
     }
 
     fn load(&self) -> Result<gc_core::Bios, String> {
