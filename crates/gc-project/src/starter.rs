@@ -94,7 +94,11 @@ fn platformer(p: &Project) -> Project {
         j["player"]["platform"] = json!({ "jumpHeight": 30, "gravity": 0.25, "maxFall": 4 });
     });
     let (q, slime) = template::add_enemy_of(&q, &sc, 168, 104, "sprites/enemies/slime");
-    let q = model::update_scene(&q, &sc, |s| s["actors"][&slime]["stompable"] = true.into());
+    let stomped = template::stomped(&q);
+    let q = model::update_scene(&q, &sc, |s| {
+        s["actors"][&slime]["stompable"] = true.into();
+        s["actors"][&slime]["scripts"]["stomped"] = stomped;
+    });
     template::add_coin(&q, &sc, 56, 50)
 }
 
