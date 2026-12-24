@@ -435,22 +435,39 @@ fn player_dies(over: &str) -> Value {
 
 /// A stomped enemy's script: its end.
 pub(crate) fn stomped(p: &Project) -> Value {
-    let mut end = enemy_dies();
+    // The enemy kit's puff, in a game that has it.
+    let puff = crate::particles::all(p).into_iter().find(|a| crate::library::key_from(&a.v).as_deref() == Some(PUFF)).map(|a| a.id().to_owned());
+    let mut end = enemy_dies(puff.as_deref());
     number(p, &mut end);
     end
 }
 
 /// An enemy's end (`$self`): nothing hits it and it hits nothing, it stands, flashes, `die`
 /// plays, and it goes.
-fn enemy_dies() -> Value {
-    json!([
+fn enemy_dies(puff: Option<&str>) -> Value {
+    let mut out = json!([
         { "id": "", "type": "actor.stop_hits", "actor": "$self" },
         { "id": "", "type": "actor.set_movement", "actor": "$self", "movement": "static" },
         blink("$self"),
         plays("$self", "die", true),
         { "id": "", "type": "actor.remove", "actor": "$self" }
-    ])
+    ]);
+    if let (Some(fx), Some(a)) = (puff, out.as_array_mut()) {
+        a.insert(a.len() - 1, burst(fx, "$self"));
+    }
+    out
 }
+
+/// A burst of particle effect `fx` at `actor`.
+fn burst(fx: &str, actor: &str) -> Value {
+    json!({ "id": "", "type": "particles.burst", "effect": fx, "actor": actor })
+}
+
+/// The kits' effects, by the library's keys.
+const SPARKLE: &str = "particles/sparkle";
+const PUFF: &str = "particles/dust";
+/// The Platformer starter's landing.
+pub const LANDING: &str = "particles/dust";
 
 /// The game's lives, made if it has none: `lives` (3) as hearts on the game's HUD (`show`),
 /// `hurt` (1 for a second after a life is lost, when nothing takes another), the Game over
@@ -718,7 +735,8 @@ pub fn coin_kind(p: &Project, here: Option<&str>) -> (Project, String, String) {
         return (q, k, coins);
     }
     let (q, k) = crate::collectables::add_kind(&q, "Coin");
-    let mut body = vec![json!({ "id": "", "type": "var.add", "var": coins, "value": 1 })];
+    let (q, fx) = crate::particles::library_effect(&q, SPARKLE).unwrap_or_else(|e| panic!("{e}"));
+    let mut body = vec![json!({ "id": "", "type": "var.add", "var": coins, "value": 1 }), burst(&fx, "$self")];
     body.extend(print.then(|| coin_print(&coins)));
     if let Some((l, _)) = lives_var(&q) {
         let mut then = vec![json!({ "id": "", "type": "var.add", "var": l, "value": 1 })];
@@ -826,12 +844,13 @@ pub fn add_enemy_of(p: &Project, id: &str, x: i64, y: i64, key: &str) -> (Projec
     };
     let q = hit_by_enemies(&q, id);
     let (q, aid) = crate::model::add_actor(&q, id, &sprite, x, y);
+    let (q, puff) = crate::particles::library_effect(&q, PUFF).unwrap_or_else(|e| panic!("{e}"));
     let health = ids(&q, "v", 1).remove(0);
     let name = crate::model::unique_name(&q, "health");
     let mut hit = json!([
         { "id": "", "type": "var.add", "var": health, "value": -1 },
         { "id": "", "type": "control.if", "condition": { "op": "<=", "args": [{ "var": health }, 0] },
-          "then": enemy_dies(), "else": knocked_back() }
+          "then": enemy_dies(Some(&puff)), "else": knocked_back() }
     ]);
     number(&q, &mut hit);
     let actor_name = numbered(&q, id, &sprite, "Enemy");

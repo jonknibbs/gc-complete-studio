@@ -1083,6 +1083,32 @@ count in light ink. `template.rs`'s tests play the kits and read their variables
 `tests/starters.rs` compares each starter's HUD on the console with `hud::alone`, pixel
 for pixel.
 
+### Particles (phase 24, milestones 4 and 5)
+
+**Particles** in the sidebar lists the game's effects; **New particle effect** makes one (a
+small burst of dots) or takes one of the library's twelve presets. The edits are
+`gc_project::particles`, without egui; the view is `particles_ui.rs`.
+
+- **The preview** is the console's screen at its size and shades, over a scene picked in
+  **Behind it** (its walls stop or bounce particles). It runs `gc_studio::particles::Pool`, the
+  Rust model that `gc-studio/tests/particles.rs` holds to the engine tick by tick, so what it
+  shows is what the console draws. **Bursts** makes one again as the last is gone, **Emitter**
+  keeps going, **Hold still** stops it; a click moves the point. It keeps running while a
+  setting changes. Under it: the particles alive, their blits and about how much of a frame
+  they take, and the most there can be.
+- **The settings** are in groups: Shape, How many, Where from, Motion (a dial for the
+  direction and its spread), Life. A change of one setting is one undo step.
+- **Frames** are squares, or pictures drawn in the pixel editor under the preview. **Draw it**
+  turns a square into a picture, on a sheet of 8x8 cells the editor makes beside the effect
+  (`particles/<name>.png`); **Import a sheet...** cuts one of up to 32 frames.
+- **Where they're used**: the events' **Particles** group; a scene's **Weather** and, in a
+  platformer, **Landing**. Those lists offer the library's presets too, added as they're
+  chosen. An effect in use can't be deleted.
+- **The kits**: a coin's **On collect** bursts Sparkle, an enemy's end and a stomp burst Dust,
+  and the Platformer starter's hero lands in Dust.
+- Effects go on the shelf and in My library, and are duplicated and renamed, like other assets
+  (`assets::Kind::Particles`).
+
 ## Tests
 
 The editor's integration tests are modules of one test program, `crates/gc-editor/tests/editor/`

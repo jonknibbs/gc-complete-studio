@@ -305,6 +305,9 @@ impl App {
             for a in assets::all(p, Kind::Sprite).into_iter().filter(|a| !crate::areas::is_area(&a.v)) {
                 out.push(Line { name: a.name().into(), kind: "Sprite", glyph: icons::SPRITE, keys: String::new(), goal: Goal::Go(View::Sprite(a.id().into())) });
             }
+            for a in crate::particles::all(p) {
+                out.push(Line { name: a.name().into(), kind: "Particles", glyph: icons::PARTICLES, keys: String::new(), goal: Goal::Go(View::Particles(a.id().into())) });
+            }
             for a in assets::all(p, Kind::Background) {
                 out.push(Line { name: a.name().into(), kind: "Background", glyph: icons::IMAGE, keys: String::new(), goal: Goal::Go(View::Background(a.id().into())) });
             }

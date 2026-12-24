@@ -16,8 +16,8 @@ use crate::model;
 use crate::project::{Project, changed_paths};
 
 /// The folders of what can be shelved, and what each holds, for people.
-pub const FOLDERS: [(&str, &str); 6] =
-    [("sprites", "sprite"), ("backgrounds", "background"), ("music", "music"), ("sounds", "sound"), ("scripts", "script"), ("scenes", "scene")];
+pub const FOLDERS: [(&str, &str); 7] =
+    [("sprites", "sprite"), ("backgrounds", "background"), ("particles", "particle effect"), ("music", "music"), ("sounds", "sound"), ("scripts", "script"), ("scenes", "scene")];
 
 /// The ids on the shelf, in project.json's order.
 pub fn list(p: &Project) -> Vec<String> {

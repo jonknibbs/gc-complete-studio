@@ -56,6 +56,7 @@ fn library_kind(folder: &str) -> Option<&'static str> {
     match folder {
         "sprites" => Some("sprite"),
         "backgrounds" => Some("background"),
+        "particles" => Some("particles"),
         "music" => Some("music"),
         "sounds" => Some("sound"),
         "scripts" => Some("script"),

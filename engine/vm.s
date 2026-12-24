@@ -132,7 +132,18 @@ OP_ANEAR = 85                   ; actor, pixels, flags (S_AHEAD) -> 1 if the pla
                                 ;   pixels of it (in front of it with S_AHEAD), else 0
 OP_LINK = 86                    ; which (0 open, then the scene if lost (word); 1 wait while
                                 ; searching; 2 close): link play (link.s, lk_op), with LINK
+OP_PART = 87                    ; which, an effect, then (1, 4 and 6) an actor: particles
+                                ; (particles.s, pa_op), with PARTICLES. A burst at 0 a point
+                                ; (pop y, x), 1 an actor, 2 the last touch; an emitter at 3 a
+                                ; point (pop y, x), 4 an actor, following it, 7 nowhere (a
+                                ; scene's weather); stop the emitters of the effect ($FF:
+                                ; of any), 5 all or 6 an actor's; 8 a platformer scene's
+                                ; landing: a burst at the player's feet each time they land
+        .if PARTICLES
+VM_OP_COUNT = 88                ; PART only with particles (and 86 a placeholder without LINK)
+        .else
 VM_OP_COUNT = 86 + LINK         ; LINK only with link play
+        .endif
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
@@ -143,6 +154,7 @@ ENGINE_ROOM = 6                 ; the scene playing's index, the room objects na
 ENGINE_HELD = 7                 ; 1 while the stylus is held, else 0
 ENGINE_TAP = 8                  ; what the last TAP found (tap_res)
 ENGINE_LINK = 9                 ; the link's state (lk_state, LK_*), with LINK
+ENGINE_PARTICLES = 10           ; the particles alive (pa_alive), with PARTICLES
 
 ; ALU operations (OP_ALU operand). Comparisons are signed and push 1 or 0. Division
 ; truncates towards zero and the remainder takes the dividend's sign (x / 0 = 0,
@@ -365,6 +377,12 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_talk, op_hudshow, op_hudhide, op_asense, op_apath, op_anear
         .if LINK
         .dw op_link
+        .endif
+        .if PARTICLES
+        .if LINK == 0
+        .dw op_stop             ; (86: LINK, without link play)
+        .endif
+        .dw op_part
         .endif
 
 ; rr10 = the actor named by the byte operand at the PC (SELF: the owner, or the player).
@@ -1031,6 +1049,11 @@ op_engine:
         .if LINK
         mov r1, lk_state
         cmp r4, #ENGINE_LINK
+        jmp z, push_next
+        .endif
+        .if PARTICLES
+        mov r1, pa_alive
+        cmp r4, #ENGINE_PARTICLES
         jmp z, push_next
         .endif
         mov r1, touch_col

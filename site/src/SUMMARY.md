@@ -13,6 +13,7 @@
 - [Items and puzzles](tutorials/items-and-puzzles.md)
 - [Score, lives and health](tutorials/score-lives-and-health.md)
 - [A game for two players](tutorials/two-players.md)
+- [Sparks and smoke](tutorials/sparks-and-smoke.md)
 
 # Guide
 
@@ -25,6 +26,7 @@
 - [Objects and puzzles](guide/objects.md)
 - [Collectables](guide/collectables.md)
 - [The HUD](guide/hud.md)
+- [Particles](guide/particles.md)
 - [Pictures and animation](guide/art.md)
 - [The library](guide/library.md)
 - [Music and sound](guide/sound.md)

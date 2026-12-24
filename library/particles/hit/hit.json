@@ -1,0 +1,38 @@
+{
+  "format": "gcs-particles",
+  "version": 1,
+  "id": "fx_hit",
+  "name": "Hit",
+  "shape": {
+    "frames": [
+      {
+        "shade": 3,
+        "size": 4
+      },
+      {
+        "shade": 3,
+        "size": 3
+      },
+      {
+        "shade": 3,
+        "size": 2
+      },
+      {
+        "shade": 2,
+        "size": 1
+      }
+    ],
+    "ticks": 3
+  },
+  "burst": 8,
+  "spread": 32,
+  "speed": [
+    1.5,
+    2.8
+  ],
+  "drag": 3,
+  "life": [
+    8,
+    12
+  ]
+}

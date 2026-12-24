@@ -790,6 +790,82 @@ and 2 (2026-12-22):
   adds at its end, tells builds apart, so two builds of a game refuse to pair.
 - A game without link play builds as before: `LINK = 0`, and no link bank.
 
+## Particles (phase 24)
+
+Done (2026-12-24); the engine's side is `docs/engine.md`, Particles, and the editor's is
+`docs/editor.md`, Particles. The plan is `docs/plan.md`, phase 24.
+
+**The files.** An effect is `particles/<name>.json`, checked by
+`schemas/particles.schema.json`:
+
+```json
+{
+  "format": "gcs-particles", "version": 1, "id": "fx_spark", "name": "Spark",
+  "shape": { "frames": [{ "shade": 3, "size": 3 }, { "shade": 2, "size": 2 }], "ticks": 4 },
+  "burst": 8,
+  "start": { "kind": "point", "dx": 0, "dy": -4 },
+  "direction": 0, "spread": 32, "speed": [1.0, 2.5],
+  "gravity": 0.125, "drag": 4,
+  "life": [12, 20],
+  "walls": "pass",
+  "layer": "above",
+  "paused": "freeze"
+}
+```
+
+- `shape`: the frames played over each particle's life, a frame every `ticks`, the last kept
+  to its end. A frame is either a `{ "shade": 0-3, "size": 1-8 }` square, which needs no
+  picture at all, or a picture (1x1 to 8x8) cut from the effect's `source` as a sprite's is:
+  `{ "rect": { "x": 0, "y": 0, "w": 8, "h": 8 } }` in a PNG, `{ "sourceFrame": 0 }` in an
+  Aseprite file. Pen 0 is transparent, `import` converts the image as a sprite's, and an
+  effect can mix the two. Frames are centred on the particle.
+- `speed` and `life` are a number or a range `[least, most]`; left out, 1 pixel a tick and 20
+  ticks. `gravity` is -4 to 4, `speed` 0 to 16.
+- `burst`: how many particles a burst makes (1-16). An emitter adds `every` (ticks between
+  bursts, 1-255, 10 left out) and `count` (bursts in all, 0 for ever, the default).
+- `start`: `point` (the place or the actor's middle, moved by `dx`, `dy`), `box` (`w`, `h`
+  around it, 16 each left out) or `top` (a line across the top of the camera's view: rain and
+  snow, which stay in the view as it scrolls and end below it).
+- `direction` (0-31, 0 is up, 8 right: the engine's table of 32), `spread` (0-32, the
+  directions either side picked from), `speed` (pixels a tick, a range picked from, steps of
+  1/256), `gravity` (added to the speed down each tick), `drag` (0: none, else the speed
+  loses 1/2^drag of itself each tick).
+- `life`: ticks, a range picked from (1-255).
+- `walls`: `pass`, `stop` (a particle ends in a wall) or `bounce`, from the scene's
+  collision grid.
+- `layer`: `above` the actors (the default) or `behind` them.
+- `paused`: `freeze` (the default: still while the game is paused or the text box is open)
+  or `run`.
+
+**The events.**
+
+| Event | Fields | Compiled to |
+|---|---|---|
+| `particles.burst` (Particles burst) | `effect`, and `actor`, or `x` and `y`, or `at: "touch"` | `PART 1`, `PART 0` or `PART 2` |
+| `particles.emit` (Start emitter) | `effect`, and `actor` (it follows), or `x` and `y` | `PART 4` or `PART 3` |
+| `particles.stop` (Stop emitter) | `effect`, `actor`, or both (that effect on that actor), or neither for all | `PART 5` or `PART 6` |
+
+`engine.particles` is the particles alive (`ENGINE 10`). A scene's **weather**,
+`"weather": "fx_snow"` (the effect's id), starts an emitter of that effect with the scene
+(`PART 7`); its `start` must be `top`. At most 4 emitters run at once, the weather among them.
+A platformer scene's **landing**, `"landing": "fx_dust"`, bursts an effect at the player's
+feet each time they land after 8 ticks or more in the air (`PART 8`); weather can't be one,
+and a scene of another kind gets a warning that it does nothing.
+
+**The build.** Any of these sets `Gen::particles`, and the game is built with `PARTICLES =
+1`: the particle bank, the effects' table and their pictures, and the engine's hooks. The
+budget counts, for each scene, the most particles its emitters and weather can keep alive
+with its biggest burst, against the pool (16), the emitters it can start against the 4 that
+run, and about how much of a frame it all takes with the scene's actors. A scene that can
+pass any of them is a warning in the build's report, and the budget bar has a **Particles**
+meter (`docs/engine.md`, Milestone 3, says how they're counted). A game without particles
+builds as before.
+
+**In the libraries.** Effects are assets like any other (phase 23): the studio's library has
+presets (a spark, a hit, an explosion, dust, smoke, fire, a sparkle, a splash, confetti,
+rain, snow and falling leaves), they go on the shelf, and **Save to My library** keeps one
+with its picture.
+
 ## Tests
 
 - `crates/gc-studio/tests/link.rs`: two consoles on an emulated cable (COMplete's `PairClock`

@@ -995,3 +995,17 @@ fn set_movement_in_a_platformer_falls_and_walks_across() {
     assert_ne!(c.actor(1, X), x, "walking");
     assert_eq!(c.actor(1, Y), 144);
 }
+
+/// An animation only a notice script plays has a number too.
+#[test]
+fn a_notice_script_plays_an_animation_nothing_else_does() {
+    let actors = r#""a_guard": { "name": "Guard", "sprite": "sp_box", "x": 160, "y": 20, "solid": false,
+        "notice": { "distance": 24, "movement": "follow" },
+        "scripts": { "notice": [{ "id": "e_n", "type": "actor.set_animation", "actor": "$self", "animation": "alert" }] } }"#;
+    let mut f = project("topdown", &open_rows(), (120, 20), actors, "");
+    let sprite = f.0.iter_mut().find(|(k, v)| k.starts_with("sprites/") && String::from_utf8_lossy(v).contains("\"sp_box\"")).unwrap().1;
+    let mut v: serde_json::Value = serde_json::from_slice(sprite).unwrap();
+    v["animations"]["alert"] = v["animations"]["idle"].clone();
+    *sprite = serde_json::to_vec(&v).unwrap();
+    assert!(compiled(&f).source.contains("OP_AANIM"));
+}

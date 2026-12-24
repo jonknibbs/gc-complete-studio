@@ -378,9 +378,7 @@ impl App {
             let hint = self.hint.clone();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(u) = &self.usage {
-                    // Their percentages too when there's room, so the hint isn't squeezed out.
-                    let numbers = ui.available_width() >= 900.0;
-                    meters(ui, u, matches!(self.build, Some(Err(_))), numbers);
+                    meters(ui, u, matches!(self.build, Some(Err(_))));
                 }
                 // A passing notice, or else the hint.
                 if self.status_notice(ui) {
@@ -478,7 +476,7 @@ impl App {
 
 /// How full each of the cart's limited spaces is, from the last build that worked: small
 /// bars, each with its figures and what it counts in its tooltip.
-fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
+fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool) {
     let p = theme::palette(ui);
     let kib = |b: usize| format!("{:.1}", b as f64 / 1024.0);
     // The engine is most of Code in every game: the colour warns by the game's own share.
@@ -547,6 +545,28 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
             ),
         ));
     }
+    // Particles (phase 24), shown when the game has some: the most a scene asks for against
+    // the pool. The colour warns by the frame too, where that's nearer its end.
+    if u.particle_limit > 0 {
+        let full = share(u.particles, u.particle_limit);
+        let slow = share(u.particle_scene_cycles, gc_studio::particles::SLOW_CYCLES);
+        let percent = |c: usize| c as f64 / gc_studio::engine::FRAME_CYCLES as f64 * 100.0;
+        meters.push((
+            "Particles",
+            full.min(1.0),
+            full.max(slow * 0.9),
+            format!("{} / {}, {} / {} emitters", u.particles, u.particle_limit, u.emitters, u.emitter_limit),
+            format!(
+                "The scene with the most particles at once: what its emitters and weather keep alive, and its biggest burst. More than {} and some don't appear. With its actors, the busiest scene with particles takes about {:.0}% of a frame before its scripts; past about {:.0}% the game may slow down there.",
+                u.particle_limit,
+                percent(u.particle_scene_cycles),
+                percent(gc_studio::particles::SLOW_CYCLES),
+            ),
+        ));
+    }
+    // Their percentages too when there's room, so neither the hint nor the build's state is
+    // squeezed out: a game with a HUD, scenery in front and particles has eight meters.
+    let numbers = ui.available_width() >= 180.0 * meters.len() as f32;
     // Right to left: the last meter first.
     for (name, full, warn, text, about) in meters.into_iter().rev() {
         let colour = if warn >= 0.9 {

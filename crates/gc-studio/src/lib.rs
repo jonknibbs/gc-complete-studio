@@ -17,6 +17,7 @@ pub mod pack;
 pub mod password;
 pub mod front;
 pub mod project;
+pub mod particles;
 pub mod props;
 mod puzzles;
 pub mod script;
@@ -149,6 +150,15 @@ pub struct Usage {
     pub front_pictures: usize,
     pub front_picture_limit: usize,
     pub front_worst_cycles: usize,
+    /// Particles (phase 24): the most any scene asks for at once (`particles::Load`: what its
+    /// emitters and weather keep alive, and its biggest burst) against the pool, and the most
+    /// emitters, each 0 of 0 when the game has none; and an estimate of the cycles a frame
+    /// the scene where they're dearest takes, all told but its scripts.
+    pub particles: usize,
+    pub particle_limit: usize,
+    pub emitters: usize,
+    pub emitter_limit: usize,
+    pub particle_scene_cycles: usize,
 }
 
 /// Bits a save holds for variables: the record's 61 data bytes, less the layout version and
@@ -471,19 +481,23 @@ fn anim_records(
     Ok(recs)
 }
 
+/// A scene's own scripts: its, and its actors', triggers' and touch regions'.
+fn scene_own_scripts(s: &project::Scene) -> Vec<&project::Script> {
+    let mut v: Vec<&project::Script> = vec![];
+    v.extend(s.init.iter().chain(&s.update).chain(&s.touch).chain(&s.release).chain(&s.player_hit));
+    for a in &s.actors {
+        v.extend(a.init.iter().chain(&a.interact).chain(&a.update).chain(&a.anim_end).chain(&a.hit).chain(&a.stomped).chain(&a.on_notice));
+    }
+    for t in &s.triggers {
+        v.extend(t.enter.iter().chain(&t.leave));
+    }
+    v.extend(s.touch_regions.iter().flat_map(|t| t.tap.iter().chain(&t.release)));
+    v
+}
+
 /// Every script in the project.
 fn all_scripts(p: &Project) -> Vec<&project::Script> {
-    let mut v: Vec<&project::Script> = vec![];
-    for s in &p.scenes {
-        v.extend(s.init.iter().chain(&s.update).chain(&s.touch).chain(&s.release).chain(&s.player_hit));
-        for a in &s.actors {
-            v.extend(a.init.iter().chain(&a.interact).chain(&a.update).chain(&a.anim_end).chain(&a.hit).chain(&a.stomped));
-        }
-        for t in &s.triggers {
-            v.extend(t.enter.iter().chain(&t.leave));
-        }
-        v.extend(s.touch_regions.iter().flat_map(|t| t.tap.iter().chain(&t.release)));
-    }
+    let mut v: Vec<&project::Script> = p.scenes.iter().flat_map(scene_own_scripts).collect();
     v.extend(p.customs.iter().map(|c| &c.body));
     v.extend(p.objects.iter().flat_map(|o| o.uses.iter().filter_map(|u| u.script.as_ref())));
     v

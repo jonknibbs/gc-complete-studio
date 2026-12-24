@@ -1,7 +1,7 @@
 # The studio's library
 
 Ready-made art for Game.com games: characters, enemies, objects, collectables, effects,
-backgrounds, stamps, scene templates and actors with their scripts, all original and drawn for the console's 200x160 screen and four shades. It is
+particle effects, backgrounds, stamps, scene templates and actors with their scripts, all original and drawn for the console's 200x160 screen and four shades. It is
 CC0 (`LICENSE`): use it in your games however you like.
 
 The editor has it built in (`crates/gc-project/src/library.rs`): the kits' **+ Coin**, **+ Enemy**,
@@ -14,6 +14,7 @@ Each `asset.json` lists its files and where they go in a project.
 |---|---|
 | `sprites/<category>/<name>/` | a sprite: its PNG, its `gcs-sprite` JSON and `asset.json` |
 | `backgrounds/<name>/` | a background: its PNG, its `gcs-background` JSON and `asset.json` |
+| `particles/<name>/` | a particle effect: its `gcs-particles` JSON, its sheet as a PNG if it is drawn (not squares) and `asset.json`; its settings and art are in `tools/particles_art.py`, which writes this folder alone when run by itself |
 | `stamps/<set>/` | a set of 8x8 stamps (some with variants side by side) and terrains (a sheet of 5x3 cells, drawn from a shape in `tools/bg_art.py`), a PNG each, and `asset.json` |
 | `scenes/<name>/` | a scene template for a background, its walls painted, and `asset.json`; the `dungeon_*` rooms are a set, their doors joined (below) |
 | `actors/<name>/` | an actor to place in a scene: its `gcs-actor` JSON (written by hand, not by `build.py`) and `asset.json`, which `needs` its sprite and lists the game variables it uses |

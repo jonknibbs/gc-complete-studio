@@ -26,6 +26,7 @@ pub mod mylib;
 pub mod objects;
 pub mod ops;
 pub mod paint;
+pub mod particles;
 pub mod play;
 pub mod playtest;
 pub mod project;

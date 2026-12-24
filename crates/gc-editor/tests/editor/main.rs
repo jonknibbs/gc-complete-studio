@@ -36,6 +36,7 @@ mod music;
 mod my_library;
 mod objects;
 mod outside;
+mod particles;
 mod props;
 mod schemas;
 mod shelf;

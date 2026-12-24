@@ -24,8 +24,8 @@ puzzles, turn-based RPGs, virtual pets and rhythm games. Phase 22, the engine's 
 the BIOS's store, is done (2026-12-17): a studio game no longer wipes the console's battery RAM.
 Phase 23, a starter library for new users (assets to browse and add, props drawn into the
 background, example backgrounds), is done (2026-12-18). Phase 24, particle effects
-(bursts, emitters and weather drawn by the engine, designed in the editor), is planned
-(2026-12-17). Phase 26,
+(bursts, emitters and weather drawn by the engine, designed in the editor), is done
+(2026-12-24). Phase 26,
 link play and online play over the link port, is planned too (2026-12-17), and so is phase 27,
 a HUD (text, values, bars and icons that keep themselves up to date, 2026-12-18), and phase
 28, drawing walls faster (shapes, copy and paste, wall stamps, and the wall grid over a
@@ -70,7 +70,7 @@ where the console's dumps are found, is done (2026-12-24).
 | 21 | Rhythm games | Planned (2026-12-13; §4): charts of notes timed to the music driver, hits judged in ticks, the score, a chart view beside the piano roll |
 | 22 | The engine's RAM around the BIOS's store | Done (2026-12-17; §4): the engine's RAM in `E004-F3FB`, boot keeps the store empty and signed, a warning before erasing data in it, the open BIOS signs it too; a save lasts a power cycle under the console's BIOS |
 | 23 | A starter library for new users | Done (2026-12-18; §4): `library/`, original CC0 art (characters, enemies, objects, collectables, backgrounds, stamp sets with variants and terrains, scene templates, ready-made actors); the Library view; the shelf (`shelf` in project.json: imported assets cost nothing until added to the game); **My library**, shared by all of a user's projects, carrying a script's, actor's or scene's needs and variables; New game's starters; props drawn into the background at build, with no actor slot or RAM; the stamp palette, pattern brush and terrain brush, with stamps' walls. A first-time tester made and played a two-room game from the library alone, without drawing a pixel or reading the docs |
-| 24 | Particle effects | Planned (2026-12-17; §4): a particle pool in the engine's spare RAM, drawn with the DMA blitter and restored like actors; bursts (a hit, an explosion, a coin's sparkle), emitters (fire, smoke, a fountain, a trail behind an actor) and weather (rain, snow, dust) from events and scene settings; a Particles editor with a live preview that matches the console, presets, and particle effects in the libraries |
+| 24 | Particle effects | Done (2026-12-24; §4): a particle pool in the engine's spare RAM, drawn with the DMA blitter and restored like actors; bursts (a hit, an explosion, a coin's sparkle), emitters (fire, smoke, a fountain, a trail behind an actor) and weather (rain, snow, dust) from events and scene settings; a Particles editor with a live preview that matches the console, presets, and particle effects in the libraries |
 | 25 | A VS Code extension | Planned (2026-12-17; §4): highlighting for gc-asm's and Tiger's syntax, build and run tasks, `gcs lsp` (problems as you type, go to definition, hover with bytes and cycles) and `gcs dap` (F5 plays the cart in COMplete and stops on a line of the source, bank-aware, with steps, registers and memory), sharing phase 15's code view and breakpoints |
 | 26 | Link play and online play | Started (2026-12-22; §4; milestones 0 (the design, `docs/link.md`), 1 (the link: Wait for player 2) and 2 (lockstep, player 2, Play two, the examples) done): two-player studio games over the Compete.com cable in lockstep (and over the network between two COMplete windows), and online play through a gateway on the link port (COMplete's, or an ESP32 adapter on a real console): score tables, echoes of other players, phrase chat and turn-based games against a server in this repo; Play two and Play online in the editor, offline with a local server |
 | 27 | A HUD | Done (2026-12-20, merged with PR #5; planned 2026-12-18; §4): a heads-up display laid out in the editor, for the game or a scene: text, numbers, bars (a variable out of its maximum, so health becomes a bar) and icons repeated (hearts for lives), each tied to a variable and redrawn by the engine when it changes, with no script; a band the camera doesn't scroll, or over the scene; shown, hidden and changed from events |
@@ -80,7 +80,8 @@ where the console's dumps are found, is done (2026-12-24).
 | 31 | Guessing the walls from the picture | Planned (2026-12-20; §4), to explore: a scene's walls guessed from its background (contrast and edges, enclosed shapes, the layers and stamps it was built from, the scene's kind), measured first against the examples' hand-painted walls, then shown as a ghost to fix and apply |
 | 32 | A headless mode for AI agents | Done (2026-12-23; `docs/headless.md`, §4): everything a person does in the editor done from the command line or by an agent (commands with `--json`, and `gcs mcp`, an MCP server): games from starters, scenes, actors, scripts and the library; checks and the budget as JSON; the cart played headless with scripted input, screenshots and the watch; a guide for agents made from the schemas; an open editor reloading an agent's changes as one undo step |
 | 33 | Actors' behaviour | Done (2026-12-21; §4): a patrol between two points (its far point dragged on the canvas) and paths of up to 16 points, running away from the player (`flee`), and noticing the player within a distance (ahead only, if wanted) to chase, flee, stand or move another way, run a script, and give up and walk back once they get away or after a time; a Set movement event, and `guard.near` and `guard.sees` in expressions |
-| 35 | The open BIOS by default | Done (2026-12-24; §4): Play, Preview and `gcs play` use the COMplete open BIOS unless the person chooses their dumps, instead of taking any dumps they find; a way back to the open BIOS once dumps are chosen; the tests still cover the console's BIOS. (Phase 34, a CPU budget, is planned on the particles branch) |
+| 34 | A CPU budget | Planned (2026-12-22; §4), to explore: what each thing in a scene costs the CPU a frame (actors and how they move, scripts, particles, the HUD, printed text, scrolling, link play), measured in the emulator, added up per scene against the frame and shown on the budget bar and in the scene's inspector, with a problem when a scene can drop frames |
+| 35 | The open BIOS by default | Done (2026-12-24; §4): Play, Preview and `gcs play` use the COMplete open BIOS unless the person chooses their dumps, instead of taking any dumps they find; a way back to the open BIOS once dumps are chosen; the tests still cover the console's BIOS. |
 
 ## 1. What exists today
 
@@ -902,13 +903,22 @@ emulator's DMA model, and the budget bar said so before Play.
 
 | # | What | State |
 |---|---|---|
-| 0 | The pool, the drawing, the code's place, the random generator and the files: (a)-(e) above, written in `docs/engine.md` and `docs/studio.md` | Planned |
-| 1 | Bursts in the engine: the pool, moving, gravity and drag, life and frames over life, drawing and restoring on both pages, cut at the screen's edges and the scene's, and right while the camera scrolls; PBURST from a script at a point or an actor | Planned |
-| 2 | Emitters and weather: PEMIT and PSTOP, an emitter following an actor (and stopping when it's removed), a rate in ticks, a total or for ever; a scene's weather started with the scene and spread across the camera's view; walls (stop, bounce, pass) from the collision grid | Planned |
-| 3 | The compiler: `particles/` files and their errors, the events (**Particles burst**, **Start emitter**, **Stop emitter**) and the scene's **Weather**; the build's summary and the budget bar count the pool, the emitters a scene can have at once and their blits a frame at the worst, with a problem when a scene's effects can pass the pool or the frame | Planned |
-| 4 | The Particles editor: a view per effect with a property for each setting (grouped: shape, how many, where from, motion, life), the particle sheet drawn in the pixel editor, and a live preview on the console's screen at its size and shades, over a background picked from the project, with Burst again, emitters running, and the pool's use and the frame's blits shown as it plays; changes seen at once | Planned |
-| 5 | Presets and kits: a spark, a hit, an explosion, dust, smoke, fire, a sparkle, a splash, confetti, rain, snow and falling leaves, in the studio's library with thumbnails that play; **+ Coin**, **+ Enemy** and the platformer's landing use them; particle effects on the shelf and in My library like other assets | Planned |
-| 6 | Tests and the book: a burst in the emulator matches the editor's preview frame for frame, and the screen is the background and actors again after it (`crates/gc-studio/tests/particles.rs`, both BIOSes); an emitter on an actor that walks and is removed, weather while the camera scrolls, the pool full, particles frozen while paused and through a scene change; the frame budget at an effect's worst in the emulator's DMA model; the Particles editor driven in the window (`tests/particles.rs` in gc-editor); a tutorial, "Sparks and smoke", played by `tests/tutorials.rs`, and the book's page on particles | Planned |
+| 0 | The pool, the drawing, the code's place, the random generator and the files: (a)-(e) above, written in `docs/engine.md` and `docs/studio.md` | Done (2026-12-22) |
+| 1 | Bursts in the engine: the pool, moving, gravity and drag, life and frames over life, drawing and restoring on both pages, cut at the screen's edges and the scene's, and right while the camera scrolls; PBURST from a script at a point or an actor | Done (2026-12-22): `PART` 0 and 1, square shapes, `particles.burst`, `engine.particles`; `tests/particles.rs` |
+| 2 | Emitters and weather: PEMIT and PSTOP, an emitter following an actor (and stopping when it's removed), a rate in ticks, a total or for ever; a scene's weather started with the scene and spread across the camera's view; walls (stop, bounce, pass) from the collision grid | Done (2026-12-24): 4 emitters, `particles.emit` and `particles.stop`, a scene's `weather`, `box` and `top` starts, a burst at the touch, walls; weather goes round the view's sides as it scrolls (`docs/engine.md`, Milestone 2); `tests/particles.rs` |
+| 3 | The compiler: `particles/` files and their errors, the events and the scene's weather (done with milestones 1 and 2), particle pictures; the build's summary and the budget bar count the pool, the emitters a scene can have at once and their blits a frame at the worst, with a problem when a scene's effects can pass the pool or the frame | Done (2026-12-24): picture frames (an effect's `source` with `rect` or `sourceFrame`, as a sprite's), the most particles and emitters a scene can have (emitters added up, bursts one at a time), warnings past the pool, the 4 emitters or 60% of a frame, a Particles meter and `gcs check`'s counts (`docs/engine.md`, Milestone 3) |
+| 4 | The Particles editor: a view per effect with a property for each setting (grouped: shape, how many, where from, motion, life), the particle sheet drawn in the pixel editor, and a live preview on the console's screen at its size and shades, over a background picked from the project, with Burst again, emitters running, and the pool's use and the frame's blits shown as it plays; changes seen at once | Done (2026-12-24): `gc_project::particles`, `particles_ui.rs` (`docs/editor.md`, Particles); a frame is a square or drawn on a sheet of 8x8 cells the editor makes |
+| 5 | Presets and kits: a spark, a hit, an explosion, dust, smoke, fire, a sparkle, a splash, confetti, rain, snow and falling leaves, in the studio's library with thumbnails that play; **+ Coin**, **+ Enemy** and the platformer's landing use them; particle effects on the shelf and in My library like other assets | Done (2026-12-24): `library/particles/`, kept small enough for a scene with a few actors; a platformer scene's `landing`, done by the engine (`docs/engine.md`, Milestone 5); the library's presets offered wherever an effect is picked |
+| 6 | Tests and the book: a burst in the emulator matches the editor's preview frame for frame, and the screen is the background and actors again after it (`crates/gc-studio/tests/particles.rs`, both BIOSes); an emitter on an actor that walks and is removed, weather while the camera scrolls, the pool full, particles frozen while paused and through a scene change; the frame budget at an effect's worst in the emulator's DMA model; the Particles editor driven in the window (`tests/particles.rs` in gc-editor); a tutorial, "Sparks and smoke", played by `tests/tutorials.rs`, and the book's page on particles | Done (2026-12-24): `gc-studio/tests/particles.rs`, `tests/editor/particles.rs`, `tutorial_8_sparks_and_smoke`, the book's Particles page. The tutorial thins its smoke where the build warns, since a coin's sparkle, smoke and three actors are about as much as a frame holds |
+
+Decided in milestone 0 (2026-12-22), with the user: a pool of **16 particles**, and a
+particle made while the pool is full is **dropped** (never one already showing). The RAM
+this section first counted on, `F0FE-F3FB`, has since gone to objects and the HUD, so the
+particles take `F400-F57F` from phase 15's user RAM, in games with particles only, leaving
+it `F580-F5FF` in those. The three opcodes planned became one, `PART` (87), with a byte
+saying which, as `LINK`; the particle code is a bank of its own at MMU3, as link play's; and
+particles have their own generator, seeded at each scene's start, so the game's `rng` and
+link play's lockstep are untouched.
 
 It needs phase 23's libraries only for milestone 5's presets, and phase 15's user RAM only
 for how much of the spare RAM the pool may take, so it can start with either. The phase 15
@@ -1412,6 +1422,50 @@ The parts first left for later, done the same day:
 | 8 | Paths (`movement.type` `path`, `points`, `loop`): up to 16 points after its start, back the way it came or round, in the scene's data with an end marker that sends it round again (`path_step`, APATH; the point's address in `A_LIFE`); a point it can't reach is passed by; points kept with any movement, for Set movement's path; the points dragged on the canvas | Done |
 | 9 | Giving up after a time (`notice.giveUp`, 1-60 seconds, in 16-tick beats): then `S_TIRED` until the player is out of its distance, so it doesn't notice them again at once | Done |
 | 10 | Tests: `gc-studio/tests/actors.rs` (paths back and round, a point it can't reach, a path guard that chases and goes back to its path, Set movement in both kinds of scene, the near condition, giving up, the checks), `tests/editor/behaviour.rs` (a path's points dragged, giving up, a Set movement event), the model's and expressions' unit tests | Done |
+
+### Phase 34 milestones (planned 2026-12-22): a CPU budget, to explore
+
+Asked for while measuring phase 24's particles: 16 particles take about 63% of a frame in the
+emulator (about 3,600 cycles each a frame, nearly all of it per particle rather than per
+pixel), and nothing in the editor says so. The budget bar counts what the cart and RAM hold
+(banks, frames, bytes) and phase 27's HUD has an estimate of its worst picture, but nothing
+adds up what a scene asks of the CPU. Someone building a scene should see, before Play, that
+it will slow down, and what to take out.
+
+A frame is about 92,600 machine cycles (5.5296 MHz at 59.73 Hz). A tick of logic and the
+picture both come out of it; past it, the engine runs ticks late (up to `MAX_CATCH_UP`) and
+shows fewer pictures. Hardware numbers wait on the calibration ROM; until then the emulator's
+cycle counts and DMA timing model (`System::set_dma_timing`, as `tests/hud_cost.rs` and
+`tests/particles.rs` use it) are the measure, and the figures are settings, not constants.
+
+The first measurements are in `docs/cpu-costs.md` (2026-12-22, from
+`crates/gc-studio/tests/cpu_cost.rs`): a scene starts to slow down at about 60-65% of a frame
+busy on average, a standing actor costs about 4% of a frame, a moving one 5-9%, a particle
+4-5%, and a sample playing 36%. Its "Possible improvements" lists sixteen ways to make the
+engine cheaper, from per-routine profiles; the small ones (skipping touch, empty slots, a
+silent sound driver, cheap checks first) are worth about 6% of a frame in every game, and
+leaving still actors undrawn is the largest.
+
+To explore and build on:
+
+- **The costs.** Measure in the emulator what each part costs a frame, as a fixed part and a
+  part per thing: the engine's frame with nothing in it; scrolling (a full redraw); an actor
+  drawn and restored, by its size; each movement type and the player's; a script thread's
+  tick and its common events; animated areas; scenery in front; particles (per particle, per
+  emitter); the HUD (phase 27's estimate); printed text; samples and music; link play's tick.
+  A test per figure, so a change to the engine that makes one dearer shows (each within a
+  tolerance, as the HUD's estimate is within 5%).
+- **A scene's worst frame.** The compiler adds up a scene's costs at their worst (every actor
+  on the screen, every emitter running, the pool full, the camera moving) into
+  `Build::usage`, per scene: a figure, a share of the frame, and its biggest parts.
+- **Where it shows.** The budget bar gains a CPU meter for the scene open; the scene's
+  inspector lists what costs most; a problem when a scene's worst passes the frame (or a
+  share of it set in Game settings), naming what to cut. Play's watch could show the frame's
+  real cost as it runs, measured, beside the estimate.
+- **What it changes.** With the costs known, the engine's dearest paths are the ones worth
+  making faster (particles first: restoring through a small-rectangle path rather than
+  `bg_blit`, and less looked up per particle each frame), and limits like the particle pool
+  or the actor slots can be judged by what a scene can afford rather than fixed.
 
 ### Phase 35 milestones (planned and done 2026-12-24): the open BIOS by default
 

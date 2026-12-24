@@ -148,6 +148,16 @@ they link: in Play two, it's the one that starts waiting first. The tutorial
 Sample effects are silent while the link is open: the link port's clock is the one samples
 use. Music plays.
 
+## Particles
+
+Sparks, smoke, dust and weather: see [Particles](particles.md).
+
+| Event | What it does |
+|---|---|
+| Particles burst | One burst of an effect: **on an actor** (at its middle), **at a place** (an x and y), or **where the stylus touches**. The script goes on at once |
+| Start emitter | Keeps bursting an effect at a place, or on an actor, following it, until Stop emitter, until the actor is removed, or until its bursts are done. 4 can run at once, the scene's weather among them |
+| Stop emitter | Stops the emitters of one effect, or of every effect; with **Only those on an actor**, just that actor's. Particles already out finish |
+
 ## Sound
 
 | Event | What it does |

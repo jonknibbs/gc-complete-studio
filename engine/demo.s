@@ -6,6 +6,7 @@
         .chip 256K
 
 LINK = 0                        ; no link play (link.s)
+PARTICLES = 0                   ; no particles (particles.s)
         .include "ram.s"
 
         .bank $20

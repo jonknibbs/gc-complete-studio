@@ -13,6 +13,7 @@ green until your game fills most of what's left.
 | Numbers | number variables: the game's, plus the most any one scene has |
 | Flags | flags, and a flag for each collectable placed |
 | Save data | the bits the saved variables, objects and collectables take |
+| Particles | the most [particles](particles.md) any scene has at once; it warns too when drawing them may slow the game down |
 
 ## The numbers
 
@@ -37,6 +38,9 @@ green until your game fills most of what's left.
 | A background | 2040 by 2040 pixels |
 | Scenery in front of characters on the screen at once ([Depth](depth.md)) | 17 pictures |
 | Scenery in front of characters in a scene | 255 pictures |
+| [Particles](particles.md) on the screen at once | 16 |
+| Emitters running at once, the scene's weather among them | 4 |
+| A particle's picture | 8 by 8 pixels |
 | Text | 3 lines of 31 characters a box; 2 with a question's answers, 1 with 3 or 4 answers |
 | Numbers | -32768 to 32767, whole |
 

@@ -310,3 +310,21 @@ fn a_scene_draws_its_hud_and_opens_it() {
     assert_eq!(h.state().view(), "hud:sc_room");
     assert!(h.query_by_label_contains("own HUD").is_some());
 }
+
+/// The demo with an effect in its first scene's start script.
+#[test]
+fn the_status_bar_has_a_particles_meter_when_the_game_has_particles() {
+    let fx = r#"{ "format": "gcs-particles", "version": 1, "id": "fx_a", "name": "A", "shape": { "frames": [{ "shade": 3, "size": 2 }] }, "burst": 4 }"#;
+    let p = demo().with_file("particles/a.json", Some(fx.as_bytes().to_vec()));
+    let ev = json!({ "id": "e_fx", "type": "particles.burst", "effect": "fx_a", "x": 9, "y": 9 });
+    let p = insert(&p, "scenes/room.json", "/scripts/init", None, ev);
+    let with = Copy::new("particles", &p);
+    let h = with.built();
+    let u = *h.state().usage().unwrap();
+    assert_eq!((u.particles, u.particle_limit, u.emitters), (4, 16, 0));
+    assert_eq!(h.query_all_by_label("Particles").count(), 1, "the Particles meter");
+    assert!(h.query_all_by_label("25%").next().is_some(), "25% beside it");
+    drop(h);
+    let without = Copy::new("no-particles", &demo());
+    assert_eq!(without.built().query_all_by_label("Particles").count(), 0);
+}
