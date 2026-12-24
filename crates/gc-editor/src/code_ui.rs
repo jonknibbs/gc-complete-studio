@@ -17,6 +17,9 @@ use crate::theme::{self, Tone};
 /// Lines to stop at, by file and line.
 pub type Breaks = BTreeSet<(String, usize)>;
 
+/// Find uses' answer: the name, and each line's file, number and text.
+pub type Found = (String, Vec<(String, usize, String)>);
+
 /// The code view's state: the file, where its cursor is, and what was found.
 pub struct CodeUi {
     pub path: String,
@@ -24,8 +27,8 @@ pub struct CodeUi {
     pub go: Option<usize>,
     /// The cursor: its line and character, both from 0.
     pub cursor: (usize, usize),
-    /// Find uses' answer: the name and the lines.
-    pub found: Option<(String, Vec<(String, usize, String)>)>,
+    /// What Find uses found.
+    pub found: Option<Found>,
     filter: String,
     /// The text coloured last, and its colours' theme.
     coloured: Option<(String, bool, LayoutJob)>,
