@@ -2274,6 +2274,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             });
             crate::theme::section(ui, "Scene variables", true, |ui| variables::locals(ui, h, su, &Owner::Scene(sid.clone()), &scene["variables"], "scene"));
             crate::theme::section(ui, "Scripts", true, |ui| script_ui::slots(ui, h, su, path, "", &SCENE_SLOTS, &at(None)));
+            script_ui::hooks(ui, h, Some(&sid));
             ui.separator();
             if crate::theme::danger(ui, "Delete scene").clicked() {
                 match model::delete_scene(p, &sid) {

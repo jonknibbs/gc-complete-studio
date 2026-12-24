@@ -124,6 +124,8 @@ pub fn check(p: &Project) -> Value {
             "hud_elements": part(u.hud_elements, u.hud_element_limit),
             "hud_bytes": part(u.hud_bytes, u.hud_byte_limit),
             "front_pictures": part(u.front_pictures, u.front_picture_limit),
+            "assembly": part(u.asm, u.asm_limit),
+            "assembly_ram": part(u.asm_ram, u.asm_ram_limit),
         })
     });
     json!({

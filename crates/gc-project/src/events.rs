@@ -89,6 +89,7 @@ pub const KINDS: &[Kind] = &[
     k("password.show", "Show the password", "Save"),
     k("password.enter", "Enter a password", "Save"),
     k("comment", "Comment", "Other"),
+    k("asm.call", "Call routine", "Other"),
     k("raw.bytecode", "VM bytecode", "Other"),
 ];
 
@@ -129,6 +130,7 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
             let s = model::custom_scripts(p).first().map_or(String::new(), |s| s.id().to_owned());
             json!({ "script": s })
         }
+        "asm.call" => json!({ "routine": crate::code::callable(p).first().map_or("", |r| &r.name) }),
         "var.set" | "var.add" => json!({ "var": number, "value": 1 }),
         "var.random" => json!({ "var": number, "min": 1, "max": 6 }),
         "flag.set" => json!({ "flag": flag, "value": true }),
@@ -264,6 +266,12 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
             let name = model::custom_scripts(p).into_iter().find(|s| s.id() == id).map_or_else(|| format!("?{id}"), |s| s.name().to_owned());
             let args: Vec<String> = e["args"].as_array().into_iter().flatten().map(|a| expr::print(a, scope)).collect();
             if args.is_empty() { format!("Call {name}") } else { format!("Call {name}({})", args.join(", ")) }
+        }
+        "asm.call" => {
+            let args: Vec<String> = e["args"].as_array().into_iter().flatten().map(|a| expr::print(a, scope)).collect();
+            let routine = e["routine"].as_str().filter(|r| !r.is_empty()).unwrap_or("?");
+            let into = if e["var"].is_string() { format!("{} = ", var("var")) } else { String::new() };
+            format!("{into}routine {routine}({})", args.join(", "))
         }
         "control.stop" => "Stop this script".into(),
         "var.set" => format!("{} = {}", var("var"), x("value")),
@@ -1030,7 +1038,9 @@ mod tests {
         let (q, _) = crate::objects::add(&q, "sc_room", 40, 40);
         // ...and the collectable events, a kind placed.
         let (q, gem) = crate::collectables::add_kind(&q, "Gem");
-        let (mut q, _) = crate::collectables::place(&q, "sc_room", &gem, 60, 40);
+        let (q, _) = crate::collectables::place(&q, "sc_room", &gem, 60, 40);
+        // ...and Call routine, a routine.
+        let (mut q, _) = crate::code::new_file(&q, "twice");
         for k in KINDS {
             let e = new_event(&q, k.ty, &sc);
             assert!(!summary(&e, &sc, &q).contains("can't run"), "{}", k.ty);
