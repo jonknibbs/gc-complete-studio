@@ -1,10 +1,79 @@
 # The headless mode (phase 32)
 
-Phase 32 lets the studio run without its window. Everything a person does in the editor can
-be done from the command line, or by an AI agent over a protocol, with answers a program can
-read. The cart can also be played and looked at without a window. The milestones are in
-`plan.md` §4, Phase 32. This page is milestone 0: the shape, what has to move, operations or
-files, headless play and safety. It ends with the decisions the later milestones build on.
+The headless mode runs the studio without its window. A program, a CI job or an AI agent makes
+and changes a game with commands, checks that it builds, and plays it in the emulator with
+scripted input. A person can keep the same game open in the editor meanwhile.
+
+- **How it works**, next, is the mode as it is now. Start there to work on the code.
+- **(a) to (e)** are the design (milestone 0), with the reasons. Where the code went another
+  way, "How it works" and the "As built" sections are right.
+- **As built** says what each milestone made, and its tests.
+
+For people using it, the book has "Making games with an AI agent"
+(`site/src/programmers/ai-agents.md`) and the command reference
+(`site/src/programmers/command-line.md`). For an agent, `gcs guide` prints everything it needs.
+
+## How it works
+
+```
+ shell, CI                       an MCP client
+     | gcs project/check/play...      | gcs mcp (JSON-RPC on stdin and stdout)
+     v                                v
+ gcs::headless  <----------------  gcs::mcp      (+ play sessions kept between calls)
+     |
+     |-- change --> gc_project::ops --> journal::write --> the project's files, .gcstudio/
+     |-- check  --> gc_project::report --> gc_studio::build
+     `-- play   --> gc_project::playtest --> play::Console --> gc-core (the emulator)
+
+ gcstudio (the window) <-- follows .gcstudio/journal.jsonl, reloads the files it names
+```
+
+| Where | What |
+|---|---|
+| `crates/gcs/src/headless.rs` | the commands: arguments in, one JSON object or sentences out |
+| `crates/gcs/src/mcp.rs` | the MCP server; its tools run `headless`'s functions |
+| `crates/gc-project/src/ops.rs` | `OPS`, the table of operations: name, description, arguments, function |
+| `crates/gc-project/src/report.rs` | a build's errors and warnings with paths and fixes, the budget, actor slots |
+| `crates/gc-project/src/playtest.rs` | headless play: the steps, `until`, shots, places |
+| `crates/gc-project/src/journal.rs` | the lock, snapshots, the journal, undo and restore |
+| `crates/gc-project/src/guide.rs` | `gcs guide`, made from `OPS`, the event schema, the limits and the library |
+
+**A change**, `gcs project do DIR OP ...`, from start to end:
+
+1. The folder is read into a `Project` value. Nothing stays running between commands: the
+   folder is the only state.
+2. The operation gives a new project, through `History::apply` as an editor step does. With
+   `--ops FILE` each runs on the last one's result. If one fails, nothing is written.
+3. If an editor window has the project open with unsaved work, the command stops, unless
+   `--force` is given.
+4. `journal::write` takes the lock, copies the files it will change into a snapshot, writes
+   the files, and adds a line to the journal.
+5. The result is built in memory, and the answer says whether the game still builds. A
+   change that breaks the build **is still written**: the next one may complete it, and
+   `gcs project undo` takes it back.
+6. An open editor window sees the new line, reloads the files it names as one undo step,
+   and says what was done.
+
+**A play**, `gcs play DIR ...`, builds the project in memory, boots the cart in the emulator
+and runs the steps in order. Then come `--until`, `--frames` and `--shot`, in that order
+however they were given. It stops at the first step that fails. Nothing in the project
+changes. The emulator runs as fast as it can, and frames are counted from the game's first,
+so the same steps give the same run at any speed.
+
+**An answer** with `--json` is one object with `ok`. A command that couldn't run gives
+`{"ok": false, "error": "..."}`, the error a sentence. A game that doesn't build (`check`) or
+a step that failed (`play`) also has `ok` false, with the details in `errors` or `failed`. Each
+of these exits with 1; a command line that isn't understood exits with 2. After `do`, look at
+`builds`: `ok` only says that the change was made.
+
+**To add an operation**, add an entry to `OPS` that calls the function the editor uses. The
+command, `gcs project ops`, the MCP tool and the guide all come from the table. Then compare
+it with the editor's own result in `tests/editor/headless.rs`.
+
+**What it can't do yet.** There is no operation for drawing pixels, animations, songs and
+sounds, background layers or most of Game settings. A person does those in the editor, or an
+agent edits the JSON (`schemas/`) and runs `gcs check`. A hand edit isn't journalled, so
+`gcs project undo` doesn't take it back.
 
 ## (a) The shape: commands first, an MCP server over them
 
@@ -50,7 +119,7 @@ With `--json`, every command prints one JSON object on stdout:
  "warnings": [{"file": "scenes/cave.json", "path": "actors.a_2", "message": "...", "fix": "..."}]}
 ```
 
-A failure is `{"ok": false, "error": {...}}` with exit code 1. A command never asks a
+A failure is `{"ok": false, "error": "..."}` with exit code 1. A command never asks a
 question: anything the editor would ask about (what a library variable stands for, keep or
 replace walls) is an argument with the editor's own default.
 
@@ -175,15 +244,15 @@ the game under either BIOS, so an input script means the same thing under both.
  {"watch": ["v_coins", "scene"]}]
 ```
 
-`press` holds a button for 2 frames and lets go. `tap` touches the screen at a pixel for 2
-frames. `until` runs until an expression over watched values holds, and fails the run if
+`press` holds a button for 4 frames and lets go for 4. `tap` touches the screen at a pixel
+the same way. `until` runs until an expression over watched values holds, and fails the run if
 `within` frames pass first. The expression is `expr.rs`'s grammar, the editor's.
 
 **What comes back.** With `--json`: `ok`, the frames run, each `shot`'s file, each `watch`
 as its values, the actors' places (scene, id, x, y, from the `.map`), the scene playing, the
 script trace's last lines if `--trace`, and the step that failed if one did. Screenshots are
 200x160 PNGs, as Play's. `--clip FILE` writes every Nth frame as an animated PNG, a few
-seconds to show a person.
+seconds to show a person (not built: milestone 3).
 
 **MCP sessions.** `play_start` builds and boots, and gives back a session id. Then come
 `play_step` (frames, buttons, a tap), `play_look` (a screenshot, the watch, the actors) and
@@ -380,7 +449,8 @@ step that Undo takes back, `gcs`'s own undo followed, unsaved work told to `gcs`
    re-exporting them. The editor's tests pass as they are (milestone 1).
 2. One table of operations. `gcs project` commands with `--json` first (milestones 2 and 3),
    then `gcs mcp` over the same table, with play sessions (milestone 4).
-3. Operations preferred, hand edits checked by `gcs check`. `Diag` gains `path` and `fix`.
+3. Operations preferred, hand edits checked by `gcs check`, whose messages have a `path` and
+   a `fix` (made in `report.rs`, not on `Diag`: milestone 2).
 4. Headless play is the editor's console, moved, plus input scripts, `until`, shots, the
    watch and the actors' places, under the dumps or the open BIOS.
 5. A journal, a lock, snapshots and a check for unsaved work in an open window (milestone 5).

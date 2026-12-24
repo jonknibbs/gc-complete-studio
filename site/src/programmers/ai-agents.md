@@ -22,9 +22,10 @@ Other agents take the same command in their MCP settings, usually as JSON like t
 { "mcpServers": { "gcstudio": { "command": "C:\\Games\\GC COMplete Studio\\gcs.exe", "args": ["mcp"] } } }
 ```
 
-The agent then has a tool for every change the editor can make (add a scene, a door, a
+The agent then has tools for most changes the editor can make (add a scene, a door, a
 character, a script...), tools to check and play the game, and a guide that tells it how to
-use them. Ask it for what you want, for example: "Make a two-room game in
+use them. It has none for drawing pixels, animations, songs and sounds or background layers:
+make those in the editor. Ask it for what you want, for example: "Make a two-room game in
 `C:\Games\quest`: a garden through a door on the right, with a gardener who says it's a
 lovely day."
 
@@ -42,6 +43,8 @@ Point it at `gcs guide`, which prints the guide:
 | `gcs guide` | the guide for agents |
 
 Each command takes `--json`, which gives answers a program can read.
+[The command line](command-line.md#making-and-changing-games-without-the-editor) describes
+them all, with the steps `gcs play` takes.
 
 ## How the agent checks its work
 
