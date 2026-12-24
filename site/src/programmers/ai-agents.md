@@ -52,8 +52,8 @@ After each change the agent is told whether the game still builds, and if it doe
 to fix. To check that the game works, it plays it: it holds Right until the player is
 through the door, presses A beside a character, and waits until a variable changes. It can
 take screenshots and look at them. This runs in the studio's own emulator at many times the
-console's speed, using the open BIOS or your BIOS dumps if the studio finds them, as Play
-does.
+console's speed, using the open BIOS, or your BIOS dumps if you ask it to. Try your game
+under the dumps before you release it, if you have them.
 
 ## Working together
 

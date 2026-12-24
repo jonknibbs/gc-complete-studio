@@ -240,7 +240,7 @@ fn play() -> String {
 | `{{\"shot\": \"door.png\"}}` | a screenshot |\n\
 | `{{\"watch\": [\"talks\", \"scene\"]}}` | variables now (`[]`: all) |\n\
 | `{{\"actors\": true}}` | where the player and the actors are |\n\n\
-Buttons: up, down, left, right, a, b, c, d, pause, menu. The answer has the scene playing, every game variable, where the actors are (at their feet, as the project places them), what each step found, and the step that failed. `--bios open` uses the studio's open BIOS, which is fast. The console's own BIOS is used when its dumps are found.\n\
+Buttons: up, down, left, right, a, b, c, d, pause, menu. The answer has the scene playing, every game variable, where the actors are (at their feet, as the project places them), what each step found, and the step that failed. It runs under the studio's open BIOS, which is fast; `--bios dumps` uses the console's own, when its dumps are found.\n\
 \nWith MCP, `play_start`, `play_step`, `play_look` and `play_stop` keep one game running between calls.\n",
         p = crate::playtest::PRESS_FRAMES
     )

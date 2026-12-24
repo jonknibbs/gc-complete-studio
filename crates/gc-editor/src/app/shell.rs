@@ -174,15 +174,14 @@ impl App {
 
     fn toolbar(&mut self, ui: &mut Ui) {
         let (label, tip) = match self.bios() {
-            BiosChoice::Dumps(_) => ("BIOS: your dumps", "Play uses your console's BIOS dumps. Click to choose another folder."),
+            BiosChoice::Dumps(_) => ("BIOS: your dumps", "Play uses your console's BIOS dumps. Click to go back to the open BIOS, or to choose another folder."),
             BiosChoice::Open => (
                 "BIOS: open",
-                "Play uses the COMplete open BIOS, which shows the game's start screen and runs it, with no menu. Click to choose your console's BIOS dumps, to play as on the console, menu and all.",
+                "Play uses the COMplete open BIOS, which shows the game's start screen and runs it, with no menu. Click to use your console's BIOS dumps, to play as on the console, menu and all.",
             ),
         };
-        if theme::quiet(ui, label).on_hover_text(tip).clicked() {
-            self.choose_bios();
-        }
+        let button = theme::quiet(ui, label).on_hover_text(tip);
+        egui::Popup::menu(&button).show(|ui| self.bios_menu(ui));
         let tip = if self.dir.is_some() { "Make the cart: build/ in the project folder (Ctrl+E)" } else { "Make the cart, asking where to put it (Ctrl+E)" };
         if theme::icon_text(ui, icons::EXPORT, "Export").on_hover_text(tip).clicked() {
             self.export();
@@ -274,9 +273,7 @@ impl App {
             }
             self.command_item(ui, Cmd::Export);
             ui.separator();
-            if theme::menu_item(ui, "BIOS...", "", true).on_hover_text("Choose the folder with your console's BIOS dumps").clicked() {
-                self.choose_bios();
-            }
+            ui.menu_button("BIOS", |ui| self.bios_menu(ui));
         });
         ui.menu_button("Help", |ui| {
             self.command_item(ui, Cmd::Palette);
@@ -306,6 +303,30 @@ impl App {
                 self.dialog = Some(Dialog::About);
             }
         });
+    }
+
+    /// The BIOS button's menu, and Game's: the open BIOS or the user's dumps, in the folder
+    /// they chose or where they're found, or else one they're asked for.
+    fn bios_menu(&mut self, ui: &mut Ui) {
+        let chosen = self.config.bios_dir.clone();
+        if ui.radio(chosen.is_none(), "Open BIOS").on_hover_text("The default: it shows the game's start screen and runs it, with no menu").clicked() && chosen.is_some() {
+            self.use_open_bios();
+        }
+        let dir = chosen.clone().or_else(crate::play::default_bios_dir);
+        let tip = match &dir {
+            Some(d) => format!("Play as on the console, menu and all, with the dumps in {}", d.display()),
+            None => "Play as on the console, menu and all: choose the folder with your console's BIOS dumps".into(),
+        };
+        if ui.radio(chosen.is_some(), "Your dumps").on_hover_text(tip).clicked() && chosen.is_none() {
+            match dir {
+                Some(d) => self.use_dumps(d),
+                None => self.choose_bios(),
+            }
+        }
+        ui.separator();
+        if theme::menu_item(ui, "Choose the dumps' folder...", "", true).clicked() {
+            self.choose_bios();
+        }
     }
 
     /// The View menu's Theme and Size.

@@ -29,7 +29,7 @@ What's here:
   piano roll or tracker; a starter library of original art (`library/`, CC0) to make a game
   from without drawing; Play in the built-in emulator with a live view of the game's variables,
   and Export. Play needs no BIOS dumps: it uses the studio's own
-  open BIOS (`bios/`, [`docs/bios.md`](docs/bios.md)), or your dumps if it finds them.
+  open BIOS (`bios/`, [`docs/bios.md`](docs/bios.md)), or your dumps if you choose them.
 - **`gcs`**: the command line.
 
 ```

@@ -185,7 +185,8 @@ fn a_game_made_and_played_through_mcp() {
     assert!(failed && v["error"].as_str().unwrap().contains("play_start"));
 
     // And in one go.
-    let (v, shots) = c.ok("play", json!({ "dir": d, "bios": "open", "steps": [{ "wait": 10 }, { "shot": "mcp-start.png" }] }));
+    let (v, shots) = c.ok("play", json!({ "dir": d, "steps": [{ "wait": 10 }, { "shot": "mcp-start.png" }] }));
+    assert_eq!(v["bios"], "open", "the default");
     assert_eq!(v["frames"], 10);
     assert_eq!(png_size(&shots[0]), (200, 160));
     let _ = std::fs::remove_dir_all(&root);

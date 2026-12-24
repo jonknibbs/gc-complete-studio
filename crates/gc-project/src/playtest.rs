@@ -1,7 +1,7 @@
 //! Headless play (phase 32, milestone 3; `docs/headless.md`, (d)): a project built and run in
 //! the emulator with no window, driven by an input script, the way an agent checks that a door
-//! opens or a coin counts. The console is Play's (`play.rs`): the user's BIOS dumps when
-//! they're found, otherwise the open BIOS, and frame 0 is the game's first under either.
+//! opens or a coin counts. The console is Play's (`play.rs`): the open BIOS,
+//! or the user's BIOS dumps when asked for, and frame 0 is the game's first under either.
 //!
 //! An input script is a JSON list of steps, run in order:
 //!
@@ -45,7 +45,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { bios: BiosChoice::find(None), trace: false, dir: PathBuf::from(".") }
+        Options { bios: BiosChoice::Open, trace: false, dir: PathBuf::from(".") }
     }
 }
 
@@ -428,7 +428,7 @@ mod tests {
     /// game's first under either, so a script means the same.
     #[test]
     fn the_consoles_bios_plays_the_same_script() {
-        let BiosChoice::Dumps(dir) = BiosChoice::find(None) else {
+        let BiosChoice::Dumps(dir) = BiosChoice::dumps_if_found() else {
             eprintln!("note: no BIOS dumps found (GC_ROM_DIR); the open BIOS's run stands alone");
             return;
         };

@@ -717,7 +717,7 @@ mod tests {
             let p = crate::model::update_project_json(&p, |j| j["start"]["direction"] = "up".into());
             let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
             let w = crate::play::watch_list(&b.map, &p);
-            let mut c = crate::play::Console::new(&crate::play::BiosChoice::find(None), &b.rom).unwrap();
+            let mut c = crate::play::Console::new(&crate::play::BiosChoice::dumps_if_found(), &b.rom).unwrap();
             while !c.launched() {
                 c.launch_step();
             }

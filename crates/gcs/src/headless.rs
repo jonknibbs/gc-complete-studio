@@ -44,7 +44,8 @@ pub const USAGE: &str = "  gcs project new DIR [--starter KIND] [--name NAME]
                             presses, taps, untils, shots,
                             watches and actors (docs/headless.md); then wait until EXPR
                             holds, run N frames, take a screenshot. Prints the variables,
-                            where the actors are, and what the steps found
+                            where the actors are, and what the steps found.
+                            Runs under the open BIOS; --bios dumps uses the console's
   gcs guide [PART]          the guide for agents, made from the operations, the events'
                             schema and the library; PART is one of start, operations,
                             events, expressions, limits, play or library
@@ -447,10 +448,7 @@ fn play(p: &Project, rest: &[&str]) -> Result<Out, String> {
 pub fn bios(word: &str) -> Result<BiosChoice, String> {
     match word {
         "open" => Ok(BiosChoice::Open),
-        "dumps" => match BiosChoice::find(None) {
-            BiosChoice::Open => Err("no BIOS dumps were found (set GC_ROM_DIR)".into()),
-            d => Ok(d),
-        },
+        "dumps" => gc_project::play::default_bios_dir().map(BiosChoice::Dumps).ok_or_else(|| "no BIOS dumps were found (set GC_ROM_DIR)".into()),
         _ => Err("the BIOS is open or dumps".into()),
     }
 }

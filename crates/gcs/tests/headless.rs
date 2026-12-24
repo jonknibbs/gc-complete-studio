@@ -145,7 +145,8 @@ fn arguments_read_as_json_or_text() {
 }
 
 /// Headless play (milestone 3): through the door to the other scene, with a screenshot, and a
-/// step that fails saying which.
+/// step that fails saying which. With no `--bios` it's under the open BIOS, even where dumps are
+/// found (here, a folder with files of their sizes).
 #[test]
 fn play_walks_through_the_door() {
     let root = folder("play");
@@ -155,7 +156,14 @@ fn play_walks_through_the_door() {
     ok(&["project", "do", d, "add-scene", "name=Garden"]);
     ok(&["project", "do", d, "add-door", "scene=Start", "to=Garden"]);
     let shot = root.join("garden.png");
-    let r = ok(&["play", d, "--bios", "open", "--input", r#"[{"hold": ["right"], "frames": 240}]"#, "--until", "engine.scene == garden", "--shot", s(&shot)]);
+    let dumps = root.join("dumps");
+    std::fs::create_dir_all(&dumps).unwrap();
+    std::fs::write(dumps.join("internal.bin"), gc_studio::bios::complete::INTERNAL).unwrap();
+    std::fs::write(dumps.join("kernel.bin"), gc_studio::bios::complete::KERNEL).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_gcs")).env("GC_ROM_DIR", &dumps).args(["play", d, "--frames", "1", "--json"]).output().unwrap();
+    let r: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(r["bios"], "open", "{r}");
+    let r = ok(&["play", d, "--input", r#"[{"hold": ["right"], "frames": 240}]"#, "--until", "engine.scene == garden", "--shot", s(&shot)]);
     assert_eq!(r["bios"], "open");
     assert_ne!(r["scene"], "sc_start", "{r}");
     assert_eq!(r["actors"][0]["id"], "$player");

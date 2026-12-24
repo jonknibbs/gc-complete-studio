@@ -41,7 +41,8 @@ behaviour (patrols between two points and paths of several, running away, notici
 to chase or flee and give up, a Set movement event and a near-the-player condition), was asked
 for and done on 2026-12-21. Phase 26, link play and online play, started on 2026-12-22 with
 its design (`docs/link.md`); its milestones 1 and 2 (two consoles on a cable, playing in
-lockstep, Play two) are done the same day.
+lockstep, Play two) are done the same day. Phase 35, the COMplete open BIOS as the default even
+where the console's dumps are found, is done (2026-12-24).
 
 | # | Phase | State |
 |---|---|---|
@@ -79,6 +80,7 @@ lockstep, Play two) are done the same day.
 | 31 | Guessing the walls from the picture | Planned (2026-12-20; §4), to explore: a scene's walls guessed from its background (contrast and edges, enclosed shapes, the layers and stamps it was built from, the scene's kind), measured first against the examples' hand-painted walls, then shown as a ghost to fix and apply |
 | 32 | A headless mode for AI agents | Done (2026-12-23; `docs/headless.md`, §4): everything a person does in the editor done from the command line or by an agent (commands with `--json`, and `gcs mcp`, an MCP server): games from starters, scenes, actors, scripts and the library; checks and the budget as JSON; the cart played headless with scripted input, screenshots and the watch; a guide for agents made from the schemas; an open editor reloading an agent's changes as one undo step |
 | 33 | Actors' behaviour | Done (2026-12-21; §4): a patrol between two points (its far point dragged on the canvas) and paths of up to 16 points, running away from the player (`flee`), and noticing the player within a distance (ahead only, if wanted) to chase, flee, stand or move another way, run a script, and give up and walk back once they get away or after a time; a Set movement event, and `guard.near` and `guard.sees` in expressions |
+| 35 | The open BIOS by default | Done (2026-12-24; §4): Play, Preview and `gcs play` use the COMplete open BIOS unless the person chooses their dumps, instead of taking any dumps they find; a way back to the open BIOS once dumps are chosen; the tests still cover the console's BIOS. (Phase 34, a CPU budget, is planned on the particles branch) |
 
 ## 1. What exists today
 
@@ -240,7 +242,8 @@ Done on 2026-12-04: `bios/bios.s`, described in `docs/bios.md`.
 
 Since 2026-12-23 Play and Preview use the full COMplete open BIOS instead, from its own repo's
 release images (`bios/complete/`, v1.3.2, set to start slot 1; `docs/bios.md`). The small one
-stays for the emulator tests and `gcs bios`.
+stays for the emulator tests and `gcs bios`. Phase 35 makes the full one the default even where
+dumps are found.
 
 `bios-map.md` §7 already lists what a replacement needs. Studio games need
 only a subset: the boot handshake, the cart launch through `@$017A`, the IRQ
@@ -1409,6 +1412,35 @@ The parts first left for later, done the same day:
 | 8 | Paths (`movement.type` `path`, `points`, `loop`): up to 16 points after its start, back the way it came or round, in the scene's data with an end marker that sends it round again (`path_step`, APATH; the point's address in `A_LIFE`); a point it can't reach is passed by; points kept with any movement, for Set movement's path; the points dragged on the canvas | Done |
 | 9 | Giving up after a time (`notice.giveUp`, 1-60 seconds, in 16-tick beats): then `S_TIRED` until the player is out of its distance, so it doesn't notice them again at once | Done |
 | 10 | Tests: `gc-studio/tests/actors.rs` (paths back and round, a point it can't reach, a path guard that chases and goes back to its path, Set movement in both kinds of scene, the near condition, giving up, the checks), `tests/editor/behaviour.rs` (a path's points dragged, giving up, a Set movement event), the model's and expressions' unit tests | Done |
+
+### Phase 35 milestones (planned and done 2026-12-24): the open BIOS by default
+
+Until then `BiosChoice::find` took the console's dumps whenever it found them (`GC_ROM_DIR`, or the
+emulator's ROM folder) and fell back to the COMplete open BIOS. Asked for: the open BIOS by
+default. Play then behaves the same on every machine, and starts without the console's menu.
+The dumps become a choice, for checking a game as the console starts it.
+
+- **Finding dumps isn't choosing them.** Only a folder picked with the BIOS button, or
+  `--bios dumps`, uses them. `GC_ROM_DIR` says where to look, not which BIOS to use.
+- **A folder already chosen stays chosen.** The config's `bios` is only written when someone
+  picks a folder, so it is kept. People whose dumps were found without asking move to the open
+  BIOS, and What's new says so.
+- **The tests don't follow the default.** Many called `BiosChoice::find(None)` to run under the
+  dumps when they're there. Changing it alone would have dropped that coverage without a failure; they
+  now call `BiosChoice::dumps_if_found()`.
+
+| # | What | State |
+|---|---|---|
+| 1 | `gc_project::play`: the default choice (a chosen folder, else the open BIOS) apart from looking for dumps (`default_bios_dir`). The editor's `App::bios` and the music editor's Preview, which chose for itself, share it; `playtest::Options` defaults to the open BIOS, so `gcs play` and `gcs mcp` do too. `--bios dumps` looks for the dumps itself, as it relied on `find(None)` | Done (2026-12-24) |
+| 2 | The editor: the BIOS button and Game > BIOS... offer the open BIOS (the default) and Your dumps, with the folder found already filled in, or one to pick. Choosing the open BIOS clears the config's folder: there was no way back from the window. A chosen folder that has gone gives an error offering the open BIOS | Done (2026-12-24) |
+| 3 | Tests: every `BiosChoice::find(None)` in the tests moved to a helper that uses the dumps when found, so they cover what they do now. The emulator tests in `gc-studio` and `gcs` keep their own rule (`tests/boot/mod.rs`, `GCS_BIOS`, `GCS_REQUIRE_ROMS`). New: with dumps present and nothing chosen, Play, Preview and `gcs play` use the open BIOS; a chosen folder uses the dumps and survives a restart; going back to the open BIOS does too | Done (2026-12-24) |
+| 4 | The words: the BIOS button's tip, `gcs` help and the MCP tool's `bios` text, `CHANGELOG.md`, `README.md`, `docs/bios.md`, `docs/editor.md`, `docs/headless.md`, and the book (Getting started, the editor guide, the command line, AI agents), which should still suggest a run under the dumps before release, since players' consoles have Tiger's BIOS | Done (2026-12-24) |
+
+Done when: on a machine with dumps in the usual folder and a fresh config, Play, Preview and
+`gcs play` all start under the open BIOS, and the dumps are one choice away.
+
+Not part of it: `gcs bios` and the emulator tests keep the small `bios/bios.s`. Replacing it
+with the full one there is a separate question.
 
 ## 5. Testing
 

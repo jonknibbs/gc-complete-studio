@@ -127,8 +127,8 @@ waits for is an expression as in the editor, over the game's variables, `engine.
 `player.x` and `player.y`.
 
 After the steps come `--until EXPR` (with `--within N`), `--frames N` and `--shot FILE`, always in
-that order. `--trace` adds the last script events that ran. `--bios open` or `--bios dumps`
-picks the BIOS; otherwise your dumps are used if they're found, and the open BIOS if not.
+that order. `--trace` adds the last script events that ran. The game runs under the
+open BIOS; `--bios dumps` uses your console's dumps instead, from the folder `GC_ROM_DIR` names.
 
 The answer has the scene playing, every variable, where the actors are, and the step that
 failed, if one did.

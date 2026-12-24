@@ -43,7 +43,9 @@ library, and games made with an AI agent.
   on it, "Making games with an AI agent".
 
 ### Play and the editor
-- With no BIOS dumps, Play runs the full COMplete open BIOS.
+- Play runs the full COMplete open BIOS unless you choose your console's BIOS dumps, even where
+  the studio can find them. The BIOS button is now a menu with both, and a dumps folder you
+  chose before is kept. gcs play does the same, with --bios dumps for the console's.
 - Actors, objects, collectables, views and files have a right-click menu in the sidebar.
 - Long events are cut short on their cards, so they don't stretch the panel.
 

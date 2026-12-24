@@ -245,8 +245,6 @@ pub struct App {
     midi: crate::midi_in::MidiIn,
     /// Whether sound goes to the speakers (tests turn it off).
     speakers: bool,
-    /// Play uses the open BIOS even when dumps are found (tests whose pictures show the BIOS).
-    no_dumps: bool,
     /// Play's toolbar: the game's sound off, and lines between the screen's pixels.
     pub play_muted: bool,
     pub play_lcd: bool,
@@ -371,7 +369,6 @@ impl App {
             audio: None,
             audition: Default::default(),
             speakers: true,
-            no_dumps: false,
             play_muted: false,
             play_lcd: false,
             played: None,
@@ -468,7 +465,7 @@ impl App {
         let muted = self.music_ui.as_ref().filter(|m| m.id == id).map_or([false; 3], |m| m.muted());
         match Preview::muted(&self.bios(), self.project(), id, from, to, muted) {
             Ok(pv) => self.play_preview(pv),
-            Err(e) => self.say_error(format!("Couldn't preview it: {e}.")),
+            Err(e) => self.tell(crate::theme::Tone::Error, format!("Couldn't preview it: {e}."), self.instead_of_dumps()),
         }
     }
 
@@ -491,12 +488,6 @@ impl App {
         self.speakers = false;
         self.audio = None;
         self.midi.off = true; // nor MIDI keyboards: tests send their keys with `midi()`
-    }
-
-    /// Use the open BIOS even where dumps are found, so the toolbar and Play look the same on
-    /// every machine (tests that compare pictures).
-    pub fn without_dumps(&mut self) {
-        self.no_dumps = true;
     }
 
     /// The MIDI keyboard (tests send keys with its `sender()`).
@@ -553,8 +544,8 @@ impl App {
         pv.metronome = self.music_ui.as_ref().is_some_and(|s| s.metronome && s.id == pv.id);
         // Edits (and mutes) are heard as they're made.
         if let Some(st) = self.music_ui.as_ref().filter(|s| s.id == pv.id) {
-            let (config, no_dumps) = (&self.config, self.no_dumps);
-            pv.update(|| if no_dumps { BiosChoice::Open } else { BiosChoice::find(config.bios_dir.clone()) }, &self.history.present, st.muted());
+            let config = &self.config;
+            pv.update(|| BiosChoice::chosen(config.bios_dir.clone()), &self.history.present, st.muted());
         }
         let dt = ui.input(|i| i.stable_dt) as f64;
         pv.advance(dt, None);
@@ -1179,7 +1170,7 @@ impl App {
                 }
                 self.console = Some(c);
             }
-            Err(e) => self.tell(crate::theme::Tone::Error, format!("The emulator couldn't start: {e}. Choose the BIOS folder again."), Some(feedback::Act::ChooseBios)),
+            Err(e) => self.tell(crate::theme::Tone::Error, format!("The emulator couldn't start: {e}. The BIOS button chooses which BIOS it uses."), self.instead_of_dumps()),
         }
     }
 
@@ -1213,17 +1204,32 @@ impl App {
         }
     }
 
-    /// The BIOS Play uses: the user's dumps when they've chosen or we found them, otherwise
-    /// the COMplete open BIOS.
+    /// The BIOS Play uses: the user's dumps when they've chosen them, otherwise the COMplete
+    /// open BIOS.
     pub fn bios(&self) -> BiosChoice {
-        if self.no_dumps {
-            return BiosChoice::Open;
-        }
-        BiosChoice::find(self.config.bios_dir.clone())
+        BiosChoice::chosen(self.config.bios_dir.clone())
     }
 
+    fn use_open_bios(&mut self) {
+        self.config.bios_dir = None;
+        self.config.save();
+        self.say_done("Play uses the open BIOS.");
+    }
+
+    /// An error's button when the dumps chosen can't be read: the open BIOS instead.
+    fn instead_of_dumps(&self) -> Option<feedback::Act> {
+        let dir = self.config.bios_dir.as_ref()?;
+        gc_core::Bios::find_paths_in_dir(dir).is_err().then_some(feedback::Act::UseOpenBios)
+    }
+
+    /// Ask for the dumps' folder, and use it.
     fn choose_bios(&mut self) {
-        let Some(dir) = self.ask(AskKind::Folder, "The folder with your BIOS dumps", None, None) else { return };
+        if let Some(dir) = self.ask(AskKind::Folder, "The folder with your BIOS dumps", None, None) {
+            self.use_dumps(dir);
+        }
+    }
+
+    fn use_dumps(&mut self, dir: PathBuf) {
         match gc_core::Bios::find_paths_in_dir(&dir) {
             Ok(_) => {
                 self.config.bios_dir = Some(dir);
