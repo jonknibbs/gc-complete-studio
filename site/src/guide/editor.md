@@ -29,7 +29,8 @@ With a game open, the window has four parts:
   start scene has a flag beside it. Double-click a name to rename it (Enter keeps the new
   name, Escape doesn't), and right-click for **Open**, **Rename**, **Duplicate**, **Show in
   Explorer** and **Delete**. A copy gets a name of its own ("Cave 2") and its own variables,
-  so it doesn't share them with the original. With a lot in the game, a box at the top
+  so it doesn't share them with the original. Actors, objects and collectables have the same
+  menu, and right-clicking a heading offers its **+**. With a lot in the game, a box at the top
   filters the list.
 - **The middle**: whatever you picked on the left. A scene, a sprite, a tune.
 - **The inspector on the right**: the settings of what's selected in the middle.
@@ -123,7 +124,7 @@ background or setting as you type its name: Up and Down choose, Enter goes there
 | Del or Backspace | Delete: remove the actor, trigger, touch region or area selected |
 | F2 | Rename: type a new name for the selection, or what is open |
 | F5 | Play |
-| Ctrl+F5 | Play two: the game on two consoles joined by a link cable (player 2's keys: I J K L, U for A, O for B, Y for C, P for D) |
+| Ctrl+F5 | Play two: the game on two consoles joined by a link cable (the keyboard plays the console you clicked last) |
 | Shift+F5 | Stop: back to editing |
 | Ctrl+= or Ctrl+Plus | Zoom in: the scene, the picture being drawn or the piano roll |
 | Ctrl+- | Zoom out |

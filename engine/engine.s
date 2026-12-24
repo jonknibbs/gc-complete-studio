@@ -199,8 +199,18 @@ fx_in:  mov r0, next_fx
         mov next_fx, r4
         cmp r0, #FX_FADE
         br nz, .cut
+        .if LINK
+.wait:  farcall lk_gate         ; linked: that tick too waits for both players' inputs
+        br nc, .tick
+        movw rr0, next_scene    ; the link lost meanwhile: the main loop goes there
+        cmpw rr0, #0
+        br nz, .in
+        call wait_vblank
+        br .wait
+.tick:
+        .endif
         call update
-        mov r0, #2
+.in:    mov r0, #2
 .f:     push r0
         mov r1, #FADE_FRAMES
         call fx_show

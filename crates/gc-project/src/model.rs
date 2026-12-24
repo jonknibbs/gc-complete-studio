@@ -499,6 +499,23 @@ pub fn path_points(actor: &Value) -> Vec<(i64, i64)> {
     actor["movement"]["points"].as_array().map_or(vec![], |ps| ps.iter().map(|p| (p["x"].as_i64().unwrap_or(0), p["y"].as_i64().unwrap_or(0))).collect())
 }
 
+/// Whether actor `id` of `scene` ever walks its path: it does now, or a **Set movement** event
+/// in the scene sends it along it. Its points are kept otherwise (choosing the path again
+/// brings them back), and the canvas doesn't show them.
+pub fn walks_path(scene: &Value, id: &str) -> bool {
+    fn sent(v: &Value, id: &str, own: bool) -> bool {
+        match v {
+            Value::Object(o) => {
+                let here = v["type"] == "actor.set_movement" && v["movement"] == "path" && (v["actor"] == id || own && v["actor"] == "$self");
+                here || o.values().any(|x| sent(x, id, own))
+            }
+            Value::Array(a) => a.iter().any(|x| sent(x, id, own)),
+            _ => false,
+        }
+    }
+    scene["actors"][id]["movement"]["type"] == "path" || sent(scene, id, false) || sent(&scene["actors"][id], id, true)
+}
+
 /// Move point `i` of an actor's path to (x, y).
 pub fn set_path_point(actor: &mut Value, i: usize, x: i64, y: i64) {
     if let Some(p) = actor["movement"]["points"].get_mut(i) {
@@ -1263,6 +1280,14 @@ mod tests {
             add_path_point(&mut a);
         }
         assert_eq!(path_points(&a).len(), 16, "at most 16");
+
+        // Whether it walks them: as its own movement, or sent along them by an event.
+        let mut s = json!({ "actors": { "a_1": a, "a_2": {} } });
+        assert!(!walks_path(&s, "a_1"), "it stands: the points are only kept");
+        s["actors"]["a_2"]["scripts"]["interact"] = json!([{ "type": "control.if", "then": [{ "type": "actor.set_movement", "actor": "$self", "movement": "path" }] }]);
+        assert!(!walks_path(&s, "a_1") && walks_path(&s, "a_2"), "$self is the script's owner");
+        s["scripts"]["init"] = json!([{ "type": "actor.set_movement", "actor": "a_1", "movement": "path" }]);
+        assert!(walks_path(&s, "a_1"));
     }
 
     #[test]

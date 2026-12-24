@@ -231,6 +231,10 @@ pub struct App {
     console2: Option<Console>,
     link: Option<crate::play::Link>,
     screen2: Option<egui::TextureHandle>,
+    /// The console the keyboard plays in Play two: 0 or 1, the one last clicked.
+    pub play_focus: usize,
+    /// The game controllers.
+    pub pads: crate::pads::Pads,
     /// Music or a sound effect playing in the editor.
     preview: Option<Preview>,
     /// The speakers, opened the first time something is previewed.
@@ -361,6 +365,8 @@ impl App {
             console2: None,
             link: None,
             screen2: None,
+            play_focus: 0,
+            pads: Default::default(),
             preview: None,
             audio: None,
             audition: Default::default(),
@@ -947,12 +953,20 @@ impl App {
         // No script trace: its breakpoints would stop the pair part way through a frame.
         c.trace = None;
         match Console::new(&self.bios(), &rom) {
-            Ok(c2) => self.console2 = Some(c2),
+            Ok(c2) => {
+                self.console2 = Some(c2);
+                self.play_focus = 0;
+            }
             Err(e) => self.say_error(format!("The second console couldn't start: {e}")),
         }
         if !linked {
             self.tell(crate::theme::Tone::Warning, "This game has no link play: each console plays alone. Wait for player 2 (in Link) joins them.", None);
         }
+    }
+
+    /// Read the system's game controllers while a game plays (the window does; tests don't).
+    pub fn open_controllers(&mut self) {
+        self.pads.open();
     }
 
     /// Player 2's console in Play two.
@@ -1311,15 +1325,13 @@ impl App {
 
     fn play_view(&mut self, ui: &mut Ui) {
         let dt = ui.input(|i| i.stable_dt) as f64;
-        let held = |keys: &[(egui::Key, u16)]| {
-            if ui.ctx().egui_wants_keyboard_input() {
-                0
-            } else {
-                ui.input(|i| keys.iter().filter(|(k, _)| i.key_down(*k)).fold(0, |b, (_, bit)| b | bit))
-            }
-        };
-        let buttons = held(&KEYS);
-        let buttons2 = held(&crate::play::KEYS2);
+        let keys = if ui.ctx().egui_wants_keyboard_input() { 0 } else { ui.input(|i| KEYS.iter().filter(|(k, _)| i.key_down(*k)).fold(0, |b, (_, bit)| b | bit)) };
+        // The controllers (read even behind another window, so nothing piles up, but not heard).
+        let mut pads = self.pads.held();
+        if !ui.input(|i| i.focused) {
+            pads.clear();
+        }
+        let [buttons, buttons2] = crate::pads::share(self.console2.is_some(), self.play_focus, keys, &pads);
         let p = self.project().clone();
         let Some(c) = &mut self.console else { return };
         let launched = c.launched();
@@ -1418,6 +1430,14 @@ impl App {
                 draw(ui, self.screen.as_ref().unwrap(), "The console's screen (the mouse is the stylus)");
             }
             self.screen_rect = Some((screens[0].rect, scale));
+            if two {
+                // The keyboard plays the console last clicked: its screen has a border.
+                if let Some(k) = screens.iter().position(|r| r.is_pointer_button_down_on()) {
+                    self.play_focus = k;
+                }
+                let stroke = egui::Stroke::new(2.0, crate::theme::palette(ui).accent);
+                ui.painter().rect_stroke(screens[self.play_focus.min(1)].rect.expand(2.0), 2.0, stroke, egui::StrokeKind::Outside);
+            }
             // The mouse is the stylus, on the screen it's on.
             for (k, resp) in screens.iter().enumerate() {
                 let c = if k == 0 { self.console.as_mut() } else { self.console2.as_mut() };
@@ -1435,7 +1455,10 @@ impl App {
             if !launched {
                 ui.add(egui::ProgressBar::new(progress).text("Starting the console...").desired_width(size.x));
             } else if two {
-                ui.weak("Player 1: arrows, Z: A, X: B, C: C, V: D, Enter: Pause. Player 2: I J K L, U: A, O: B, Y: C, P: D, Backspace: Pause. Click: tap");
+                ui.weak(format!(
+                    "The keyboard plays player {}'s console: click the other to play that. Arrows: D-pad, Z: A, X: B, C: C, V: D, Enter: Pause. Controllers: the first plays player 1's, the second player 2's",
+                    self.play_focus + 1
+                ));
             } else {
                 ui.weak("Arrows: D-pad, Z: A, X: B, C: C, V: D, Enter: the console's Pause, click: tap");
             }

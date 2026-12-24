@@ -401,7 +401,8 @@ impl Cx<'_> {
         let ty = e["type"].as_str().unwrap_or("").to_owned();
         let disabled = e["disabled"] == true;
         let open = self.su.open.contains(&id);
-        let mut text = RichText::new(events::summary(e, self.scope, self.p));
+        let summary = events::summary(e, self.scope, self.p);
+        let mut text = RichText::new(&summary);
         if ty == "comment" {
             text = text.italics().weak();
         }
@@ -421,7 +422,17 @@ impl Cx<'_> {
                     let (list, _) = ptr.rsplit_once('/').unwrap_or((ptr, ""));
                     ui.data_mut(|d| d.insert_temp(drag_id(), Dragging { list: list.to_owned(), from: i, id: id.clone() }));
                 }
-                let r = ui.add(egui::Button::selectable(open, text).frame_when_inactive(false));
+                // One line, cut short before the menu's button: a long comment or text box
+                // mustn't widen the panel. The whole of it shows on hover.
+                let room = (ui.available_width() - 28.0).max(24.0);
+                let whole = ui.painter().layout_no_wrap(summary.clone(), egui::TextStyle::Button.resolve(ui.style()), pal.text).size().x + 2.0 * ui.spacing().button_padding.x;
+                let r = ui
+                    .scope(|ui| {
+                        ui.set_max_width(room);
+                        ui.add(egui::Button::selectable(open, text).frame_when_inactive(false).truncate())
+                    })
+                    .inner;
+                let r = if whole > room || summary.contains('\n') { r.on_hover_text(&summary) } else { r };
                 let r = crate::theme::hint(r, if open { "Click to close it (or Escape)" } else { "Click to change it" });
                 if self.su.reveal.as_ref() == Some(&id) {
                     r.scroll_to_me(Some(egui::Align::Center));

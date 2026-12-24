@@ -484,6 +484,11 @@ fn player_2_talks_and_answers_its_own_text_box() {
 /// player 2 joins them, and both play level 1 together, each moving its own player.
 #[test]
 fn the_quest_plays_for_two() {
+    quest_for_two();
+}
+
+/// The quest for two, in its first room.
+fn quest_for_two() -> Pair {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/quest");
     let b = gc_studio::build(&gc_studio::DirFiles(dir)).unwrap_or_else(|f| panic!("{:?}", f.errors));
     assert!(b.warnings.is_empty(), "{:?}", b.warnings);
@@ -521,6 +526,47 @@ fn the_quest_plays_for_two() {
     assert!(c.pos(0).1 > start.0.1, "player 1 went down: {:?} from {:?}", c.pos(0), start.0);
     assert!(c.pos(P2).1 < start.1.1, "player 2 went up: {:?} from {:?}", c.pos(P2), start.1);
     same_on_both(&p);
+    p
+}
+
+/// Through the door, the card between the levels and on to the second room, whoever opens it:
+/// each change of scene fades, and the first tick of a scene that fades in waits for both
+/// players' inputs as every other does.
+#[test]
+fn the_quest_goes_on_to_its_second_room_for_two() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/quest");
+    let b = gc_studio::build(&gc_studio::DirFiles(dir)).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    let at = |c: &Console, s: &str| c.word("cur_scene") == b.label(&format!("g_sc_sc_{s}")).unwrap();
+    for who in [1, 2] {
+        let mut p = quest_for_two();
+        // Back to the door's height, then across to it.
+        p.player(1).hold(button::UP);
+        p.player(2).hold(button::DOWN);
+        p.frames(20);
+        settle(&mut p);
+        p.player(who).hold(button::RIGHT);
+        for _ in 0..400 {
+            p.frames(1);
+            if !at(&p.c[0], "room") {
+                break;
+            }
+        }
+        for c in &mut p.c {
+            c.hold(0);
+        }
+        p.frames(400);
+        for (i, c) in p.c.iter().enumerate() {
+            assert!(at(c, "garden"), "player {who} opened the door: console {i} is in the garden (link {}, {} desyncs)", c.byte("lk_state"), c.word("lk_desyncs"));
+        }
+        // Both walk there.
+        let start = (p.c[0].pos(0), p.c[0].pos(P2));
+        p.player(1).hold(button::DOWN);
+        p.player(2).hold(button::DOWN);
+        p.frames(20);
+        settle(&mut p);
+        assert!(p.c[0].pos(0).1 > start.0.1 && p.c[0].pos(P2).1 > start.1.1, "both went down");
+        same_on_both(&p);
+    }
 }
 
 /// `examples/sticks`, the turn-based example: Whose turn hands the game's menu from one

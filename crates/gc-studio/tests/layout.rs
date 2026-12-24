@@ -329,7 +329,7 @@ const LINK_BANK_BUDGET: i64 = 4_096;
 
 /// Bytes link play adds to the engine's banks (the UART handler, lk_next, op_link, lk_pass
 /// and the hooks), over ENGINE_BUDGET, in a game with it.
-const LINK_ENGINE_EXTRA: i64 = 288;
+const LINK_ENGINE_EXTRA: i64 = 320;
 
 /// The link bank runs in place of bank $21 and is entered only through the farcalls of
 /// lk_boot (boot), lk_gate (the main loop), lk_input, lk_p2_in and lk_p2_out (update) and

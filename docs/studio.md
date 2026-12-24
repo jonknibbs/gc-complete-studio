@@ -204,7 +204,7 @@ falling walkers in a platformer; and the diagonal directions `down_left`, `down_
 `up_left`, `up_right` for `actor.launch` and the shot (`docs/engine.md`, Shmups).
 `examples/shmup` is a one-screen example.
 
-Behaviour (phase 33): movement `flee` walks away from the player (and falls in a platformer,
+Behaviour (phase 33): movement `flee` walks away from the player while they are within 48 pixels (and falls in a platformer,
 as wander, follow and patrol do). A `patrol` with a `range` walks from where it starts that
 many pixels the way it faces and back (left out: only walls and ledges turn it), the range
 going in AMOVET's width byte. `notice` (`distance` 1-255, `movement` any type but `platform`,

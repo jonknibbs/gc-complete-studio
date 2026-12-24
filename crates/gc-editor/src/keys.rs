@@ -233,25 +233,13 @@ pub const VIEW_KEYS: &[(&str, &[(&str, &str)])] = &[
     ("The piano (music)", &[("A row of letter keys", "Play notes, when the keyboard is the piano"), ("Z / X", "Octave down / up")]),
     (
         "While a game plays",
-        &[("Arrows", "The D-pad"), ("Z, X, C, V", "A, B, C, D"), ("Enter", "The console's Pause button"), ("The mouse", "The stylus: click to tap")],
+        &[("Arrows", "The D-pad"), ("Z, X, C, V", "A, B, C, D"), ("Enter", "The console's Pause button"),
+            ("The mouse", "The stylus: click to tap"),
+            ("A controller", "Bottom button A, right B, left C, top D, Start: Pause"),
+            ("Play two", "The keys play the console clicked; each controller its own"),
+        ],
     ),
 ];
-
-/// Player 2's console's buttons in Play two (`play::KEYS2` is this): none of player 1's.
-pub const CONSOLE2: [(Key, u16); 9] = {
-    use gc_core::button;
-    [
-        (Key::I, button::UP),
-        (Key::K, button::DOWN),
-        (Key::J, button::LEFT),
-        (Key::L, button::RIGHT),
-        (Key::U, button::A),
-        (Key::O, button::B),
-        (Key::Y, button::C),
-        (Key::P, button::D),
-        (Key::Backspace, button::PAUSE),
-    ]
-};
 
 /// The console's buttons on the keyboard while a game plays (`play::KEYS` is this).
 pub const CONSOLE: [(Key, u16); 9] = {

@@ -724,14 +724,31 @@ follow_step:
         jmp walk_to
 
 ; Flee: a pixel away from the player, as follow walks towards it (across only in a
-; platformer), facing the way it goes. It stands when there is no player, or when it is
-; right on the player's centre.
+; platformer), facing the way it goes, while the player is within FLEE_NEAR pixels - or, for
+; an actor that noticed the player, until it loses them (look). It stands when there is no
+; player, or when it is right on the player's centre.
 flee_step:
         movw rr12, #actors
         mov r4, A_FLAGS(rr12)
         bbs r4, #0, .away
         jmp walk_stand
-.away:  call centres
+.away:  mov r4, A_MOVE(rr10)
+        bbc r4, #7, .near       ; MOVE_LOOKS
+        call s_at
+        bbs r3, #S_NOTICED, .run
+.near:  push r5
+        push r6
+        push r7
+        mov r5, #FLEE_NEAR
+        clr r3                  ; (all round it)
+        call near_player
+        pop r7
+        pop r6
+        pop r5
+        cmp r4, #0
+        br nz, .run
+        jmp walk_stand
+.run:   call centres
         movw rr0, #0
         movw rr2, rect_x
         subw rr0, rr2
