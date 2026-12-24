@@ -122,6 +122,10 @@ impl App {
             .into_iter()
             .map(|s| Item { view: View::Script(s.id().into()), name: s.name().into(), path: s.path.clone(), mark: shelved(s.id()).then_some(ON_SHELF), count: None })
             .collect();
+        let code = gc_project::code::files(p)
+            .into_iter()
+            .map(|path| Item { view: View::Code(path.clone()), name: gc_project::code::stem(&path).into(), path, mark: None, count: None })
+            .collect();
         let mark = |id: &str, v: &serde_json::Value| if shelved(id) { Some(ON_SHELF) } else { newer(v).then_some(NEWER) };
         let sounds = |music: bool| {
             music::all(p, music)
@@ -160,6 +164,7 @@ impl App {
                 folder: "collectables",
             },
             Kind_ { title: "Scripts", glyph: icons::SCRIPT, add: Some(("New script", "A script any other script can call")), items: scripts, folder: "scripts" },
+            Kind_ { title: "Code", glyph: icons::CPU, add: Some(("New code file", "Assembly of your own: routines that scripts call, or the engine every tick")), items: code, folder: "asm" },
             Kind_ { title: "Music", glyph: icons::MUSIC, add: Some(("New music", "A tune: rows of notes on up to three channels")), items: sounds(true), folder: "music" },
             Kind_ { title: "Sounds", glyph: icons::SPEAKER, add: Some(("New sound", "A sound effect: notes on one channel, or a recording")), items: sounds(false), folder: "sounds" },
             Kind_ {
@@ -550,7 +555,7 @@ impl App {
             if theme::menu_item(ui, "Rename", "", true).clicked() {
                 ask = Some(Ask::StartRename(thing.clone(), it.name.clone()));
             }
-            if theme::menu_item(ui, "Duplicate", "", true).on_hover_text("A copy with a name of its own, opened").clicked() {
+            if !matches!(it.view, View::Code(_)) && theme::menu_item(ui, "Duplicate", "", true).on_hover_text("A copy with a name of its own, opened").clicked() {
                 ask = Some(Ask::Duplicate(thing.clone()));
             }
             show_item(ui, self.dir.is_some(), &it.path, &mut ask);
@@ -684,6 +689,7 @@ impl App {
         self.dialog = Some(match what {
             "New scene" => Dialog::NewScene(format!("Scene {}", model::scenes(p).len() + 1), None, template::Card::Room, true),
             "New script" => Dialog::NewScript(format!("Script {}", model::custom_scripts(p).len() + 1)),
+            "New code file" => Dialog::NewCode(gc_project::code::free_name(p, "routines")),
             "New music" => Dialog::NewSound(true, format!("Music {}", music::all(p, true).len() + 1), 0),
             "New sound" => Dialog::NewSound(false, format!("Sound {}", music::all(p, false).len() + 1), 0),
             "New sprite" => {
@@ -713,9 +719,24 @@ impl App {
             View::Music(id) => music::update(p, id, |s| s["name"] = n.into()),
             View::Sprite(id) => assets::update(p, Kind::Sprite, id, |s| s["name"] = n.into()),
             View::Background(id) => assets::update(p, Kind::Background, id, |s| s["name"] = n.into()),
+            View::Code(path) => return self.rename_code(&path.clone(), name),
             _ => return,
         };
         self.history.apply(q, None);
+    }
+
+    /// Rename a file of the game's own assembly, its breakpoints and its view with it.
+    fn rename_code(&mut self, from: &str, name: &str) {
+        if let Some(why) = gc_project::code::bad_name(self.project(), name, Some(from)) {
+            return self.say_error(format!("Couldn't rename it: {why}."));
+        }
+        let to = gc_project::code::path(name);
+        let q = gc_project::code::rename(self.project(), from, name);
+        self.history.apply(q, None);
+        self.breaks = std::mem::take(&mut self.breaks).into_iter().map(|(f, l)| (if f == from { to.clone() } else { f }, l)).collect();
+        if self.view == View::Code(from.to_owned()) {
+            self.go(View::Code(to));
+        }
     }
 
     /// A copy of `t`, opened.
@@ -804,6 +825,7 @@ impl App {
             View::Music(id) => music::delete(p, id),
             View::Sprite(id) => assets::delete(p, Kind::Sprite, id),
             View::Background(id) => assets::delete(p, Kind::Background, id),
+            View::Code(path) => Ok(p.with_file(path, None)),
             _ => return,
         };
         match done {

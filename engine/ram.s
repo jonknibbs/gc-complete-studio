@@ -617,3 +617,21 @@ lk_rx:      .ds LK_BUF
 lk_tx:      .ds LK_BUF
 lk_end:
         .endif
+
+; The game's own assembly (phase 15, user.s): in a game built with ASM only, what is left of
+; the RAM the engine leaves alone (F400-F7FF): its own few bytes, then the game's, cleared by
+; ua_boot. Link play has F600-F7FF.
+        .if LINK
+UA_TOP = $F600
+        .else
+UA_TOP = $F800
+        .endif
+        .if ASM
+        .org $F400
+ua_ram:
+ua_fn:      .ds 2               ; op_asm: the routine to call
+ua_n:       .ds 1               ;   and the arguments still to pop
+            .ds 1
+ua_args:    .ds 16              ; its arguments (words; ARG0-ARG7 in user.s)
+ua_game:                        ; from here, the game's
+        .endif

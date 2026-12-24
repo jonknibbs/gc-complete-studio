@@ -3,6 +3,20 @@
 The editor's Help, What's new shows the section for its version, once after an update. Each
 version is a `## VERSION (date)` heading; keep the newest first.
 
+## Unreleased
+
+### Your own assembly
+- A game can have routines of its own in assembly. Code, in the list on the left, has their
+  files, with colours, line numbers, what each line costs, F12 to go to a definition and
+  Shift+F12 to find uses. Files saved in another editor come back.
+- The event Call routine calls one from a script, with up to eight numbers, and keeps what it
+  gives back. Game settings and each scene can name routines the engine calls every tick, as a
+  scene starts and as it ends.
+- Play stops at a line you mark, shows the registers and steps a line at a time.
+- A tutorial, "Your own assembly", and its game, `examples/echo`.
+- `gcs asm` says how full each bank is, an overflow names the bank, and errors give the file
+  and line they are in.
+
 ## 0.5.0 (2026-12-24)
 
 Games for two players, characters that notice the player, sword fights, a much bigger

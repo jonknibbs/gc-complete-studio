@@ -108,7 +108,7 @@ has no such animation or it loops, not for `$self` in a custom script),
 `actor.release_animation`, `actor.set_palette`, `actor.wait_signal`, `actor.set_speed`,
 `actor.launch`, `actor.remove`, `actor.stop_hits` (an AHIT with no groups or scripts), `player.hold` and `player.release` (LOCK, UNLOCK), `text.show` (at the bottom or the top), `text.choice` (2-4 options, with an optional B cancel; 3-4 are two to a line, up to 13 characters each),
 `text.number` (a number between `min` and `max`, starting at the variable's value), `text.print` (one line at a `column` 0-32, or centred, on a `row` 0-12, in `dark` or `light` ink; a value counts as 6 characters, and the line must fit from its column), `text.clear` (rows `from` to `to`, all by default), `hud.show` and `hud.hide` (the whole HUD, or an `element` by its id: HUD, below), `menu` (2-8 options, each a string or `{ "text", "if" }`, at a `row` and `column` or centred, `columns` 1 or 2, `spacing` 1 or 2, `start`, `cancel`, `wrap`, `ink`, `pause` (the game holds still while it is open; Pause, like B, picks the cancel), a `cursor` actor, and the pick into `var` and `engine.choice`; `engine.saved` in an expression is 1 when there's a save), `level.next` and `level.go` (a `level` expression; both with a `transition`: through `levels` in project.json, its `list` of a `scene` with `x`, `y` and `direction`, `after` (the start when left out), `saved` and `password`; `engine.level` is the level playing, 1 for the first, 0 before any and after the last; text shows it, or any engine value, as `{$engine.level}`), `scene.change` (its `transition`: `none`, the default, `fade` or `flash`), `scene.shake` (it waits while the screen shakes), `input.wait` (buttons), `input.attach` (its script compiled as a thread entry of its own) and `input.detach`, `save.save`, `save.load`, `save.if_saved`,
-`save.erase`, `object.move`, `object.remove`, `object.reset`, `object.carry`, `object.drop`, `object.use`, `inventory.open`, `inventory.tap`, `collectable.if_all`, `collectable.reset`, `raw.bytecode`. Disabled events are left out.
+`save.erase`, `object.move`, `object.remove`, `object.reset`, `object.carry`, `object.drop`, `object.use`, `inventory.open`, `inventory.tap`, `collectable.if_all`, `collectable.reset`, `asm.call` (a `routine` of the game's own assembly, up to 8 `args`, its result into `var`), `raw.bytecode`. Disabled events are left out.
 
 Objects (phase 16, milestone 1; `docs/engine.md`, Objects): `objects` in project.json, keyed
 by id, each a `name`, a `sprite`, a home `scene` with `x` and `y` (its sprite's origin; it is
@@ -789,6 +789,18 @@ and 2 (2026-12-22):
   `LK_PID` is the program id; `LK_HASH`, a CRC-16 of the generated source, which the build
   adds at its end, tells builds apart, so two builds of a game refuse to pair.
 - A game without link play builds as before: `LINK = 0`, and no link bank.
+
+## The game's own assembly (phase 15)
+
+`asm/*.s` in a project (`src/asm.rs`) goes in a bank of its own, in the order of the files'
+names, after `engine/user.s` and the hooks' tables (`docs/engine.md`, The game's own assembly).
+`assembly` in project.json and in a scene (`tick`, `sceneStart`, `sceneEnd`) names the routines
+the engine calls. The build checks that each routine named is a label in one of the files.
+The assembler's errors in them are said at their file and line (`asm/x.s: line 4: ...`), alone:
+what else fails may only follow from them. `Build::lines` says where each line went, for the
+code view and breakpoints. `Usage::asm` and `asm_ram` are its bank's and its RAM's bytes.
+
+`examples/echo` is the example, and `tests/assembly.rs` the tests.
 
 ## Tests
 

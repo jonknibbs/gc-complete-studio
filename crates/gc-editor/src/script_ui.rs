@@ -176,6 +176,38 @@ pub fn buffered(ui: &mut Ui, su: &mut ScriptUi, key: &str, shown: &str, edit: im
     (r, changed)
 }
 
+/// The routines of the game's own assembly the engine calls by itself (phase 15), in the game
+/// or in a scene. Nothing in a game with no assembly.
+pub fn hooks(ui: &mut Ui, h: &mut History, scene: Option<&str>) {
+    use gc_project::code;
+    let p = h.present.clone();
+    let have = code::callable(&p);
+    if have.is_empty() && !code::has_hooks(&p, scene) {
+        return;
+    }
+    crate::theme::section(ui, "Your own assembly", true, |ui| {
+        ui.weak(if scene.is_some() { "Routines the engine calls in this scene, after the game's own." } else { "Routines the engine calls by itself, in every scene." });
+        for (key, label) in [("tick", "Every tick"), ("sceneStart", "Scene starts"), ("sceneEnd", "Scene ends")] {
+            let cur = code::hook(&p, scene, key);
+            crate::theme::row(ui, label, |ui| {
+                ComboBox::from_id_salt(("hook", key))
+                    .selected_text(cur.clone().unwrap_or_else(|| "Nothing".into()))
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(cur.is_none(), "Nothing").clicked() {
+                            h.apply(code::set_hook(&p, scene, key, None), None);
+                        }
+                        for r in &have {
+                            if ui.selectable_label(cur.as_ref() == Some(&r.name), &r.name).clicked() {
+                                h.apply(code::set_hook(&p, scene, key, Some(&r.name)), None);
+                            }
+                        }
+                    })
+                    .response
+            });
+        }
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 /// A name field for a variable, constant or parameter: applied while valid, the problem shown
 /// while not.
@@ -654,6 +686,68 @@ impl Cx<'_> {
         }
     }
 
+    /// Call routine: which, what it gets, and where what it returns goes.
+    fn routine(&mut self, ui: &mut Ui, e: &Value, id: &str) {
+        let have = gc_project::code::callable(self.p);
+        if have.is_empty() {
+            ui.weak("No routines yet: make a file with one under Code, on the left.");
+        }
+        let o: Vec<(&str, &str)> = have.iter().map(|r| (r.name.as_str(), r.name.as_str())).collect();
+        self.choose(ui, e, id, "routine", "Routine", &o);
+        let n = e["args"].as_array().map_or(0, Vec::len);
+        for i in 0..n {
+            let key = format!("{id}:arg{i}");
+            let shown = expr::print(&e["args"][i], self.scope);
+            let l = ui.label(format!("ARG{i}")).id;
+            ui.horizontal(|ui| {
+                let last = i + 1 == n;
+                let width = ui.available_width() - if last { 80.0 } else { 0.0 };
+                let (r, changed) = buffered(ui, self.su, &key, &shown, |t| TextEdit::singleline(t).desired_width(width));
+                r.labelled_by(l);
+                if let Some(t) = changed
+                    && let Ok(v) = expr::parse(&t, self.scope)
+                {
+                    self.set(id, &format!("arg{i}"), |e| e["args"][i] = v);
+                }
+                if last && ui.small_button("Remove").on_hover_text(format!("Remove ARG{i}")).clicked() {
+                    self.set(id, "args", |e| {
+                        let a = e["args"].as_array_mut().unwrap();
+                        a.pop();
+                        if a.is_empty() {
+                            e.as_object_mut().unwrap().shift_remove("args");
+                        }
+                    });
+                }
+            });
+            if let Some(t) = self.su.edits.get(&key).cloned()
+                && let Err(m) = expr::parse(&t, self.scope)
+            {
+                ui.colored_label(ui.visuals().error_fg_color, m);
+            }
+        }
+        if n < gc_studio::asm::MAX_ARGS && ui.button("Pass it a number").on_hover_text(format!("A number or an expression, in ARG{n} for the routine")).clicked() {
+            self.set(id, "args", |e| {
+                if !e["args"].is_array() {
+                    e["args"] = json!([]);
+                }
+                e["args"].as_array_mut().unwrap().push(json!(0));
+            });
+        }
+        let mut keep = e["var"].is_string();
+        if ui.checkbox(&mut keep, "Keep what it returns").on_hover_text("The number it leaves in rr0").changed() {
+            let first = self.scope.numbers().next().map_or(String::new(), |v| v.id.clone());
+            self.set(id, "keep", |e| match keep {
+                true => e["var"] = first.into(),
+                false => {
+                    e.as_object_mut().unwrap().shift_remove("var");
+                }
+            });
+        }
+        if e["var"].is_string() {
+            self.var(ui, e, id, "var", "In the variable", false);
+        }
+    }
+
     fn choose(&mut self, ui: &mut Ui, e: &Value, id: &str, field: &str, label: &str, options: &[(&str, &str)]) {
         let cur = e[field].as_str().unwrap_or("").to_owned();
         let l = ui.label(label).id;
@@ -978,6 +1072,7 @@ impl Cx<'_> {
                     }
                 }
             }
+            "asm.call" => self.routine(ui, e, id),
             "control.stop" => {
                 ui.weak("Ends this script here.");
             }

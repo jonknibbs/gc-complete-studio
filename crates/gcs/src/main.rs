@@ -237,7 +237,11 @@ fn asm(args: &[String]) -> ExitCode {
     };
     let result = gcs::build::cart(&output).and_then(|rom| {
         write(&out, &rom)?;
-        write(&out.with_extension("sym"), gcs::build::symbol_file(&output).as_bytes())
+        write(&out.with_extension("sym"), gcs::build::symbol_file(&output).as_bytes())?;
+        for b in output.banks() {
+            println!("bank ${:02X}: {} of 8192 bytes, {} free", b.bank, b.used, b.free);
+        }
+        Ok(())
     });
     match result {
         Ok(()) => ExitCode::SUCCESS,

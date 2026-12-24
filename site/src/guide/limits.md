@@ -12,6 +12,7 @@ green until your game fills most of what's left.
 | Banks | the cartridge's 16 KiB banks: pictures, recordings, music and sounds, and your scripts and scenes |
 | Numbers | number variables: the game's, plus the most any one scene has |
 | Flags | flags, and a flag for each collectable placed |
+| Assembly | your own assembly, in a game with some: the fuller of its 8 KiB bank and its memory |
 | Save data | the bits the saved variables, objects and collectables take |
 
 ## The numbers
@@ -37,6 +38,7 @@ green until your game fills most of what's left.
 | A background | 2040 by 2040 pixels |
 | Scenery in front of characters on the screen at once ([Depth](depth.md)) | 17 pictures |
 | Scenery in front of characters in a scene | 255 pictures |
+| [Your own assembly](../programmers/your-own-assembly.md) | 8 KiB, and 1004 bytes of memory (492 with link play) |
 | Text | 3 lines of 31 characters a box; 2 with a question's answers, 1 with 3 or 4 answers |
 | Numbers | -32768 to 32767, whole |
 

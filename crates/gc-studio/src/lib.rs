@@ -4,6 +4,7 @@
 //! banks, which gc-asm assembles and gc-pack packs. Formats: docs/engine.md; what the
 //! compiler supports: docs/studio.md.
 
+pub mod asm;
 pub mod aseprite;
 pub mod bios;
 pub mod cart;
@@ -98,6 +99,8 @@ pub struct Build {
     /// Each scene with still props: its id and its background with them drawn in, as the
     /// cart has it (`gcs studio build` writes them to `build/baked/<scene>.png`).
     pub baked: Vec<(String, Pens)>,
+    /// Where each line of the game's own assembly went, by its file in the project.
+    pub lines: Vec<gc_asm::LineAt>,
 }
 
 impl Build {
@@ -148,6 +151,12 @@ pub struct Usage {
     /// it over the actors takes (`front::worst_cycles`), in the scene where that's most.
     pub front_pictures: usize,
     pub front_picture_limit: usize,
+    /// The game's own assembly (asm.rs), in a game with some: its bytes against the bank's
+    /// room for it, and its RAM's.
+    pub asm: usize,
+    pub asm_limit: usize,
+    pub asm_ram: usize,
+    pub asm_ram_limit: usize,
     pub front_worst_cycles: usize,
 }
 
@@ -182,7 +191,10 @@ pub fn build(files: &dyn Files) -> Result<Build, Failed> {
     let mut shelf = vec![];
     let built = project::load(files, &mut r).and_then(|p| {
         shelf = p.shelf.clone();
-        puzzles::check(&p, &mut r);
+        // (A routine of the game's own can set or move anything: nothing to say then.)
+        if asm::files(files).is_empty() {
+            puzzles::check(&p, &mut r);
+        }
         compile::compile(files, &p, &mut r)
     });
     project::name_shelved(&shelf, &mut r.errors);

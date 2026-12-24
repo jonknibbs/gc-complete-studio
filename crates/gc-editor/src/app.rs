@@ -37,7 +37,7 @@ mod sidebar;
 mod updates;
 pub use shell::ICON_PNG;
 mod work;
-use panels::live_watch;
+use panels::{live_watch, stopped_at};
 
 #[derive(Clone, PartialEq, Eq)]
 enum View {
@@ -55,6 +55,8 @@ enum View {
     Background(String),
     /// Music or a sound effect, by id.
     Music(String),
+    /// A file of the game's own assembly, by path (phase 15).
+    Code(String),
 }
 
 /// The New sprite dialog's choices.
@@ -81,6 +83,8 @@ enum Dialog {
     /// Its name, picture, what it starts as, and (a title card) whether the game starts there.
     NewScene(String, Option<String>, template::Card, bool),
     NewScript(String),
+    /// A file of the game's own assembly.
+    NewCode(String),
     /// New music (true) or a new sound effect (false), its name, and (an effect) the preset.
     NewSound(bool, String, usize),
     /// Importing a MIDI file: the tracks for each channel, and what changes.
@@ -208,6 +212,9 @@ pub struct App {
     music_ui: Option<MusicUi>,
     world_ui: WorldUi,
     scripts: ScriptUi,
+    code_ui: Option<crate::code_ui::CodeUi>,
+    /// The lines of the game's own assembly Play stops at (kept while the window is open).
+    breaks: crate::code_ui::Breaks,
     library_ui: crate::library_ui::LibraryUi,
     /// The fonts and styles set up (once, on the first frame).
     styled: bool,
@@ -349,6 +356,8 @@ impl App {
             music_ui: None,
             world_ui: WorldUi::default(),
             scripts: ScriptUi::default(),
+            code_ui: None,
+            breaks: Default::default(),
             library_ui: Default::default(),
             styled: false,
             look: (crate::theme::Choice::Dark, 1.0),
@@ -448,6 +457,7 @@ impl App {
                 Some(s) if !s.is_music() => format!("sound:{id}"),
                 _ => format!("music:{id}"),
             },
+            View::Code(path) => format!("code:{path}"),
         }
     }
 
@@ -1167,6 +1177,8 @@ impl App {
                     c.watch = watch_list(&b.map, p);
                     c.playing = crate::play::playing(&b.map);
                     c.trace = crate::play::trace(&b.map);
+                    c.code = crate::play::Code::of(b);
+                    c.set_breaks(self.breaks.iter().cloned());
                 }
                 self.console = Some(c);
             }
@@ -1287,6 +1299,11 @@ impl App {
         {
             self.background_ui = Some(BackgroundUi::new(id));
         }
+        if let View::Code(path) = &v
+            && self.code_ui.as_ref().is_none_or(|s| &s.path != path)
+        {
+            self.code_ui = Some(crate::code_ui::CodeUi::new(path));
+        }
         self.note_view(&v);
         self.view = v;
     }
@@ -1301,7 +1318,37 @@ impl App {
             View::Background(id) => assets::find(p, Kind::Background, id).is_some(),
             View::Music(id) => music::find(p, id).is_some(),
             View::Hud(Some(id)) => model::scene_by_id(p, id).is_some(),
+            View::Code(path) => p.files.contains_key(path),
             View::Settings | View::World | View::Variables | View::Library | View::Hud(None) => true,
+        }
+    }
+
+    /// Open a file of the game's own assembly at a line.
+    pub fn go_to_line(&mut self, path: &str, line: usize) {
+        self.go(View::Code(path.to_owned()));
+        if let Some(st) = &mut self.code_ui {
+            st.go = Some(line);
+        }
+    }
+
+    /// The code view's state (for tests).
+    pub fn code_ui(&self) -> Option<&crate::code_ui::CodeUi> {
+        self.code_ui.as_ref()
+    }
+
+    /// Open a file of the game's own assembly with the program the system opens it with.
+    fn open_code_outside(&mut self, path: &str) {
+        let Some(dir) = self.dir.clone() else {
+            self.say_error("Save the project first: the file opens from its folder.");
+            return;
+        };
+        if self.saved.as_ref().and_then(|s| s.files.get(path)) != self.project().files.get(path) {
+            self.say_error("Save first: the file has changes that aren't saved yet.");
+            return;
+        }
+        match (self.launcher)(&crate::outside::Launch { program: None, file: dir.join(path) }) {
+            Ok(()) => self.say(format!("Opened {path}: it reloads here each time it's saved there.")),
+            Err(e) => self.say_error(format!("Couldn't open {path}: {e}")),
         }
     }
 
@@ -1370,8 +1417,16 @@ impl App {
         // The panel before the frame: it turns the script trace on, so a new Play's first
         // frames are traced too (the open BIOS's start screen goes by in Play's first frame or two).
         let watch = egui::Panel::right("live-watch").resizable(true).default_size(crate::panel_sizes::size(ui, "live-watch", 240.0));
-        let shown = watch.min_size(180.0).max_size(480.0).show(ui, |ui| live_watch(ui, c, &p));
+        let mut open = None;
+        let shown = watch.min_size(180.0).max_size(480.0).show(ui, |ui| {
+            stopped_at(ui, c, &p, &mut open);
+            live_watch(ui, c, &p)
+        });
         crate::panel_sizes::note(ui, "live-watch", 240.0, &shown.response, false);
+        if let Some((file, line)) = open {
+            self.go_to_line(&file, line);
+            return;
+        }
         match &mut self.console2 {
             Some(c2) => crate::play::advance_two(c, c2, &mut self.link, dt, buttons, buttons2),
             None => c.advance(dt, buttons),
@@ -1673,6 +1728,21 @@ impl eframe::App for App {
                 View::Script(id) => {
                     if variables::custom(ui, &mut self.history, &mut self.scripts, &id) {
                         self.deleted(&View::Script(id));
+                    }
+                }
+                View::Code(path) => {
+                    let st = self.code_ui.get_or_insert_with(|| crate::code_ui::CodeUi::new(&path));
+                    let fresh = self.built.as_ref().is_some_and(|b| b.same(&self.history.present));
+                    let built = crate::code_ui::Built { build: self.build.as_ref(), fresh };
+                    match crate::code_ui::show(ui, &mut self.history, st, &mut self.breaks, built) {
+                        Some(crate::code_ui::Action::Go(file, line)) => self.go_to_line(&file, line),
+                        Some(crate::code_ui::Action::Outside) => self.open_code_outside(&path),
+                        Some(crate::code_ui::Action::Delete) => {
+                            let q = self.project().with_file(&path, None);
+                            self.history.apply(q, None);
+                            self.deleted(&View::Code(path));
+                        }
+                        None => {}
                     }
                 }
                 View::World => match world::show(ui, &mut self.history, &mut self.images, &mut self.world_ui) {

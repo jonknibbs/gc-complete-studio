@@ -63,6 +63,9 @@ start:  di
         .if LINK
         farcall lk_boot         ; the link closed, its RAM cleared (link.s)
         .endif
+        .if ASM
+        farcall ua_boot         ; the game's own assembly: its RAM cleared (user.s)
+        .endif
         movw rr0, #STORE        ; the BIOS's store, empty (F0 00 00 FF), and its signature,
         mov r2, #$F0            ; so the console's BIOS keeps battery RAM at the next power-on
         mov (rr0)+, r2          ; (ram.s)
@@ -92,6 +95,10 @@ start:  di
         call obj_reset          ; every object at its home
         movw rr2, #start_scene
         call scene_start
+        .if ASM
+        mov r4, #UA_START
+        farcall ua_hook         ; the first scene has started (user.s)
+        .endif
         ei
 
 ; ---------------------------------------------------------------- main loop
@@ -426,6 +433,28 @@ op_link:
         jmp vm_next
         .endif
 
+        .if ASM
+; ASM (the game's own assembly, user.s): routine (word), arguments: pop them, the last first,
+; into ua_args; call the routine in the user bank; push what it leaves in rr0.
+op_asm: call vm_word
+        movw ua_fn, rr0
+        mov r0, (rr12)+
+        mov ua_n, r0
+.arg:   mov r0, ua_n
+        cmp r0, #0
+        br z, .go
+        dec r0
+        mov ua_n, r0
+        call vm_pop
+        mov r3, ua_n
+        sll r3
+        clr r2
+        movw ua_args(rr2), rr0
+        br .arg
+.go:    farcall ua_run
+        jmp push_next
+        .endif
+
 ; Wait for the next vblank (LCDC request), or 2 ticks if none comes.
 wait_vblank:
         mov r1, ticks
@@ -754,6 +783,38 @@ m_step_of:
         engine_call step_of
 m_thread_start:
         engine_call thread_start
+        .if ASM
+; What a game's own routines may call (docs/assembly.md, Assembly in a studio game;
+; gc_studio::asm lists them): run from the user bank at 6000, so each maps bank $21 back.
+api_random:                     ; rr0 = a random number, 0-65535
+        engine_call random
+api_actor:                      ; rr10 = actor r4's record. Uses r4
+        engine_call actor_ptr
+api_anim:                       ; the actor at rr10 plays animation r0, facing r1. Uses rr0-rr4, rr8
+        engine_call set_anim
+api_remove:                     ; remove the actor at rr10 (not the player). Uses rr0-rr8
+        engine_call remove_actor
+api_sound:                      ; play the sound effect rr0 (SOUND_id). Uses rr0-rr4, r7-rr10
+        engine_call sfx_play
+api_music:                      ; play the music rr0 (MUSIC_id; 0: silence). Uses the same
+        push MMU3
+        mov MMU3, #$21
+        call far_at
+        pop MMU3
+        farcall sd_music
+        ret
+api_flag:                       ; rr2 = flag rr0's byte, r4 = its bit in it
+        jmp flag_at
+api_div:                        ; rr0 / rr2, unsigned
+        jmp udiv
+api_cell:                       ; r0 = the collision cell at column r2, row r1. Uses rr8, rr12
+        push MMU4
+        mov r0, grid_bank
+        mov MMU4, r0
+        call cell_at
+        pop MMU4
+        ret
+        .endif
 tx_end:
 
 ; ---------------------------------------------------------------- what the text bank calls
@@ -1194,7 +1255,12 @@ change_scene:
         cmp r0, #0
         br z, .go
         call fx_out
-.go:    movw rr10, #actors
+.go:
+        .if ASM
+        mov r4, #UA_END
+        farcall ua_hook         ; the scene is ending (user.s)
+        .endif
+        movw rr10, #actors
         mov r0, A_DIR(rr10)
         push r0
         movw rr2, next_scene
@@ -1219,6 +1285,10 @@ change_scene:
         movw next_scene, rr0
         call trig_mask
         movw trig_in, rr10
+        .if ASM
+        mov r4, #UA_START
+        farcall ua_hook         ; the new one has started, its player placed (user.s)
+        .endif
         jmp fx_in
 
 ; ---------------------------------------------------------------- logic (one tick)
@@ -1236,7 +1306,11 @@ update:
         mov shake_t, r0
 .calm:  mov r0, menu_open       ; a pause menu: the actors, hits and buttons hold
         cmp r0, #2
+        .if ASM & LINK          ; (further with both)
+        jmp z, .held
+        .else
         br z, .held
+        .endif
         movw rr10, #actors
         mov r5, #MAX_ACTORS
 .a:     mov r0, A_FLAGS(rr10)
@@ -1268,6 +1342,10 @@ update:
         call check_talk
         call check_tap
         call check_keys
+        .if ASM
+        mov r4, #UA_TICK
+        farcall ua_hook         ; the game's own assembly, every tick (user.s)
+        .endif
         .if LINK
         farcall lk_p2_in        ; linked: player 2's turn, swapped in as the player (link.s)
         br nc, .held

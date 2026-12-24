@@ -242,8 +242,10 @@ impl App {
         let typing = ui.ctx().egui_wants_keyboard_input();
         for b in keys::TABLE {
             for k in b.keys {
-                // A key without Ctrl is the text field's while one is being typed in.
-                if (typing && !k.modifiers.command) || !self.available(b.cmd) {
+                // A key without Ctrl is the text field's while one is being typed in (the code
+                // view's leaves the function keys).
+                let code = matches!(self.view, View::Code(_)) && matches!(k.logical_key, egui::Key::F1 | egui::Key::F5);
+                if (typing && !k.modifiers.command && !code) || !self.available(b.cmd) {
                     continue;
                 }
                 if ui.input_mut(|i| consume_exact(i, k)) {
@@ -296,6 +298,9 @@ impl App {
             }
             for s in model::custom_scripts(p) {
                 out.push(Line { name: s.name().into(), kind: "Script", glyph: icons::SCRIPT, keys: String::new(), goal: Goal::Go(View::Script(s.id().into())) });
+            }
+            for r in gc_project::code::files(p) {
+                out.push(Line { name: gc_project::code::stem(&r).into(), kind: "Code", glyph: icons::CPU, keys: String::new(), goal: Goal::Go(View::Code(r)) });
             }
             for (is_music, kind) in [(true, "Music"), (false, "Sound")] {
                 for s in music::all(p, is_music) {

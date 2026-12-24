@@ -111,6 +111,8 @@ pub struct Gen<'a> {
     /// Some script uses link play (`link.*`, `engine.link`, `engine.linked`): the build has
     /// the link bank (engine/link.s; docs/link.md).
     pub link: bool,
+    /// The game's own assembly, for the routines `asm.call` names (asm.rs).
+    pub own: crate::asm::Own,
     /// Said when using an object fits none of its Use table.
     pub use_text: String,
     /// Each kind of collectable's numbers (project.rs, expand_collectables).
@@ -172,6 +174,7 @@ impl<'a> Gen<'a> {
             use_tables: HashMap::new(),
             panels: false,
             link: false,
+            own: Default::default(),
             use_text: String::new(),
             collectables: BTreeMap::new(),
             hud_ids: HashMap::new(),
@@ -501,6 +504,27 @@ impl Sc<'_, '_, '_> {
                 self.w(&label);
                 for _ in 0..params {
                     self.op("DROP", -1);
+                }
+            }
+            "asm.call" => {
+                let r = e.req("routine")?;
+                let routine = r.str()?;
+                if let Some(why) = self.g.own.missing(routine) {
+                    return Err(r.err(why));
+                }
+                let args = e.get("args").map_or(Ok(vec![]), |a| a.arr())?;
+                if args.len() > crate::asm::MAX_ARGS {
+                    return Err(e.err(format!("a routine takes at most {} arguments, not {}", crate::asm::MAX_ARGS, args.len())));
+                }
+                for a in &args {
+                    self.expr(a)?;
+                }
+                self.op("ASM", 1 - args.len() as i32);
+                self.w(routine);
+                self.b(args.len().to_string());
+                match e.get("var") {
+                    Some(v) => self.store(&v)?,
+                    None => self.op("DROP", -1),
                 }
             }
             "control.stop" => self.op("STOP", 0),

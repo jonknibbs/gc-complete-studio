@@ -1083,6 +1083,24 @@ count in light ink. `template.rs`'s tests play the kits and read their variables
 `tests/starters.rs` compares each starter's HUD on the console with `hud::alone`, pixel
 for pixel.
 
+### Your own assembly (phase 15)
+
+**Code** in the sidebar lists the project's `asm/*.s` (`gc_project::code`; the view is
+`code_ui.rs`): an egui `TextEdit` with a layouter that colours each line by `code::parts`,
+laid out again only when the text changes. Typing on one line is one step of Undo. The strip
+under it has the line's address and bytes from `Build::lines` and the cart, and its cycles from
+running the instruction in gc-core's CPU with the flags each way (a branch: two numbers). Files saved by another
+program are taken as pictures are (`outside.rs`).
+
+Breakpoints (`App::breaks`, by file and line, moved with the text by `code_ui::shift`) go to
+`play::Console::set_breaks` as Play starts. The console stops where the PC is a line's first
+byte **and** MMU3 is the user bank, part way through a frame; going on finishes the frame.
+`step_line` steps the CPU until a line of the game's own comes round. They don't work in Play
+two, whose consoles run on the pair clock.
+
+`tests/editor/code.rs` has the window's tests, and the tutorial "Your own assembly" is played by
+`tutorials.rs`, which types its code from the page.
+
 ## Tests
 
 The editor's integration tests are modules of one test program, `crates/gc-editor/tests/editor/`

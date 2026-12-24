@@ -131,7 +131,7 @@ around them (phase 22, 2026-12-17):
   MMU3 as the BIOS left it. Either waits for the button to be let go. Unsigned (nothing to
   keep), or empty, it asks nothing. As Ants vs Marbles' `store_check`.
 - The engine's RAM is `E004-F3FB` (the objects since phase 16, the HUD since phase 27), all of the BIOS's store but `F3FC-F3FF`, and
-  `F400-F7FF` (1 KiB) is left to the game: phase 15's user RAM.
+  `F400-F7FF` (1 KiB) is the game's own assembly's (The game's own assembly, below).
 
 `crates/gc-studio/tests/store.rs` plays every example and checks the store stays whole,
 shows the warning with A and B, and checks an empty store or none asks nothing, under
@@ -1818,6 +1818,48 @@ step; a lost burst of input is asked for again; a desync is caught; player 2 tal
 (`engine.who` 2) and only player 2 closes the text box; walls stop both players, and nothing
 else does; each player's taps, and where they let go, are the same on both; `examples/quest`
 plays for two and `examples/sticks` takes turns.
+
+## The game's own assembly (phase 15, `engine/user.s`)
+
+A studio project's `asm/*.s` files are assembled into one 8 KiB bank of their own, the user
+bank, mapped at `6000` through MMU3 in place of bank `$21` while a routine runs; `$20` stays at
+`4000`. A game without any is built without any of this (`ASM = 0`): not a byte of code or
+RAM differs.
+
+**Calls.** `OP_ASM` (88: the routine's address, how many arguments) takes the arguments off
+the script's stack into `ARG0`-`ARG7` and pushes the `rr0` it returns. Opcodes 86 and 87 are
+kept free for link play and particles, so the numbers don't depend on what is built in. `ua_hook`
+calls the routines named by `assembly` in project.json, then the scene's: `tick` after the tick's
+movement, hits, triggers and buttons, before the scripts run; `sceneStart` once the new scene's player is placed,
+before the picture fades in; `sceneEnd` after the old one has faded out. A pause menu holds `tick`
+with the rest.
+
+**The ABI.** A routine may change every register and MMU4, which `ua_go` puts back; not MMU2,
+MMU3, PS0's register bank or the interrupt flag. MMU4 is saved because the engine reads its
+tables there. Code never goes at MMU4: an interrupt's handler may change it.
+
+**What it costs.** An empty `tick` routine takes 283 cycles in all, 0.3% of a frame (`tests/assembly.rs`,
+`what_a_call_costs`), most of it the seven words saved and put back.
+
+**RAM.**
+
+| Where | What |
+|---|---|
+| `F400-F401` | `ua_fn`, the routine to call |
+| `F402-F403` | how many arguments it has |
+| `F404-F413` | `ua_args`, `ARG0`-`ARG7` |
+| `F414-F7FF` | the game's `.data` (to `F5FF` with link play, whose state is above it) |
+
+Cleared at boot, before the first scene. It isn't in a save.
+
+**Names.** `gc_studio::asm::PUBLIC` lists the engine's names a game may use; a test checks
+that each is in the engine, and that `api_*` has none missing. `api_*` are in the
+fixed bank and call what they need in the others. A game that names any other is
+warned. The compiler adds `VAR_`, `FLAG_`, `SCENE_`, `ACTOR_`, `SOUND_` and `MUSIC_` with
+the project's ids.
+
+**With particles** (phase 24): their pool is in the same RAM, so whichever merges second must
+move `ua_ram` past it in games that have both.
 
 ## Milestone 1 (2026-11-30)
 
