@@ -81,11 +81,11 @@ fn the_build_runs_off_the_ui_thread_and_the_status_bar_says_so() {
     until(&mut h, "the build in", |h| !h.state().building() && h.state().usage().is_some());
     h.run();
     assert!(h.query_by_label("Ready").is_some(), "the status bar says it's built");
-    for meter in ["Code", "Banks", "Numbers", "Flags", "Save data"] {
+    for meter in ["Code", "Banks", "Numbers", "Flags", "Save data", "CPU"] {
         assert!(h.query_by_label(meter).is_some(), "the {meter} meter");
     }
     // Each says how full it is as a number too: Flags, from the build's own figures.
-    let u = *h.state().usage().unwrap();
+    let u = h.state().usage().unwrap().clone();
     let flags = format!("{}%", (u.flags as f32 / u.flag_limit.max(1) as f32 * 100.0).round() as i32);
     assert!(h.query_all_by_label(&flags).next().is_some(), "{flags} beside the Flags meter");
     // A change builds again.
@@ -94,6 +94,41 @@ fn the_build_runs_off_the_ui_thread_and_the_status_bar_says_so() {
     h.get_by_label("+ Number").click();
     h.run();
     until(&mut h, "the new number built", |h| h.state().usage().is_some_and(|u| u.variables == 4));
+}
+
+/// How busy the CPU is (phase 34): the meter, what a scene spends it on in its inspector, and
+/// the game's own limit, past which the build warns.
+#[test]
+fn a_scene_says_what_keeps_the_cpu_busy_and_the_game_sets_the_limit() {
+    let place = Place::new("cpu", false);
+    let mut h = place.start();
+    until(&mut h, "the build in", |h| h.state().usage().is_some() && !h.state().building());
+    h.run();
+    let u = h.state().usage().unwrap().clone();
+    let room = u.scenes.iter().find(|c| c.scene == "sc_room").unwrap().percent();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    let line = format!("CPU: about {room}% of each frame with everything going.");
+    h.get_by_label(&line).scroll_to_me();
+    h.run();
+    h.get_by_label("What the CPU spends it on").click();
+    h.run();
+    assert!(h.query_by_label_contains("1 actor that stands").is_some());
+    assert!(h.query_by_label_contains("The engine, with the player moving").is_some());
+    // The limit, in Game settings: only one that isn't the usual is kept in the project.
+    h.get_by_label("Game settings").click();
+    h.run();
+    assert_eq!(gc_editor::model::project_json(h.state().project()).get("cpuLimit"), None);
+    h.get_by_label("Warn when a scene takes").scroll_to_me();
+    h.run();
+    h.get_by_label("Warn when a scene takes").click();
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.event(egui::Event::Text("20".into()));
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(gc_editor::model::project_json(h.state().project())["cpuLimit"], 20);
+    until(&mut h, "built with the limit", |h| h.state().usage().is_some_and(|u| u.cpu_limit == 20));
 }
 
 #[test]

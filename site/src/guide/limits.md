@@ -13,6 +13,35 @@ green until your game fills most of what's left.
 | Numbers | number variables: the game's, plus the most any one scene has |
 | Flags | flags, and a flag for each collectable placed |
 | Save data | the bits the saved variables, objects and collectables take |
+| CPU | about how much of each frame the scene open takes, or the game's busiest scene when none is open |
+
+## When a scene slows down
+
+The console draws 60 pictures a second. A scene with too much going on takes longer than that
+over each one, and drops to 30: the game keeps its speed, but moves less smoothly. The **CPU**
+meter tells you before you press Play. It counts the scene at its busiest, with the player
+walking and everything on the screen moving, and turns red past 60%, where the build warns too.
+
+With nothing selected in a scene, open **What the CPU spends it on** in its panel to see what
+takes the most. As a guide, of each frame:
+
+| Thing | Takes about |
+|---|---|
+| The engine and the player | 7% in point and click, 14% in a top-down game, 18% in a platformer |
+| The camera moving | 6% |
+| An actor standing still | 3%, or 5% for a 32 by 32 one |
+| An actor that wanders | 5% |
+| An actor that patrols | 7%, or 11% in a platformer |
+| An actor that chases the player | 9% |
+| An actor off the screen | 1% to 5% |
+| An event in a script that runs every tick | 2% |
+| Text printed again every tick | 18% |
+| Music | 3% |
+| A recording, while it plays | 35% |
+
+To make a scene quicker, put fewer actors on the screen at once, let some stand instead of
+walk, and add a short wait to scripts that loop. **Game settings**, **Speed** changes where the
+warning starts. The figures come from the emulator, so leave some room for the real console.
 
 ## The numbers
 

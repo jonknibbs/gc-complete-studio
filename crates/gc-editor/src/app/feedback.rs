@@ -289,7 +289,7 @@ impl App {
     /// A build's result, for the status bar, the meters and the problems panel.
     pub(super) fn took_build(&mut self, b: Result<gc_studio::Build, gc_studio::Failed>, p: &Project) {
         if let Ok(b) = &b {
-            self.usage = Some(b.usage);
+            self.usage = Some(b.usage.clone());
         }
         self.build = Some(b);
         self.built = Some(p.clone());
@@ -378,9 +378,11 @@ impl App {
             let hint = self.hint.clone();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(u) = &self.usage {
-                    // Their percentages too when there's room, so the hint isn't squeezed out.
-                    let numbers = ui.available_width() >= 900.0;
-                    meters(ui, u, matches!(self.build, Some(Err(_))), numbers);
+                    let open = match self.views.last() {
+                        Some(View::Scene(id)) => Some(id.as_str()),
+                        _ => None,
+                    };
+                    meters(ui, u, open, matches!(self.build, Some(Err(_))));
                 }
                 // A passing notice, or else the hint.
                 if self.status_notice(ui) {
@@ -478,7 +480,7 @@ impl App {
 
 /// How full each of the cart's limited spaces is, from the last build that worked: small
 /// bars, each with its figures and what it counts in its tooltip.
-fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
+fn meters(ui: &mut Ui, u: &gc_studio::Usage, open: Option<&str>, stale: bool) {
     let p = theme::palette(ui);
     let kib = |b: usize| format!("{:.1}", b as f64 / 1024.0);
     // The engine is most of Code in every game: the colour warns by the game's own share.
@@ -514,6 +516,23 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
             "The variables ticked \"saved\": a flag takes 1 bit, a number 16, or fewer with a range.".to_owned(),
         ),
     ];
+    // How busy a scene keeps the CPU (phase 34): the one open, or the busiest of the game.
+    if let Some(c) = u.scenes.iter().find(|c| Some(c.scene.as_str()) == open).or(u.scenes.iter().max_by_key(|c| c.cycles)) {
+        let most: Vec<String> = c.parts.iter().take(5).map(|p| format!("{}%  {}", gc_studio::cpu::percent(p.cycles), p.what)).collect();
+        meters.push((
+            "CPU",
+            (c.percent() as f32 / 100.0).min(1.0),
+            // Red from the limit, where the build warns too.
+            if c.percent() > u.cpu_limit { 1.0 } else { c.percent() as f32 / u.cpu_limit.max(1) as f32 * 0.89 },
+            format!("about {}% of each frame in {}", c.percent(), c.name),
+            format!(
+                "How long the console takes over each frame in {}, about, with the player walking and everything on the screen moving. Past about {}% the game may slow down. The most goes on:\n{}",
+                if Some(c.scene.as_str()) == open { "this scene" } else { "the game's busiest scene" },
+                u.cpu_limit,
+                most.join("\n")
+            ),
+        ));
+    }
     // The HUD's room in the engine, shown when the game has one: the fuller of its elements
     // and its bytes, in the HUD that takes the most.
     if u.hud_elements > 0 {
@@ -547,6 +566,9 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
             ),
         ));
     }
+    // Their percentages too when there's room, so neither the hint nor the build's state is
+    // squeezed out.
+    let numbers = ui.available_width() >= 180.0 * meters.len() as f32;
     // Right to left: the last meter first.
     for (name, full, warn, text, about) in meters.into_iter().rev() {
         let colour = if warn >= 0.9 {
