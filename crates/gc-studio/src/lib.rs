@@ -8,6 +8,7 @@ pub mod aseprite;
 pub mod bios;
 pub mod cart;
 mod compile;
+pub mod cpu;
 pub mod engine;
 pub mod font;
 pub mod hud;
@@ -115,7 +116,7 @@ impl Build {
 }
 
 /// How much of each limited resource the game uses, against the limit.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
     /// The engine and the game's tables (sprites, animations, frames), in bytes (banks $20-$21).
     pub code: usize,
@@ -149,6 +150,10 @@ pub struct Usage {
     pub front_pictures: usize,
     pub front_picture_limit: usize,
     pub front_worst_cycles: usize,
+    /// About how much of a frame each scene takes while it's busy, in the scenes' order
+    /// (phase 34, `cpu`), and the percentage the build warns past.
+    pub scenes: Vec<cpu::SceneCost>,
+    pub cpu_limit: usize,
 }
 
 /// Bits a save holds for variables: the record's 61 data bytes, less the layout version and
@@ -475,14 +480,7 @@ fn anim_records(
 fn all_scripts(p: &Project) -> Vec<&project::Script> {
     let mut v: Vec<&project::Script> = vec![];
     for s in &p.scenes {
-        v.extend(s.init.iter().chain(&s.update).chain(&s.touch).chain(&s.release).chain(&s.player_hit));
-        for a in &s.actors {
-            v.extend(a.init.iter().chain(&a.interact).chain(&a.update).chain(&a.anim_end).chain(&a.hit).chain(&a.stomped));
-        }
-        for t in &s.triggers {
-            v.extend(t.enter.iter().chain(&t.leave));
-        }
-        v.extend(s.touch_regions.iter().flat_map(|t| t.tap.iter().chain(&t.release)));
+        v.extend(s.scripts());
     }
     v.extend(p.customs.iter().map(|c| &c.body));
     v.extend(p.objects.iter().flat_map(|o| o.uses.iter().filter_map(|u| u.script.as_ref())));

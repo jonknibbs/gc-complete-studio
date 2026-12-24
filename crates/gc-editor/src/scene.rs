@@ -91,6 +91,9 @@ pub struct SceneUi {
     pub follow: Option<(String, String)>,
     /// Set by Edit the HUD: the HUD view to open, the game's (None) or the scene's own.
     pub open_hud: Option<Option<String>>,
+    /// How busy the last good build says this scene keeps the CPU, and the percentage it
+    /// warns past (phase 34): the app gives it.
+    pub cost: Option<(gc_studio::cpu::SceneCost, usize)>,
 }
 
 impl SceneUi {
@@ -115,6 +118,7 @@ impl SceneUi {
             props: Default::default(),
             follow: None,
             open_hud: None,
+            cost: None,
         }
     }
 
@@ -1480,6 +1484,26 @@ fn num(ui: &mut Ui, label: &str, v: i64, range: std::ops::RangeInclusive<i64>) -
     ui.add(DragValue::new(&mut x).range(range)).labelled_by(l).changed().then_some(x)
 }
 
+/// About how much of each frame the scene takes while it's busy, and folded under it what
+/// takes it, the dearest first (docs/cpu-budget.md).
+fn cpu_cost(ui: &mut Ui, c: &gc_studio::cpu::SceneCost, limit: usize) {
+    let text = format!("CPU: about {}% of each frame with everything going.", c.percent());
+    if c.percent() > limit {
+        crate::theme::message(ui, crate::theme::Tone::Warning, format!("{text} Past about {limit}% the game may slow down."));
+    } else {
+        ui.weak(text);
+    }
+    egui::CollapsingHeader::new("What the CPU spends it on").id_salt("cpu-parts").show(ui, |ui| {
+        for part in &c.parts {
+            ui.label(format!("{}%  {}", gc_studio::cpu::percent(part.cycles), part.what));
+        }
+        if c.sample {
+            ui.weak(format!("While a recording plays: {}% more.", gc_studio::cpu::percent(gc_studio::cpu::SAMPLE)));
+        }
+        ui.weak("An estimate, from what each thing took when it was measured: the player walking, and as many of the actors as fit on the screen at once on it and moving.");
+    });
+}
+
 /// The inspector for the selection, or the scene. Returns Some(message) if the scene was
 /// deleted (the caller goes back to the world view).
 #[allow(clippy::too_many_arguments)]
@@ -2264,6 +2288,9 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     crate::theme::message(ui, crate::theme::Tone::Error, text);
                 } else {
                     ui.weak(text);
+                }
+                if let Some((c, limit)) = &st.cost {
+                    cpu_cost(ui, c, *limit);
                 }
                 if kind != "pointclick" {
                     let groups = &script_ui::GROUP_NAMES[1..];

@@ -80,7 +80,8 @@ where the console's dumps are found, is done (2026-12-24).
 | 31 | Guessing the walls from the picture | Planned (2026-12-20; §4), to explore: a scene's walls guessed from its background (contrast and edges, enclosed shapes, the layers and stamps it was built from, the scene's kind), measured first against the examples' hand-painted walls, then shown as a ghost to fix and apply |
 | 32 | A headless mode for AI agents | Done (2026-12-23; `docs/headless.md`, §4): everything a person does in the editor done from the command line or by an agent (commands with `--json`, and `gcs mcp`, an MCP server): games from starters, scenes, actors, scripts and the library; checks and the budget as JSON; the cart played headless with scripted input, screenshots and the watch; a guide for agents made from the schemas; an open editor reloading an agent's changes as one undo step |
 | 33 | Actors' behaviour | Done (2026-12-21; §4): a patrol between two points (its far point dragged on the canvas) and paths of up to 16 points, running away from the player (`flee`), and noticing the player within a distance (ahead only, if wanted) to chase, flee, stand or move another way, run a script, and give up and walk back once they get away or after a time; a Set movement event, and `guard.near` and `guard.sees` in expressions |
-| 35 | The open BIOS by default | Done (2026-12-24; §4): Play, Preview and `gcs play` use the COMplete open BIOS unless the person chooses their dumps, instead of taking any dumps they find; a way back to the open BIOS once dumps are chosen; the tests still cover the console's BIOS. (Phase 34, a CPU budget, is planned on the particles branch) |
+| 34 | A CPU budget | Done (2026-12-24; `docs/cpu-budget.md`, §4): what each thing in a scene costs the CPU a frame, measured in the emulator and added up per scene; a CPU meter, the scene inspector's list of what it is spent on, a warning past 60% of a frame (or the game's own limit) and the same in `gcs check`; and the engine about 3,000 cycles a frame quicker in every game. Particles join the estimate once phase 24 is merged; Play showing the real cost is left |
+| 35 | The open BIOS by default | Done (2026-12-24; §4): Play, Preview and `gcs play` use the COMplete open BIOS unless the person chooses their dumps, instead of taking any dumps they find; a way back to the open BIOS once dumps are chosen; the tests still cover the console's BIOS. |
 
 ## 1. What exists today
 
@@ -1412,6 +1413,20 @@ The parts first left for later, done the same day:
 | 8 | Paths (`movement.type` `path`, `points`, `loop`): up to 16 points after its start, back the way it came or round, in the scene's data with an end marker that sends it round again (`path_step`, APATH; the point's address in `A_LIFE`); a point it can't reach is passed by; points kept with any movement, for Set movement's path; the points dragged on the canvas | Done |
 | 9 | Giving up after a time (`notice.giveUp`, 1-60 seconds, in 16-tick beats): then `S_TIRED` until the player is out of its distance, so it doesn't notice them again at once | Done |
 | 10 | Tests: `gc-studio/tests/actors.rs` (paths back and round, a point it can't reach, a path guard that chases and goes back to its path, Set movement in both kinds of scene, the near condition, giving up, the checks), `tests/editor/behaviour.rs` (a path's points dragged, giving up, a Set movement event), the model's and expressions' unit tests | Done |
+
+### Phase 34 milestones (done 2026-12-24): a CPU budget
+
+Someone building a scene should see, before Play, that it will slow down, and what to take
+out. The figures, the method and what is left are in `docs/cpu-budget.md`.
+
+| # | What | State |
+|---|---|---|
+| 0 | The costs measured in the emulator, by thing (`tests/cpu_budget.rs`) | Done |
+| 1 | The engine skips work a scene doesn't have: about 3,000 cycles a frame less in every game, 640 less an actor | Done |
+| 2 | The estimate (`gc_studio::cpu`), held to the emulator by a test; the build's warning and `cpuLimit` | Done |
+| 3 | The CPU meter, the scene inspector's list, the limit in Game settings, `budget.cpu` in `gcs check` | Done |
+| 4 | Play showing the real cost as the game runs, beside the estimate | Not done |
+| 5 | Particles in the estimate, in place of phase 24's own warning | Waits for phase 24 to be merged |
 
 ### Phase 35 milestones (planned and done 2026-12-24): the open BIOS by default
 
