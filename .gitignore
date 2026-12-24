@@ -26,3 +26,6 @@ build/
 /docs/architecture-review.md
 /docs/TOOLING-RESEARCH.md
 /docs/cate.md
+
+# Python caches (library/tools)
+__pycache__/

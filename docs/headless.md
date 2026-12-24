@@ -391,8 +391,10 @@ same command in their MCP settings.
 do`, `--ops`, `undo`, `restore`, and the MCP tools over them) writes through
 `journal::write`:
 
-- the lock, `.gcstudio/lock`, made with create-new; a command waits up to 10 s for
-  another's, and takes over one older than a minute (left by a command that died);
+- the lock, the system's file lock on `.gcstudio/lock` (the file stays; the lock goes with
+  the command that holds it, however it ends); a command waits up to 10 s for another's.
+  With it held, the files the step will write are compared with the project the command
+  read: one changed since then (another command's step) stops it, nothing written;
 - the snapshot, `.gcstudio/snapshots/N/`: `step.json` (what it added, changed and removed,
   and a fingerprint of each file it wrote) and `files/`, the changed and removed files as
   they were. The last 50 are kept;

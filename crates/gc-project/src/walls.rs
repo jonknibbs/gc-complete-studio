@@ -377,6 +377,115 @@ pub fn clip_text(t: &Taken) -> String {
     format!("{CLIP_TEXT}\n{}", t.cells.rows().join("\n"))
 }
 
+// ----------------------------------------------------------------------------- the tool
+
+/// The folder of a game's wall stamps (`walls/<name>.json`, `gcs-walls`), and of My
+/// library's. They're the editor's: the cart only ever gets the cells they put down.
+pub const DIR: &str = "walls";
+
+/// A wall stamp: its name, its cells, and the game's file it's kept in (None: a preset, My
+/// library's or a picture stamp's walls).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WallStamp {
+    pub name: String,
+    pub cells: Cells,
+    pub path: Option<String>,
+}
+
+fn stamp(name: &str, rows: &[&str]) -> WallStamp {
+    WallStamp { name: name.into(), cells: Cells::from_rows(&rows.iter().map(|r| r.to_string()).collect::<Vec<_>>()), path: None }
+}
+
+/// The presets to start from: a one-screen room's outline, doorway gaps, a platform and
+/// stairs; in platformers a one-way ledge and a ladder too.
+pub fn presets(platformer: bool) -> Vec<WallStamp> {
+    let edge = |x: usize, y: usize| x == 0 || y == 0 || x == model::GRID_W - 1 || y == model::GRID_H - 1;
+    let room: Vec<String> = (0..model::GRID_H).map(|y| (0..model::GRID_W).map(|x| if edge(x, y) { '#' } else { '.' }).collect()).collect();
+    let mut out = vec![
+        WallStamp { name: "Room outline".into(), cells: Cells::from_rows(&room), path: None },
+        stamp("Doorway across", &["....", "...."]),
+        stamp("Doorway down", &["..", "..", "..", ".."]),
+        stamp("Platform", &["######"]),
+        stamp("Stairs", &["...#", "..##", ".###", "####"]),
+    ];
+    if platformer {
+        out.push(stamp("One-way ledge", &["------"]));
+        out.push(stamp("Ladder", &["H", "H", "H", "H", "H", "H"]));
+    }
+    out
+}
+
+fn read(files: &Project, path: &str) -> Option<WallStamp> {
+    let v = files.read_json(path)?;
+    let rows: Vec<String> = v["walls"].as_array()?.iter().filter_map(|r| r.as_str().map(str::to_owned)).collect();
+    if rows.is_empty() {
+        return None;
+    }
+    let name = v["name"].as_str().map_or_else(|| crate::stamps::name_of(path.trim_end_matches(".json")), str::to_owned);
+    Some(WallStamp { name, cells: Cells::from_rows(&rows), path: Some(path.to_owned()) })
+}
+
+/// The game's wall stamps.
+pub fn in_game(p: &Project) -> Vec<WallStamp> {
+    p.files_in(DIR).iter().filter(|f| f.ends_with(".json")).filter_map(|f| read(p, f)).collect()
+}
+
+/// My library's wall stamps.
+pub fn mine() -> Vec<WallStamp> {
+    let files = crate::library::my_files();
+    files.files_in(DIR).iter().filter(|f| f.ends_with(".json")).filter_map(|f| read(&files, f)).map(|w| WallStamp { path: None, ..w }).collect()
+}
+
+/// The game's picture stamps that carry walls, as their walls.
+pub fn of_pictures(p: &Project) -> Vec<WallStamp> {
+    crate::stamps::in_game(p)
+        .into_iter()
+        .filter(|c| !c.terrain && c.walls.iter().any(|r| r.bytes().any(|b| b != OPEN)))
+        .map(|c| WallStamp { name: c.name.clone(), cells: Cells::from_rows(&c.walls), path: None })
+        .collect()
+}
+
+/// The file of a wall stamp named `name`.
+fn file_of(cells: &Cells, name: &str) -> Vec<u8> {
+    let mut t = serde_json::to_string_pretty(&json!({ "format": "gcs-walls", "version": 1, "name": name, "walls": cells.rows() })).expect("JSON values serialise");
+    t.push('\n');
+    t.into_bytes()
+}
+
+/// A new wall stamp of the game's: `name`, `cells`. Its path.
+pub fn make(p: &Project, name: &str, cells: &Cells) -> (Project, String) {
+    let stem: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    let stem = if stem.trim_matches('_').is_empty() { "walls".to_owned() } else { stem };
+    let path = (1..).map(|n| if n == 1 { format!("{DIR}/{stem}.json") } else { format!("{DIR}/{stem}_{n}.json") }).find(|f| !p.files.contains_key(f)).unwrap();
+    (p.with_file(&path, Some(file_of(cells, name))), path)
+}
+
+/// The game's wall stamp at `path` renamed.
+pub fn rename(p: &Project, path: &str, name: &str) -> Project {
+    match read(p, path) {
+        Some(w) if !name.trim().is_empty() => p.with_file(path, Some(file_of(&w.cells, name.trim()))),
+        _ => p.clone(),
+    }
+}
+
+/// The game's wall stamp at `path` deleted.
+pub fn remove(p: &Project, path: &str) -> Project {
+    p.with_file(path, None)
+}
+
+/// The game's wall stamp at `path` saved to My library (replacing one of its name there).
+pub fn save_mine(p: &Project, path: &str) -> Result<String, String> {
+    let dir = crate::library::my_library_dir().ok_or("Choose My library's folder first (the Library view).")?;
+    let w = read(p, path).ok_or("The wall stamp is gone.")?;
+    let file = dir.join(path);
+    if let Some(parent) = file.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    std::fs::write(&file, file_of(&w.cells, &w.name)).map_err(|e| format!("{}: {e}", file.display()))?;
+    crate::library::reload_my_library();
+    Ok(w.name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -488,113 +597,4 @@ mod tests {
         let f = tk.flipped_across();
         assert_eq!((f.things[0].dx, f.things[0].dy), (11, 4));
     }
-}
-
-// ----------------------------------------------------------------------------- the tool
-
-/// The folder of a game's wall stamps (`walls/<name>.json`, `gcs-walls`), and of My
-/// library's. They're the editor's: the cart only ever gets the cells they put down.
-pub const DIR: &str = "walls";
-
-/// A wall stamp: its name, its cells, and the game's file it's kept in (None: a preset, My
-/// library's or a picture stamp's walls).
-#[derive(Debug, Clone, PartialEq)]
-pub struct WallStamp {
-    pub name: String,
-    pub cells: Cells,
-    pub path: Option<String>,
-}
-
-fn stamp(name: &str, rows: &[&str]) -> WallStamp {
-    WallStamp { name: name.into(), cells: Cells::from_rows(&rows.iter().map(|r| r.to_string()).collect::<Vec<_>>()), path: None }
-}
-
-/// The presets to start from: a one-screen room's outline, doorway gaps, a platform and
-/// stairs; in platformers a one-way ledge and a ladder too.
-pub fn presets(platformer: bool) -> Vec<WallStamp> {
-    let edge = |x: usize, y: usize| x == 0 || y == 0 || x == model::GRID_W - 1 || y == model::GRID_H - 1;
-    let room: Vec<String> = (0..model::GRID_H).map(|y| (0..model::GRID_W).map(|x| if edge(x, y) { '#' } else { '.' }).collect()).collect();
-    let mut out = vec![
-        WallStamp { name: "Room outline".into(), cells: Cells::from_rows(&room), path: None },
-        stamp("Doorway across", &["....", "...."]),
-        stamp("Doorway down", &["..", "..", "..", ".."]),
-        stamp("Platform", &["######"]),
-        stamp("Stairs", &["...#", "..##", ".###", "####"]),
-    ];
-    if platformer {
-        out.push(stamp("One-way ledge", &["------"]));
-        out.push(stamp("Ladder", &["H", "H", "H", "H", "H", "H"]));
-    }
-    out
-}
-
-fn read(files: &Project, path: &str) -> Option<WallStamp> {
-    let v = files.read_json(path)?;
-    let rows: Vec<String> = v["walls"].as_array()?.iter().filter_map(|r| r.as_str().map(str::to_owned)).collect();
-    if rows.is_empty() {
-        return None;
-    }
-    let name = v["name"].as_str().map_or_else(|| crate::stamps::name_of(path.trim_end_matches(".json")), str::to_owned);
-    Some(WallStamp { name, cells: Cells::from_rows(&rows), path: Some(path.to_owned()) })
-}
-
-/// The game's wall stamps.
-pub fn in_game(p: &Project) -> Vec<WallStamp> {
-    p.files_in(DIR).iter().filter(|f| f.ends_with(".json")).filter_map(|f| read(p, f)).collect()
-}
-
-/// My library's wall stamps.
-pub fn mine() -> Vec<WallStamp> {
-    let files = crate::library::my_files();
-    files.files_in(DIR).iter().filter(|f| f.ends_with(".json")).filter_map(|f| read(&files, f)).map(|w| WallStamp { path: None, ..w }).collect()
-}
-
-/// The game's picture stamps that carry walls, as their walls.
-pub fn of_pictures(p: &Project) -> Vec<WallStamp> {
-    crate::stamps::in_game(p)
-        .into_iter()
-        .filter(|c| !c.terrain && c.walls.iter().any(|r| r.bytes().any(|b| b != OPEN)))
-        .map(|c| WallStamp { name: c.name.clone(), cells: Cells::from_rows(&c.walls), path: None })
-        .collect()
-}
-
-/// The file of a wall stamp named `name`.
-fn file_of(cells: &Cells, name: &str) -> Vec<u8> {
-    let mut t = serde_json::to_string_pretty(&json!({ "format": "gcs-walls", "version": 1, "name": name, "walls": cells.rows() })).expect("JSON values serialise");
-    t.push('\n');
-    t.into_bytes()
-}
-
-/// A new wall stamp of the game's: `name`, `cells`. Its path.
-pub fn make(p: &Project, name: &str, cells: &Cells) -> (Project, String) {
-    let stem: String = name.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
-    let stem = if stem.trim_matches('_').is_empty() { "walls".to_owned() } else { stem };
-    let path = (1..).map(|n| if n == 1 { format!("{DIR}/{stem}.json") } else { format!("{DIR}/{stem}_{n}.json") }).find(|f| !p.files.contains_key(f)).unwrap();
-    (p.with_file(&path, Some(file_of(cells, name))), path)
-}
-
-/// The game's wall stamp at `path` renamed.
-pub fn rename(p: &Project, path: &str, name: &str) -> Project {
-    match read(p, path) {
-        Some(w) if !name.trim().is_empty() => p.with_file(path, Some(file_of(&w.cells, name.trim()))),
-        _ => p.clone(),
-    }
-}
-
-/// The game's wall stamp at `path` deleted.
-pub fn remove(p: &Project, path: &str) -> Project {
-    p.with_file(path, None)
-}
-
-/// The game's wall stamp at `path` saved to My library (replacing one of its name there).
-pub fn save_mine(p: &Project, path: &str) -> Result<String, String> {
-    let dir = crate::library::my_library_dir().ok_or("Choose My library's folder first (the Library view).")?;
-    let w = read(p, path).ok_or("The wall stamp is gone.")?;
-    let file = dir.join(path);
-    if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-    }
-    std::fs::write(&file, file_of(&w.cells, &w.name)).map_err(|e| format!("{}: {e}", file.display()))?;
-    crate::library::reload_my_library();
-    Ok(w.name)
 }

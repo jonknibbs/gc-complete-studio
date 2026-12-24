@@ -903,7 +903,7 @@ impl App {
     /// older project is dropped.
     fn compile(&mut self, p: &Project) -> Option<Vec<u8>> {
         self.building = None;
-        let b = gc_studio::build(&p.mem_files());
+        let b = gc_studio::build(p);
         let rom = b.as_ref().ok().map(|b| b.rom.clone());
         self.took_build(b, p);
         rom
