@@ -1,0 +1,74 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_explosion",
+  "name": "Explosion",
+  "source": "sprites/explosion.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -6,
+    "y": -6,
+    "w": 12,
+    "h": 12
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 4
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 4
+          },
+          {
+            "rect": {
+              "x": 32,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 4
+          },
+          {
+            "rect": {
+              "x": 48,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 4
+          }
+        ]
+      }
+    }
+  }
+}

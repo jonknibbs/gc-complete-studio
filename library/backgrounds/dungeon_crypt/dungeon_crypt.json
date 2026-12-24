@@ -1,0 +1,25 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_dungeon_crypt",
+  "name": "Dungeon crypt",
+  "source": "backgrounds/dungeon_crypt.flat.png",
+  "layers": [
+    {
+      "id": "ly_floor",
+      "name": "Floor",
+      "picture": "backgrounds/dungeon_crypt.layers/ly_floor.png"
+    },
+    {
+      "id": "ly_walls_and_dais",
+      "name": "Walls and dais",
+      "picture": "backgrounds/dungeon_crypt.layers/ly_walls_and_dais.png"
+    },
+    {
+      "id": "ly_coffins_and_candles",
+      "name": "Coffins and candles",
+      "picture": "backgrounds/dungeon_crypt.layers/ly_coffins_and_candles.png",
+      "front": true
+    }
+  ]
+}

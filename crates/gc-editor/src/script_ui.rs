@@ -401,7 +401,8 @@ impl Cx<'_> {
         let ty = e["type"].as_str().unwrap_or("").to_owned();
         let disabled = e["disabled"] == true;
         let open = self.su.open.contains(&id);
-        let mut text = RichText::new(events::summary(e, self.scope, self.p));
+        let summary = events::summary(e, self.scope, self.p);
+        let mut text = RichText::new(&summary);
         if ty == "comment" {
             text = text.italics().weak();
         }
@@ -421,7 +422,17 @@ impl Cx<'_> {
                     let (list, _) = ptr.rsplit_once('/').unwrap_or((ptr, ""));
                     ui.data_mut(|d| d.insert_temp(drag_id(), Dragging { list: list.to_owned(), from: i, id: id.clone() }));
                 }
-                let r = ui.add(egui::Button::selectable(open, text).frame_when_inactive(false));
+                // One line, cut short before the menu's button: a long comment or text box
+                // mustn't widen the panel. The whole of it shows on hover.
+                let room = (ui.available_width() - 28.0).max(24.0);
+                let whole = ui.painter().layout_no_wrap(summary.clone(), egui::TextStyle::Button.resolve(ui.style()), pal.text).size().x + 2.0 * ui.spacing().button_padding.x;
+                let r = ui
+                    .scope(|ui| {
+                        ui.set_max_width(room);
+                        ui.add(egui::Button::selectable(open, text).frame_when_inactive(false).truncate())
+                    })
+                    .inner;
+                let r = if whole > room || summary.contains('\n') { r.on_hover_text(&summary) } else { r };
                 let r = crate::theme::hint(r, if open { "Click to close it (or Escape)" } else { "Click to change it" });
                 if self.su.reveal.as_ref() == Some(&id) {
                     r.scroll_to_me(Some(egui::Align::Center));
@@ -1059,6 +1070,20 @@ impl Cx<'_> {
                         }
                     });
                 }
+                let mut skip = e["optional"] == true;
+                if ui
+                    .checkbox(&mut skip, "Skip if the sprite doesn't have it")
+                    .on_hover_text("For an animation some sprites have: without it, or if it goes round for ever, the script goes on. Off: that is an error.")
+                    .changed()
+                {
+                    self.set(id, "optional", |e| {
+                        if skip {
+                            e["optional"] = true.into();
+                        } else {
+                            e.as_object_mut().unwrap().remove("optional");
+                        }
+                    });
+                }
                 ui.weak("It plays from its first frame. Standing and walking leave it alone until it ends (a once animation) or Back to idle and walk.");
             }
             "actor.release_animation" => {
@@ -1067,7 +1092,17 @@ impl Cx<'_> {
             }
             "actor.set_speed" => {
                 self.actor(ui, e, id, "actor", "Actor");
-                if let Some(s) = speed_form(ui, "Speed (pixels a tick)", e["speed"].as_f64().unwrap_or(1.0)) {
+                let mut own = !e["speed"].is_number();
+                if ui.checkbox(&mut own, "Back to its own speed").on_hover_text("The speed it has in its scene (the player's: in Game settings).").changed() {
+                    self.set(id, "speed", |e| {
+                        if !own {
+                            e["speed"] = 1.into();
+                        } else if let Some(o) = e.as_object_mut() {
+                            o.remove("speed");
+                        }
+                    });
+                }
+                if !own && let Some(s) = speed_form(ui, "Speed (pixels a tick)", e["speed"].as_f64().unwrap_or(1.0)) {
                     self.set(id, "speed", |e| e["speed"] = s.into());
                 }
                 ui.weak("How fast it moves by itself and walks for scripts; for the player, how fast it walks.");
@@ -1124,6 +1159,16 @@ impl Cx<'_> {
                 } else {
                     "How it moves by itself from now on. One that notices the player still does; if it has noticed them, it moves this way now and goes back to it when it gives up."
                 });
+            }
+            "actor.stop_hits" => {
+                self.actor(ui, e, id, "actor", "Actor");
+                ui.weak("For the rest of the scene nothing hits it, and touching it hurts no one: for one that is dying.");
+            }
+            "player.hold" => {
+                ui.weak("The buttons don't move the player or start scripts until Let the player move, or this script ends.");
+            }
+            "player.release" => {
+                ui.weak("The buttons move the player again.");
             }
             "actor.remove" => {
                 self.actor(ui, e, id, "actor", "Actor");

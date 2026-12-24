@@ -231,6 +231,10 @@ pub struct App {
     console2: Option<Console>,
     link: Option<crate::play::Link>,
     screen2: Option<egui::TextureHandle>,
+    /// The console the keyboard plays in Play two: 0 or 1, the one last clicked.
+    pub play_focus: usize,
+    /// The game controllers.
+    pub pads: crate::pads::Pads,
     /// Music or a sound effect playing in the editor.
     preview: Option<Preview>,
     /// The speakers, opened the first time something is previewed.
@@ -241,8 +245,6 @@ pub struct App {
     midi: crate::midi_in::MidiIn,
     /// Whether sound goes to the speakers (tests turn it off).
     speakers: bool,
-    /// Play uses the open BIOS even when dumps are found (tests whose pictures show the BIOS).
-    no_dumps: bool,
     /// Play's toolbar: the game's sound off, and lines between the screen's pixels.
     pub play_muted: bool,
     pub play_lcd: bool,
@@ -259,6 +261,8 @@ pub struct App {
     stamps: crate::outside::Stamps,
     watch: crate::outside::Watch,
     watching: Option<Project>,
+    /// How much of the project's `.gcstudio/journal.jsonl` has been followed, in bytes.
+    journal_seen: u64,
     /// Opens a picture in another program (tests put a recorder here).
     pub launcher: crate::outside::Launcher,
     /// Answers file dialogs: the OS's, or a test's (`commands.rs`).
@@ -359,11 +363,12 @@ impl App {
             console2: None,
             link: None,
             screen2: None,
+            play_focus: 0,
+            pads: Default::default(),
             preview: None,
             audio: None,
             audition: Default::default(),
             speakers: true,
-            no_dumps: false,
             play_muted: false,
             play_lcd: false,
             played: None,
@@ -375,6 +380,7 @@ impl App {
             stamps: Default::default(),
             watch: Default::default(),
             watching: None,
+            journal_seen: 0,
             launcher: Box::new(crate::outside::launch),
             asker: Box::new(commands::ask_with_rfd),
             ran: vec![],
@@ -459,7 +465,7 @@ impl App {
         let muted = self.music_ui.as_ref().filter(|m| m.id == id).map_or([false; 3], |m| m.muted());
         match Preview::muted(&self.bios(), self.project(), id, from, to, muted) {
             Ok(pv) => self.play_preview(pv),
-            Err(e) => self.say_error(format!("Couldn't preview it: {e}.")),
+            Err(e) => self.tell(crate::theme::Tone::Error, format!("Couldn't preview it: {e}."), self.instead_of_dumps()),
         }
     }
 
@@ -482,12 +488,6 @@ impl App {
         self.speakers = false;
         self.audio = None;
         self.midi.off = true; // nor MIDI keyboards: tests send their keys with `midi()`
-    }
-
-    /// Use the open BIOS even where dumps are found, so the toolbar and Play look the same on
-    /// every machine (tests that compare pictures).
-    pub fn without_dumps(&mut self) {
-        self.no_dumps = true;
     }
 
     /// The MIDI keyboard (tests send keys with its `sender()`).
@@ -544,8 +544,8 @@ impl App {
         pv.metronome = self.music_ui.as_ref().is_some_and(|s| s.metronome && s.id == pv.id);
         // Edits (and mutes) are heard as they're made.
         if let Some(st) = self.music_ui.as_ref().filter(|s| s.id == pv.id) {
-            let (config, no_dumps) = (&self.config, self.no_dumps);
-            pv.update(|| if no_dumps { BiosChoice::Open } else { BiosChoice::find(config.bios_dir.clone()) }, &self.history.present, st.muted());
+            let config = &self.config;
+            pv.update(|| BiosChoice::chosen(config.bios_dir.clone()), &self.history.present, st.muted());
         }
         let dt = ui.input(|i| i.stable_dt) as f64;
         pv.advance(dt, None);
@@ -764,6 +764,7 @@ impl App {
         self.saved = dir.as_ref().map(|_| p.clone());
         self.base = Some(p.clone());
         self.stamps = dir.as_ref().map(|d| crate::outside::Stamps::of(d, &p)).unwrap_or_default();
+        self.journal_seen = dir.as_deref().map_or(0, journal_end);
         self.watching = None;
         self.history = History::new(p);
         if let Some(d) = &dir {
@@ -872,6 +873,9 @@ impl App {
                 self.say_done(if first { format!("Saved to {}.", dir.display()) } else { format!("Saved {}.", model::count(n, "file", "files")) });
                 self.saved = Some(self.project().clone());
                 self.stamps = crate::outside::Stamps::of(&dir, self.project());
+                if self.dir.as_deref() != Some(dir.as_path()) {
+                    self.journal_seen = journal_end(&dir);
+                }
                 self.watching = None;
                 self.config.remember(&dir, crate::recovery::now());
                 if let Some(r) = &mut self.recovery {
@@ -890,7 +894,7 @@ impl App {
     /// older project is dropped.
     fn compile(&mut self, p: &Project) -> Option<Vec<u8>> {
         self.building = None;
-        let b = gc_studio::build(&p.mem_files());
+        let b = gc_studio::build(p);
         let rom = b.as_ref().ok().map(|b| b.rom.clone());
         self.took_build(b, p);
         rom
@@ -940,12 +944,20 @@ impl App {
         // No script trace: its breakpoints would stop the pair part way through a frame.
         c.trace = None;
         match Console::new(&self.bios(), &rom) {
-            Ok(c2) => self.console2 = Some(c2),
+            Ok(c2) => {
+                self.console2 = Some(c2);
+                self.play_focus = 0;
+            }
             Err(e) => self.say_error(format!("The second console couldn't start: {e}")),
         }
         if !linked {
             self.tell(crate::theme::Tone::Warning, "This game has no link play: each console plays alone. Wait for player 2 (in Link) joins them.", None);
         }
+    }
+
+    /// Read the system's game controllers while a game plays (the window does; tests don't).
+    pub fn open_controllers(&mut self) {
+        self.pads.open();
     }
 
     /// Player 2's console in Play two.
@@ -989,6 +1001,7 @@ impl App {
             return;
         }
         let Some(dir) = self.dir.clone() else { return };
+        self.follow_journal(&dir);
         // A JSON file that doesn't read (saved half-done, or broken) is left as it was until
         // it's saved again.
         let (changed, bad): (Vec<_>, Vec<_>) = self
@@ -1033,6 +1046,55 @@ impl App {
             }
             None => self.say(note),
         }
+    }
+
+    /// Reload what `gcs` changed (the headless mode, an agent): each new line of the project's
+    /// journal names the files a command added, changed and removed. They're read as they
+    /// are on disk now, all in one step Undo takes back, with the lines' notes said.
+    pub fn follow_journal(&mut self, dir: &Path) {
+        let Ok(bytes) = std::fs::read(dir.join(gc_project::journal::JOURNAL)) else { return };
+        let seen = self.journal_seen as usize;
+        if bytes.len() < seen {
+            self.journal_seen = bytes.len() as u64; // started again (a new project's)
+            return;
+        }
+        // Whole lines only: a line being written is read next time.
+        let Some(end) = bytes[seen..].iter().rposition(|b| *b == b'\n') else { return };
+        self.journal_seen = (seen + end + 1) as u64;
+        let mut files = std::collections::BTreeSet::new();
+        let mut notes = vec![];
+        for line in bytes[seen..seen + end + 1].split(|b| *b == b'\n') {
+            let Ok(e) = serde_json::from_slice::<serde_json::Value>(line) else { continue };
+            for k in ["added", "changed", "removed"] {
+                files.extend(e[k].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_owned)));
+            }
+            if let Some(n) = e["note"].as_str().filter(|n| !n.is_empty()) {
+                notes.push(n.to_owned());
+            }
+        }
+        let was_saved = self.saved.as_ref().is_some_and(|s| s.same(self.project()));
+        let mut p = self.project().clone();
+        let mut saved = self.saved.clone();
+        let mut lost = false;
+        for f in &files {
+            let data = std::fs::read(dir.join(f)).ok();
+            lost |= self.saved.as_ref().and_then(|s| s.files.get(f)) != p.files.get(f);
+            p = p.with_file(f, data.clone());
+            saved = saved.map(|s| s.with_file(f, data));
+            self.stamps.note(dir, f);
+        }
+        if p.same(self.project()) || changed_paths(self.project(), &p).is_empty() {
+            return;
+        }
+        self.history.apply(p, None);
+        self.saved = if was_saved { Some(self.project().clone()) } else { saved };
+        self.watching = None;
+        self.stale_due = true;
+        let mut note = format!("An agent changed the project: {}. Undo takes it back.", notes.join("; "));
+        if lost {
+            note.push_str(" Your unsaved changes to those files were replaced: Undo brings them back.");
+        }
+        self.say(note);
     }
 
     /// Use this Aseprite (for tests: it isn't kept in the settings).
@@ -1108,7 +1170,7 @@ impl App {
                 }
                 self.console = Some(c);
             }
-            Err(e) => self.tell(crate::theme::Tone::Error, format!("The emulator couldn't start: {e}. Choose the BIOS folder again."), Some(feedback::Act::ChooseBios)),
+            Err(e) => self.tell(crate::theme::Tone::Error, format!("The emulator couldn't start: {e}. The BIOS button chooses which BIOS it uses."), self.instead_of_dumps()),
         }
     }
 
@@ -1142,17 +1204,32 @@ impl App {
         }
     }
 
-    /// The BIOS Play uses: the user's dumps when they've chosen or we found them, otherwise
-    /// the studio's open BIOS.
+    /// The BIOS Play uses: the user's dumps when they've chosen them, otherwise the COMplete
+    /// open BIOS.
     pub fn bios(&self) -> BiosChoice {
-        if self.no_dumps {
-            return BiosChoice::Open;
-        }
-        BiosChoice::find(self.config.bios_dir.clone())
+        BiosChoice::chosen(self.config.bios_dir.clone())
     }
 
+    fn use_open_bios(&mut self) {
+        self.config.bios_dir = None;
+        self.config.save();
+        self.say_done("Play uses the open BIOS.");
+    }
+
+    /// An error's button when the dumps chosen can't be read: the open BIOS instead.
+    fn instead_of_dumps(&self) -> Option<feedback::Act> {
+        let dir = self.config.bios_dir.as_ref()?;
+        gc_core::Bios::find_paths_in_dir(dir).is_err().then_some(feedback::Act::UseOpenBios)
+    }
+
+    /// Ask for the dumps' folder, and use it.
     fn choose_bios(&mut self) {
-        let Some(dir) = self.ask(AskKind::Folder, "The folder with your BIOS dumps", None, None) else { return };
+        if let Some(dir) = self.ask(AskKind::Folder, "The folder with your BIOS dumps", None, None) {
+            self.use_dumps(dir);
+        }
+    }
+
+    fn use_dumps(&mut self, dir: PathBuf) {
         match gc_core::Bios::find_paths_in_dir(&dir) {
             Ok(_) => {
                 self.config.bios_dir = Some(dir);
@@ -1254,15 +1331,13 @@ impl App {
 
     fn play_view(&mut self, ui: &mut Ui) {
         let dt = ui.input(|i| i.stable_dt) as f64;
-        let held = |keys: &[(egui::Key, u16)]| {
-            if ui.ctx().egui_wants_keyboard_input() {
-                0
-            } else {
-                ui.input(|i| keys.iter().filter(|(k, _)| i.key_down(*k)).fold(0, |b, (_, bit)| b | bit))
-            }
-        };
-        let buttons = held(&KEYS);
-        let buttons2 = held(&crate::play::KEYS2);
+        let keys = if ui.ctx().egui_wants_keyboard_input() { 0 } else { ui.input(|i| KEYS.iter().filter(|(k, _)| i.key_down(*k)).fold(0, |b, (_, bit)| b | bit)) };
+        // The controllers (read even behind another window, so nothing piles up, but not heard).
+        let mut pads = self.pads.held();
+        if !ui.input(|i| i.focused) {
+            pads.clear();
+        }
+        let [buttons, buttons2] = crate::pads::share(self.console2.is_some(), self.play_focus, keys, &pads);
         let p = self.project().clone();
         let Some(c) = &mut self.console else { return };
         let launched = c.launched();
@@ -1293,7 +1368,7 @@ impl App {
         // (Restart may have failed to build: then it's the old console, still running.)
         let Some(c) = &mut self.console else { return };
         // The panel before the frame: it turns the script trace on, so a new Play's first
-        // frames are traced too (under the open BIOS the game starts in the first frame).
+        // frames are traced too (the open BIOS's start screen goes by in Play's first frame or two).
         let watch = egui::Panel::right("live-watch").resizable(true).default_size(crate::panel_sizes::size(ui, "live-watch", 240.0));
         let shown = watch.min_size(180.0).max_size(480.0).show(ui, |ui| live_watch(ui, c, &p));
         crate::panel_sizes::note(ui, "live-watch", 240.0, &shown.response, false);
@@ -1310,14 +1385,14 @@ impl App {
             o.push(&sound);
             self.play_sounding = true;
         }
-        let image = c.image();
+        let image = crate::play::image(c);
         match &mut self.screen {
             Some(t) => t.set(image, TextureOptions::NEAREST),
             None => self.screen = Some(ui.ctx().load_texture("screen", image, TextureOptions::NEAREST)),
         }
         if let Some(c2) = &mut self.console2 {
             c2.sound(); // (player 1's console is the one heard)
-            let image = c2.image();
+            let image = crate::play::image(c2);
             match &mut self.screen2 {
                 Some(t) => t.set(image, TextureOptions::NEAREST),
                 None => self.screen2 = Some(ui.ctx().load_texture("screen2", image, TextureOptions::NEAREST)),
@@ -1361,6 +1436,14 @@ impl App {
                 draw(ui, self.screen.as_ref().unwrap(), "The console's screen (the mouse is the stylus)");
             }
             self.screen_rect = Some((screens[0].rect, scale));
+            if two {
+                // The keyboard plays the console last clicked: its screen has a border.
+                if let Some(k) = screens.iter().position(|r| r.is_pointer_button_down_on()) {
+                    self.play_focus = k;
+                }
+                let stroke = egui::Stroke::new(2.0, crate::theme::palette(ui).accent);
+                ui.painter().rect_stroke(screens[self.play_focus.min(1)].rect.expand(2.0), 2.0, stroke, egui::StrokeKind::Outside);
+            }
             // The mouse is the stylus, on the screen it's on.
             for (k, resp) in screens.iter().enumerate() {
                 let c = if k == 0 { self.console.as_mut() } else { self.console2.as_mut() };
@@ -1378,7 +1461,10 @@ impl App {
             if !launched {
                 ui.add(egui::ProgressBar::new(progress).text("Starting the console...").desired_width(size.x));
             } else if two {
-                ui.weak("Player 1: arrows, Z: A, X: B, C: C, V: D, Enter: Pause. Player 2: I J K L, U: A, O: B, Y: C, P: D, Backspace: Pause. Click: tap");
+                ui.weak(format!(
+                    "The keyboard plays player {}'s console: click the other to play that. Arrows: D-pad, Z: A, X: B, C: C, V: D, Enter: Pause. Controllers: the first plays player 1's, the second player 2's",
+                    self.play_focus + 1
+                ));
             } else {
                 ui.weak("Arrows: D-pad, Z: A, X: B, C: C, V: D, Enter: the console's Pause, click: tap");
             }
@@ -1687,4 +1773,9 @@ impl eframe::App for App {
             self.stop_preview(); // it may be of what's gone
         }
     }
+}
+
+/// The length of the project's journal in `dir`: what's there already isn't followed.
+fn journal_end(dir: &Path) -> u64 {
+    std::fs::metadata(dir.join(gc_project::journal::JOURNAL)).map_or(0, |m| m.len())
 }

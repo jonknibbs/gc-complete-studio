@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/collectables/scroll",
+  "name": "Scroll",
+  "kind": "sprite",
+  "category": "collectable",
+  "tags": [
+    "rpg",
+    "adventure"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "scroll.png": "sprites/scroll.png",
+    "scroll.json": "sprites/scroll.json"
+  }
+}

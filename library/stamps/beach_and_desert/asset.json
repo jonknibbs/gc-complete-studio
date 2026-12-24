@@ -1,0 +1,35 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "stamps/beach_and_desert",
+  "name": "Beach and desert",
+  "kind": "stamps",
+  "tags": [
+    "top-down",
+    "beach",
+    "desert"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "sand.png": "stamps/sand.png",
+    "sand_ripples.png": "stamps/sand_ripples.png",
+    "decking.png": "stamps/decking.png",
+    "shallows.png": "stamps/shallows.png",
+    "boardwalk.png": "stamps/boardwalk.png"
+  },
+  "stamps": {
+    "shallows.png": {
+      "terrain": true,
+      "ground": "sand.png",
+      "walls": [
+        "#"
+      ]
+    },
+    "boardwalk.png": {
+      "terrain": true,
+      "ground": "sand.png"
+    }
+  }
+}

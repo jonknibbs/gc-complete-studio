@@ -1,0 +1,25 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_beach",
+  "name": "Beach",
+  "source": "backgrounds/beach.flat.png",
+  "layers": [
+    {
+      "id": "ly_sand",
+      "name": "Sand",
+      "picture": "backgrounds/beach.layers/ly_sand.png"
+    },
+    {
+      "id": "ly_sea_and_pier",
+      "name": "Sea and pier",
+      "picture": "backgrounds/beach.layers/ly_sea_and_pier.png"
+    },
+    {
+      "id": "ly_palms_and_rocks",
+      "name": "Palms and rocks",
+      "picture": "backgrounds/beach.layers/ly_palms_and_rocks.png",
+      "front": true
+    }
+  ]
+}

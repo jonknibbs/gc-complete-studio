@@ -694,6 +694,13 @@ pub struct Anim {
     pub facings: BTreeMap<String, Vec<Frame>>,
 }
 
+impl Anim {
+    /// Whether it comes to an end: played once or held, not round and round.
+    pub fn ends(&self) -> bool {
+        matches!(self.mode, Loop::Once | Loop::Hold)
+    }
+}
+
 pub struct Frame {
     /// A frame's rectangle in a PNG sheet, or the number of a frame in an Aseprite file.
     pub rect: Option<(i32, i32, i32, i32)>,

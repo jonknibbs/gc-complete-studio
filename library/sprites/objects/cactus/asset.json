@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/objects/cactus",
+  "name": "Cactus",
+  "kind": "sprite",
+  "category": "object",
+  "tags": [
+    "top-down",
+    "desert"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "cactus.png": "sprites/cactus.png",
+    "cactus.json": "sprites/cactus.json"
+  }
+}

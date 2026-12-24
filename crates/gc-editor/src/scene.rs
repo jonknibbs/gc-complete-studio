@@ -506,18 +506,7 @@ fn wall_legend(ui: &mut Ui, scene: &Value, painting: bool) {
     });
 }
 
-/// Movement types (scene.schema.json, actor movement), as the inspector names them.
-pub const MOVES: [(&str, &str); 9] = [
-    ("static", "Stays put (scripts move it)"),
-    ("wander", "Wanders about"),
-    ("follow", "Follows the player"),
-    ("flee", "Runs away from the player"),
-    ("patrol", "Patrols: walks, turns back at walls"),
-    ("path", "Walks a path: from point to point"),
-    ("fly", "Flies straight on, round the screen"),
-    ("zigzag", "Zigzags on, round the screen"),
-    ("platform", "Moving platform: back and forth, carrying the player"),
-];
+pub use crate::model::MOVES;
 
 /// What an actor can do once it notices the player (scene.schema.json, actor `notice`).
 const NOTICE_MOVES: [(&str, &str); 6] = [
@@ -813,9 +802,10 @@ fn canvas(
             painter.rect_filled(rect(handle), 0.0, gold);
             route_handles.push((id.clone(), None, handle));
         }
-        // A path (or the points kept for a Set movement event's): from where it starts to each
-        // point, and back round or the way it came; fainter when it doesn't walk it yet.
-        let points = model::path_points(a);
+        // A path: from where it starts to each point, and back round or the way it came; fainter
+        // when only a Set movement event sends it along it. Points merely kept (it moves another
+        // way now) aren't drawn.
+        let points = if model::walks_path(scene, id) { model::path_points(a) } else { vec![] };
         if !points.is_empty() {
             let walks = a["movement"]["type"] == "path";
             let (dir, anim) = (a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
@@ -1658,6 +1648,9 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     } else if scene["type"] == "platformer" {
                         ui.weak("In a platformer it walks left and right, and falls.");
                     }
+                    if mv == "flee" {
+                        ui.weak("It stands until the player is within 48 pixels, and runs until they aren't. For another distance, choose Stays put here and Runs away under Noticing the player, below.");
+                    }
                     if mv == "patrol" {
                         let mut between = a["movement"]["range"].is_i64();
                         if ui
@@ -1730,7 +1723,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     set(h, "hitBy", &|a| a["hitBy"] = v.clone());
                 }
             });
-            crate::theme::section(ui, "Noticing the player", a["notice"].is_object(), |ui| {
+            crate::theme::section(ui, "Noticing the player", true, |ui| {
                 let mut on = a["notice"].is_object();
                 if ui
                     .checkbox(&mut on, "It notices the player when they come close")
@@ -2394,44 +2387,7 @@ pub fn actor_kits(kind: &str) -> Vec<Kit> {
     kits(kind).into_iter().filter(|k| ACTOR_KITS.contains(&k.name)).collect()
 }
 
-/// Why the kit `name` is greyed in the scene, if it is.
-pub fn kit_has(p: &Project, scene: &Value, name: &str) -> Option<&'static str> {
-    match name {
-        "Pause menu" => crate::template::has_pause_menu(scene).then_some("The scene has one: Pause is attached in On entering the scene."),
-        "Lives" if crate::template::energy_var(p).is_some() => Some("The game counts energy instead: a game has lives or energy."),
-        "Energy" if crate::template::lives_var(p).is_some() => Some("The game counts lives instead: a game has lives or energy."),
-        "Lives" => crate::template::has_lives(p, scene).then_some("The scene has them: When the player is hit calls Lose a life."),
-        "Energy" => crate::template::has_energy(p, scene).then_some("The scene has it: When the player is hit calls Lose energy."),
-        "Sword" => crate::template::has_sword(p, scene).then_some("The scene has one: B is attached in On entering the scene."),
-        "Pit" => crate::template::has_pit(scene).then_some("The scene has one: the Pit trigger along its bottom."),
-        "Character" => model::sprites(p).iter().all(crate::areas::is_area).then_some("Add a sprite first: a character needs one."),
-        _ => None,
-    }
-}
-
-/// The game with the kit `name` put in scene `sid`, on free floor.
-pub fn apply_kit(p: &Project, sid: &str, name: &str) -> Project {
-    let (x, y) = model::free_spot(p, sid);
-    match name {
-        "Character" => match crate::template::add_character(p, sid, x, y) {
-            Some((q, _)) => q,
-            None => p.clone(), // no sprite: greyed, so not reached
-        },
-        "Door" => crate::template::add_door(p, sid, x - 8, y - 24).0,
-        "Pause menu" => crate::template::add_pause_menu(p, sid),
-        "Lives" => crate::template::add_lives(p, sid),
-        "Energy" => crate::template::add_energy(p, sid),
-        "Hazard" => crate::template::add_hazard(p, sid, x - 8, y - 8),
-        "Coin" => crate::template::add_coin(p, sid, x, y),
-        "Checkpoint" => crate::template::add_checkpoint(p, sid, x - 8, y - 24),
-        "Sword" => crate::template::add_sword(p, sid),
-        "Enemy" => crate::template::add_enemy(p, sid, x, y),
-        "Key" => crate::template::add_key(p, sid, x, y),
-        "Locked door" => crate::template::add_locked_door(p, sid, x, y),
-        "Heart" => crate::template::add_heart(p, sid, x, y),
-        _ => crate::template::add_pit(p, sid),
-    }
-}
+pub use crate::template::{apply_kit, kit_has};
 
 /// Add to the scene: the kits, each with its icon and a line, greyed when the scene has it.
 fn kits_menu(ui: &mut Ui, h: &mut History, p: &Project, sid: &str, scene: &Value, kind: &str) {

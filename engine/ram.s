@@ -81,6 +81,7 @@ MOVE_PLATFORM = 7               ; flies its way through everything, turning back
                                 ; pixels; carries the player standing on it, pushes one in
                                 ; its way
 MOVE_FLEE = 8                   ; walks away from the player
+FLEE_NEAR = 48                  ;   while they are this near (pixels between the hitboxes)
 MOVE_PATH = 9                   ; walks from point to point of a path in the scene's data
                                 ; (A_LIFE: the point's address, a word; phase 33)
 MOVE_LOOKS = $80                ; A_MOVE's bit 7: it looks for the player (s_dist; phase 33),

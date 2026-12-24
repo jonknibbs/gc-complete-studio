@@ -4,9 +4,10 @@
 //! Each window keeps three files in a folder of the editor's own (`%APPDATA%\gcstudio\
 //! instances`), named by its id (the process id): `ID.lock`, which it holds locked while it
 //! runs (so a window that crashed leaves a lock anyone can take: its files are stale);
-//! `ID.project`, the folder of the project it has open (empty: none); and `ID.raise`, which
-//! another window writes to ask it to come forward. Files only: no sockets, nothing on the
-//! network.
+//! `ID.project`, the folder of the project it has open (empty: none); `ID.raise`, which
+//! another window writes to ask it to come forward; and `ID.unsaved`, there while the window
+//! has unsaved work, so `gcs` won't write the project under it (`gc_project::journal`). Files
+//! only: no sockets, nothing on the network.
 
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -28,15 +29,15 @@ pub struct Instance {
     _lock: File,
     /// The project it last said it had open.
     project: Option<PathBuf>,
+    /// Whether it last said it had unsaved work.
+    unsaved: bool,
 }
 
-/// A folder, as two windows compare it: the whole path, without case on Windows.
-fn key(dir: &Path) -> String {
-    let full = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_owned());
-    let s = full.to_string_lossy().replace('\\', "/");
-    let s = s.trim_end_matches('/');
-    if cfg!(windows) { s.to_lowercase() } else { s.to_owned() }
-}
+// A folder, as two windows (and `gcs`) compare it.
+use gc_project::journal::folder_key as key;
+
+/// The files a window keeps, by their extension.
+const FILES: [&str; 4] = ["project", "raise", "unsaved", "lock"];
 
 impl Instance {
     /// This window's entry, `id` its own (the process id; tests use others).
@@ -46,10 +47,11 @@ impl Instance {
         // one takes the new lock, free for a moment, for its own stale one and clears it.
         let _ = fs::remove_file(root.join(format!("{id}.project")));
         let _ = fs::remove_file(root.join(format!("{id}.raise")));
+        let _ = fs::remove_file(root.join(format!("{id}.unsaved")));
         let lock = File::create(root.join(format!("{id}.lock")))?;
         lock.lock()?;
         fs::write(root.join(format!("{id}.project")), "")?;
-        Ok(Instance { root: root.to_owned(), id, _lock: lock, project: None })
+        Ok(Instance { root: root.to_owned(), id, _lock: lock, project: None, unsaved: false })
     }
 
     pub fn id(&self) -> u32 {
@@ -70,6 +72,15 @@ impl Instance {
         // The whole path: another window, started elsewhere, reads it from its own folder.
         let full = dir.map(|d| fs::canonicalize(d).unwrap_or_else(|_| d.to_owned()));
         let _ = fs::write(self.root.join(format!("{}.project", self.id)), full.map(|d| d.to_string_lossy().into_owned()).unwrap_or_default());
+    }
+
+    /// Say whether this window has unsaved work in its project. Written only when it changes.
+    pub fn set_unsaved(&mut self, unsaved: bool) {
+        if std::mem::replace(&mut self.unsaved, unsaved) == unsaved {
+            return;
+        }
+        let path = self.root.join(format!("{}.unsaved", self.id));
+        let _ = if unsaved { fs::write(path, "") } else { fs::remove_file(path) };
     }
 
     /// Another window with the project in `dir` open (not this one).
@@ -102,7 +113,7 @@ impl Instance {
 
 impl Drop for Instance {
     fn drop(&mut self) {
-        for ext in ["project", "raise", "lock"] {
+        for ext in FILES {
             let _ = fs::remove_file(self.root.join(format!("{}.{ext}", self.id)));
         }
     }
@@ -120,7 +131,7 @@ pub fn find(root: &Path, dir: &Path, not: Option<u32>) -> Option<u32> {
             continue;
         }
         if !alive(root, id) {
-            for ext in ["project", "raise", "lock"] {
+            for ext in FILES {
                 let _ = fs::remove_file(root.join(format!("{id}.{ext}")));
             }
             continue;
@@ -135,14 +146,7 @@ pub fn find(root: &Path, dir: &Path, not: Option<u32>) -> Option<u32> {
 
 /// Whether window `id` still runs: its lock is held.
 fn alive(root: &Path, id: u32) -> bool {
-    let Ok(f) = File::open(root.join(format!("{id}.lock"))) else { return false };
-    match f.try_lock() {
-        Ok(()) => {
-            let _ = f.unlock();
-            false
-        }
-        Err(_) => true,
-    }
+    gc_project::journal::window_alive(root, id)
 }
 
 /// Ask window `id` (its process) to come forward. Windows lets only the program in front bring
@@ -200,6 +204,26 @@ mod tests {
         drop(a);
         assert_eq!(b.find(&game), None, "the window closed");
         drop(b);
+        let _ = fs::remove_dir_all(&r);
+    }
+
+    /// A window with unsaved work says so, and `gcs` sees it (and no longer once it's saved
+    /// or closed).
+    #[test]
+    fn unsaved_work_is_told_to_gcs() {
+        let r = root("unsaved");
+        let game = r.join("g");
+        fs::create_dir_all(&game).unwrap();
+        let mut a = Instance::start(&r, 3).unwrap();
+        a.set_project(Some(&game));
+        assert_eq!(gc_project::journal::unsaved_in_window(&r, &game), None);
+        a.set_unsaved(true);
+        assert_eq!(gc_project::journal::unsaved_in_window(&r, &game), Some(3));
+        a.set_unsaved(false);
+        assert_eq!(gc_project::journal::unsaved_in_window(&r, &game), None);
+        a.set_unsaved(true);
+        drop(a);
+        assert!(!r.join("3.unsaved").exists());
         let _ = fs::remove_dir_all(&r);
     }
 

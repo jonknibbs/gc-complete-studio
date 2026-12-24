@@ -20,13 +20,16 @@ What's here:
   and requiring identical bytes.
 - **`gc-studio`**: the compiler. It turns a project (scenes, sprites, backgrounds and
   event scripts as JSON, art as PNG) into a cartridge image for the engine in `engine/`.
+- **`gc-project`**: a project and every edit the editor makes to it (scenes, actors, the
+  kits, the library, layers, the HUD, undo), and the console Play runs, with no window, for
+  the editor and the command line.
 - **`gcstudio`** (`crates/gc-editor`): the editor. Scenes for walking around, platformers,
   shoot-'em-ups and point-and-click; actors, doors and event scripts with variables, saves and
   passwords; a pixel editor for sprites and backgrounds; music and sound effects on a score,
   piano roll or tracker; a starter library of original art (`library/`, CC0) to make a game
   from without drawing; Play in the built-in emulator with a live view of the game's variables,
   and Export. Play needs no BIOS dumps: it uses the studio's own
-  open BIOS (`bios/`, [`docs/bios.md`](docs/bios.md)), or your dumps if it finds them.
+  open BIOS (`bios/`, [`docs/bios.md`](docs/bios.md)), or your dumps if you choose them.
 - **`gcs`**: the command line.
 
 ```
@@ -36,6 +39,12 @@ gcs img PICTURE...        pack pictures into an image bank, for assembly games
 gcs hello [OUT]           write a small test ROM
 gcs bios [DIR]            write the open BIOS, for emulators to load in place of dumps
 gcs studio build DIR      compile a studio project, such as examples/demo
+gcs project new|show|do   make and change a studio game without the editor (--json for
+                          programs and AI agents: docs/headless.md)
+gcs check DIR             a game's errors, warnings and budget
+gcs play DIR              play it headless with scripted input: places, variables, shots
+gcs guide [PART]          the guide for AI agents, made from the operations and schemas
+gcs mcp                   all of the above as an MCP server, for an AI agent
 ```
 
 To write a game in assembly without the engine, read

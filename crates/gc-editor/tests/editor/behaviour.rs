@@ -80,8 +80,6 @@ fn a_guard_patrols_between_two_points_and_runs_from_the_player() {
 
     // He notices the player within 32 pixels, ahead of him only, and runs away.
     assert!(h.query_by_label("When it notices the player").is_none(), "no slot until he notices");
-    h.get_by_label("Noticing the player").click();
-    h.run();
     h.get_by_label("It notices the player when they come close").click();
     h.run();
     assert_eq!(man(&h)["notice"], json!({ "distance": 32, "movement": "follow" }));
@@ -153,8 +151,6 @@ fn a_guard_walks_a_path_gives_up_and_changes_its_movement() {
 
     // He notices the player and chases them, giving up after 5 seconds; on a path he can't
     // wander or patrol then.
-    h.get_by_label("Noticing the player").click();
-    h.run();
     h.get_by_label("It notices the player when they come close").click();
     h.run();
     h.get_by_label("Then it").click();
@@ -204,4 +200,52 @@ fn a_guard_walks_a_path_gives_up_and_changes_its_movement() {
     assert_eq!(after("OP_APATH", 3), "OP_APATH 1 g_path_a_old_man");
     assert_eq!(after("OP_ASENSE", 7), "OP_ASENSE 1 32 2 8 19 g_notice_a_old_man", "returns; flee; 19 beats; his script");
     assert_eq!(after("OP_AMOVET SELF", 5), "OP_AMOVET SELF 0 $0000 0", "the event's: static, at the speed he has");
+}
+
+/// The points of a path go from the canvas when the actor moves another way (they are kept,
+/// for walking it again), and are drawn again while an event sends it along them.
+#[test]
+fn a_paths_points_leave_the_canvas_with_it() {
+    let mut h = harness();
+    // The old man, pressed and let go in one frame: a click.
+    let click = |h: &mut Harness<App>| {
+        let pos = at(h, 146.0, 60.0);
+        h.event(Event::PointerMoved(pos));
+        for pressed in [true, false] {
+            h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+        }
+        h.run();
+    };
+    h.run();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    click(&mut h);
+    let man = |h: &Harness<App>| scene_by_id(h.state().project(), "sc_room").unwrap().scene["actors"]["a_old_man"].clone();
+    let moves = |h: &mut Harness<App>, to: &str| {
+        h.get_by_label("Moves").click();
+        h.run();
+        h.get_by_label(to).click();
+        h.run();
+    };
+    // Dragging where point 1's handle is (146, 98 less half his frame) moves it only if it's there.
+    let drag = |h: &mut Harness<App>, from: f32, to: f32| {
+        button(h, 146.0, from, true);
+        for i in 1..=4 {
+            let pos = at(h, 146.0, from + (to - from) * i as f32 / 4.0);
+            h.event(Event::PointerMoved(pos));
+            h.run();
+        }
+        button(h, 146.0, to, false);
+    };
+    moves(&mut h, "Walks a path: from point to point");
+    drag(&mut h, 90.0, 80.0);
+    let moved = man(&h)["movement"]["points"].clone();
+    assert_eq!(moved, json!([{ "x": 146, "y": 88 }]), "a point there to drag");
+    moves(&mut h, "Wanders about");
+    shot(&mut h, "7-no-path");
+    drag(&mut h, 80.0, 100.0);
+    assert_eq!(man(&h)["movement"]["points"], moved, "nothing there to drag");
+    click(&mut h); // (the drag let go of him)
+    moves(&mut h, "Walks a path: from point to point");
+    assert_eq!(man(&h)["movement"]["points"], moved, "and there again with the path");
 }

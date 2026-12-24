@@ -2,9 +2,42 @@
 
 Phase 8's first part (`plan.md` §3.6). `bios/bios.s` is a small, clean-room BIOS that runs
 studio games, and other carts written to the same contract, in the emulator without the
-console's BIOS dumps. The editor's Play uses it when it finds no dumps. Real hardware keeps
-its own BIOS, so the engine is still tested against the console's BIOS when the dumps are
-there.
+console's BIOS dumps. The studio's emulator tests and `gcs bios` use it when they find no
+dumps. Real hardware keeps its own BIOS, so the engine is still tested against the console's
+BIOS when the dumps are there.
+
+The editor's Play uses the full one instead (below): the COMplete open BIOS, built in its own
+repo, with the console's services, a menu and apps.
+
+## Play: the COMplete open BIOS
+
+Play, and Preview, which runs through it, use the
+[COMplete open BIOS](https://github.com/jonknibbs/COMplete-open-bios) unless the user chooses their dumps. It is
+MIT-licensed and does what the console's BIOS does: drawing, text, sound, timers, the
+link port, the menu and the save manager. The studio doesn't build it. `bios/complete/` holds
+one release's files as published: `open-internal.bin`, `open-kernel.bin`, `SHA256SUMS`,
+`LICENSE` and `THIRD-PARTY-NOTICES`. `gc_studio::bios::complete` embeds the two images, and
+its `VERSION` names the release.
+
+Before power-on Play writes the 8 settings bytes the BIOS documents for tools that run one
+game, at `FFF0` in battery RAM: `4F 42 01 00 00 00 01 00` (its mark, Start with slot 1, the
+intro off). The BIOS then checks battery RAM (blank, so it formats the store silently), shows
+the cart's start screen and runs it, with no menu. The cart draws its first frame at frame
+243 from power-on (`play::OPEN_START` is 242). Play runs those frames as fast as it can and
+counts the game as running 30 frames later, or once Preview sees the engine's tick move. When
+the game exits (`6E`), the BIOS's menu shows.
+
+To take a newer release:
+
+```
+gh release download vX.Y.Z -R jonknibbs/COMplete-open-bios -D bios/complete --clobber
+(cd bios/complete && sha256sum -c SHA256SUMS)
+```
+
+Then set `complete::VERSION`, and run `cargo nextest run -p gc-editor -E 'test(play::)'`:
+`the_open_bios_runs_the_cart_after_its_start_screen` fails if the start screen's length changed
+(set `OPEN_START` to what it reports). The look snapshots of Play show the frame number, so
+they change with it (`UPDATE_SNAPSHOTS=1`).
 
 It was written from the cart interface in COMplete's
 [`docs/bios-map.md`](https://github.com/jonknibbs/COMplete/blob/main/emulator/docs/bios-map.md) (sections 3,
@@ -19,8 +52,9 @@ emulator shows it. It contains no Tiger code or data.
 - `gcs bios [DIR]` writes them as `open-internal.bin` and `open-kernel.bin` (default
   `out/bios/`). The emulator's `gc-cli --roms DIR` finds them by size like any dumps. Keep
   carts in another folder: a 256 KiB cart is the kernel's size.
-- In the editor, the top bar's **BIOS** button says which is in use: "BIOS: open", or "BIOS:
-  yours" once dumps are found in the emulator's ROM folder or chosen with the button.
+- In the editor, the top bar's **BIOS** button says which is in use: "BIOS: open", the
+  default, or "BIOS: your dumps" once they're chosen in its menu. Dumps found in the emulator's
+  ROM folder are offered there, never used unasked.
 
 ## What it does
 

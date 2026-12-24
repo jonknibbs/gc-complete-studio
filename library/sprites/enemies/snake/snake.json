@@ -1,0 +1,146 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_snake",
+  "name": "Snake",
+  "source": "sprites/snake.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -7,
+    "y": -6,
+    "w": 14,
+    "h": 6
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "side": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 12
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 12
+          }
+        ]
+      }
+    },
+    "walk": {
+      "facings": {
+        "side": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 12
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 12
+          }
+        ]
+      }
+    },
+    "hurt": {
+      "facings": {
+        "side": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 16,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 14
+          }
+        ]
+      },
+      "loop": "once"
+    },
+    "die": {
+      "facings": {
+        "side": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 32,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 8
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 32,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 8
+          },
+          {
+            "rect": {
+              "x": 32,
+              "y": 32,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 14
+          }
+        ]
+      },
+      "loop": "hold"
+    }
+  }
+}

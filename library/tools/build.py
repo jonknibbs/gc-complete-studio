@@ -71,7 +71,16 @@ CREDIT = 'Drawn for GC COMplete Studio'
 LICENCE = 'CC0-1.0'
 # An asset's revision, raised whenever it changes (by its id); 1 unless listed. The
 # backgrounds' 2: drawn in layers; 3 (the walk-around ones): their scenery stands in front.
-REVISIONS = {**{f'backgrounds/{b}': 2 for b in ('cave', 'starfield')}, **{f'backgrounds/{b}': 3 for b in ('grass_field', 'forest_path', 'village', 'house_inside', 'dungeon_room', 'castle_hall')}, 'stamps/outdoors': 7, 'stamps/indoors': 3, 'stamps/dungeon': 3, 'stamps/cave': 5, 'stamps/castle': 3}  # 2: their walls; 3: variants; 4: terrains; 5: their walls; 6 (outdoors): trees, a bush, a boulder, pebbles; 7 (outdoors), 3 (indoors, dungeon, castle): more terrains
+REVISIONS = {'sprites/characters/hero': 2, 'sprites/characters/hero__platformer': 2, 'sprites/characters/ship': 2, # 2: a swing; hurt and dying (the enemies too)
+             **{f'sprites/enemies/{e}': 2 for e in ('bat', 'beetle', 'crab', 'floating_eye', 'frog', 'ghost', 'knight', 'mushroom', 'raider', 'skeleton', 'slime', 'snake', 'snapper', 'spider', 'stone_golem', 'wisp')},
+             'sprites/effects/slash': 2,  # 2: a sweep drawn each way
+             **{f'backgrounds/{b}': 2 for b in ('cave', 'starfield')}, **{f'backgrounds/{b}': 3 for b in ('grass_field', 'forest_path', 'village', 'house_inside', 'dungeon_room', 'castle_hall')}, 'stamps/outdoors': 7, 'stamps/indoors': 3, 'stamps/dungeon': 4, 'stamps/cave': 5, 'stamps/castle': 3,
+             # 4 (village, dungeon room), 3 (cave): checked against their walls (the houses' doors
+             # over their paths, the doorway's dark over its cells, the cave's way out two cells
+             # tall), their templates 2; 4 (castle hall, forest path): their layers flatten to
+             # their pictures again.
+             **{f'backgrounds/{b}': 4 for b in ('village', 'dungeon_room', 'castle_hall', 'forest_path')},
+             'backgrounds/cave': 3, 'scenes/village': 2, 'scenes/cave': 2}  # 2: their walls; 3: variants; 4: terrains; 5: their walls; 6 (outdoors): trees, a bush, a boulder, pebbles; 7 (outdoors), 3 (indoors, dungeon, castle): more terrains
 
 
 def sprite_rows(a):
@@ -139,6 +148,8 @@ def write_sprites():
                         for rect, d in zip(rect_of[id(facings[facing])], a['durations'][anim])
                     ]
             animations[anim] = {'facings': sets}
+            if (a['name'], anim) in sprites_art.LOOPS:
+                animations[anim]['loop'] = sprites_art.LOOPS[(a['name'], anim)]
         write_json(os.path.join(folder, sl + '.json'), {
             'format': 'gcs-sprite', 'version': 1, 'id': 'sp_' + sl, 'name': a['name'],
             'source': f'sprites/{sl}.png', 'layout': 'frames',
@@ -336,11 +347,16 @@ def write_backgrounds():
         write_json(os.path.join(folder, 'asset.json'), asset_json(f'backgrounds/{sl}', b['name'], 'background', files, b['tags']))
         # Its scene template: the background with its walls painted, nothing else.
         folder = os.path.join(ROOT, 'scenes', sl)
-        write_json(os.path.join(folder, sl + '.json'), {
+        # A room of a set (the dungeon) has its place on the world map and its doors, each a
+        # trigger to the room beyond: adding every room of the set joins them up.
+        scene = {
             'format': 'gcs-scene', 'version': 1, 'id': 'sc_' + sl, 'name': b['name'],
-            'type': b['scene'], 'world': {'x': 0, 'y': 0}, 'background': 'bg_' + sl,
+            'type': b['scene'], 'world': b.get('world', {'x': 0, 'y': 0}), 'background': 'bg_' + sl,
             'collision': b['collision'],
-        })
+        }
+        if b.get('triggers'):
+            scene['triggers'] = b['triggers']
+        write_json(os.path.join(folder, sl + '.json'), scene)
         a = asset_json(f'scenes/{sl}', b['name'], 'scene', {sl + '.json': f'scenes/{sl}.json'}, b['tags'])
         a['needs'] = [f'backgrounds/{sl}']
         write_json(os.path.join(folder, 'asset.json'), a)

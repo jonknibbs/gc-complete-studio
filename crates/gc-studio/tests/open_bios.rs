@@ -35,16 +35,29 @@ fn to_run(bios: Bios, rom: &[u8]) -> (System, u64) {
     }
 }
 
-/// The frames after the run message, with some input on the way.
-fn play(sys: &mut System) -> Vec<Vec<u8>> {
-    let mut shots = vec![];
-    for f in 0..400 {
-        sys.input_mut().buttons = match f {
-            60..120 => button::RIGHT,
-            120..126 | 200..206 => button::A,
-            140..190 => button::DOWN | button::LEFT,
+/// The buttons held on frame `f` of `play`. Sticks waits for a second console, so there B gives
+/// up and A tries again, in turn; the others walk about and press A.
+fn buttons(name: &str, f: u32) -> u16 {
+    if name == "sticks" {
+        return match f % 80 {
+            30..36 => button::B,
+            70..76 => button::A,
             _ => 0,
         };
+    }
+    match f {
+        60..120 => button::RIGHT,
+        120..126 | 200..206 => button::A,
+        140..190 => button::DOWN | button::LEFT,
+        _ => 0,
+    }
+}
+
+/// The frames after the run message, with some input on the way.
+fn play(name: &str, sys: &mut System) -> Vec<Vec<u8>> {
+    let mut shots = vec![];
+    for f in 0..400 {
+        sys.input_mut().buttons = buttons(name, f);
         sys.run_frame();
         if f % 20 == 19 {
             shots.push(sys.framebuffer().to_vec());
@@ -84,7 +97,7 @@ fn examples_play_the_same_under_both_bioses() {
         // engine's tick falls at the same points in each frame.
         o.test_set_frame(a.frame());
         o.test_set_cycles(a.cycles());
-        let (sa, so) = (play(&mut a), play(&mut o));
+        let (sa, so) = (play(name, &mut a), play(name, &mut o));
         assert!(sa.windows(2).filter(|w| w[0] != w[1]).count() > 5, "{name}: the game moved");
         for (i, (x, y)) in sa.iter().zip(&so).enumerate() {
             let diff = x.iter().zip(y).filter(|(p, q)| p != q).count();

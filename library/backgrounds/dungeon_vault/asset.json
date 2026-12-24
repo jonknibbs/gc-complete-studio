@@ -1,0 +1,21 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "backgrounds/dungeon_vault",
+  "name": "Dungeon vault",
+  "kind": "background",
+  "tags": [
+    "top-down",
+    "dungeon"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "dungeon_vault.flat.png": "backgrounds/dungeon_vault.flat.png",
+    "dungeon_vault.ly_floor.png": "backgrounds/dungeon_vault.layers/ly_floor.png",
+    "dungeon_vault.ly_walls_and_dais.png": "backgrounds/dungeon_vault.layers/ly_walls_and_dais.png",
+    "dungeon_vault.ly_treasure_and_pillars.png": "backgrounds/dungeon_vault.layers/ly_treasure_and_pillars.png",
+    "dungeon_vault.json": "backgrounds/dungeon_vault.json"
+  }
+}

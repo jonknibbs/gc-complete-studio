@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/collectables/bomb",
+  "name": "Bomb",
+  "kind": "sprite",
+  "category": "collectable",
+  "tags": [
+    "top-down",
+    "platformer",
+    "adventure"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "bomb.png": "sprites/bomb.png",
+    "bomb.json": "sprites/bomb.json"
+  }
+}

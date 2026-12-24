@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 gc-studio.workspace = true
+gc-project.workspace = true
 gc-core.workspace = true
 gc-host.workspace = true
 gc-pack.workspace = true
@@ -21,8 +22,11 @@ cpal = "0.15"
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 egui = "0.37"
 midir = "0.11.2"
+gilrs = "0.11"
 
 [dev-dependencies]
 # tests/schemas.rs: a new project's files against schemas/ (draft 2020-12).
 jsonschema = { version = "0.64", default-features = false }
 egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
+# tests/headless.rs: an agent's session through `gcs mcp`'s server, in process.
+gcs.workspace = true

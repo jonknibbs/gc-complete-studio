@@ -14,7 +14,7 @@ gcs studio build DIR -o out/game.tgc            # .sym, .map and .s are written 
 | `.tgc` | the cart image, both security checks passing |
 | `.sym` | every label, `BB:AAAA name`, as `gcs asm` writes |
 | `Build::usage` | code bytes, image banks, number variables and flags, each with its limit (the editor's budget bar) |
-| `.map` | JSON: each variable's RAM address (flags with their bit; a scene's variables with their `scene`, an actor's with its `scene` and `actor`, in its record), each scene's address, each event's address (`g_ev_<id>` labels), `playing` (where the engine keeps the scene playing, `cur_scene`) and `vm` (`next`, the VM's fetch, and `threads`). For the editor's live watch and script trace |
+| `.map` | JSON: each variable's RAM address (flags with their bit; a scene's variables with their `scene`, an actor's with its `scene` and `actor`, in its record), each scene's address, each scene's actors in the order of their RAM records (`actors`, from the second record: the first is the player's), each event's address (`g_ev_<id>` labels), `playing` (where the engine keeps the scene playing, `cur_scene`) and `vm` (`next`, the VM's fetch, and `threads`). For the editor's live watch and script trace |
 | `.s` | the generated assembly, for reading and debugging |
 
 Errors name the file and the place in it (`scenes/house.json: actors.a_old_man.scripts.interact[2]: "v_x" doesn't exist`), and a build reports all the errors it can find, not just the first.
@@ -103,9 +103,10 @@ Events: `comment`, `control.if`, `control.loop` (counted or forever), `control.w
 `control.wait`, `control.wait_until`, `control.call`, `control.stop`, `var.set`, `var.add`,
 `var.random`, `flag.set`, `flag.toggle`, `actor.move_to`, `actor.move_by`,
 `actor.set_position`, `actor.face` (a direction or towards an actor), `actor.show`,
-`actor.hide`, `actor.set_animation` (optionally waiting for it to end),
+`actor.hide`, `actor.set_animation` (optionally waiting for it to end; `optional`: left out when the sprite
+has no such animation or it loops, not for `$self` in a custom script),
 `actor.release_animation`, `actor.set_palette`, `actor.wait_signal`, `actor.set_speed`,
-`actor.launch`, `actor.remove`, `text.show` (at the bottom or the top), `text.choice` (2-4 options, with an optional B cancel; 3-4 are two to a line, up to 13 characters each),
+`actor.launch`, `actor.remove`, `actor.stop_hits` (an AHIT with no groups or scripts), `player.hold` and `player.release` (LOCK, UNLOCK), `text.show` (at the bottom or the top), `text.choice` (2-4 options, with an optional B cancel; 3-4 are two to a line, up to 13 characters each),
 `text.number` (a number between `min` and `max`, starting at the variable's value), `text.print` (one line at a `column` 0-32, or centred, on a `row` 0-12, in `dark` or `light` ink; a value counts as 6 characters, and the line must fit from its column), `text.clear` (rows `from` to `to`, all by default), `hud.show` and `hud.hide` (the whole HUD, or an `element` by its id: HUD, below), `menu` (2-8 options, each a string or `{ "text", "if" }`, at a `row` and `column` or centred, `columns` 1 or 2, `spacing` 1 or 2, `start`, `cancel`, `wrap`, `ink`, `pause` (the game holds still while it is open; Pause, like B, picks the cancel), a `cursor` actor, and the pick into `var` and `engine.choice`; `engine.saved` in an expression is 1 when there's a save), `level.next` and `level.go` (a `level` expression; both with a `transition`: through `levels` in project.json, its `list` of a `scene` with `x`, `y` and `direction`, `after` (the start when left out), `saved` and `password`; `engine.level` is the level playing, 1 for the first, 0 before any and after the last; text shows it, or any engine value, as `{$engine.level}`), `scene.change` (its `transition`: `none`, the default, `fade` or `flash`), `scene.shake` (it waits while the screen shakes), `input.wait` (buttons), `input.attach` (its script compiled as a thread entry of its own) and `input.detach`, `save.save`, `save.load`, `save.if_saved`,
 `save.erase`, `object.move`, `object.remove`, `object.reset`, `object.carry`, `object.drop`, `object.use`, `inventory.open`, `inventory.tap`, `collectable.if_all`, `collectable.reset`, `raw.bytecode`. Disabled events are left out.
 
@@ -187,7 +188,9 @@ an AHIT. The scene's `playerHit` runs when something in `playerHitBy` (every gro
 out) touches the player. `actor.launch` sends a projectile (a sprite, `speed`, `group`, an
 optional `direction` and `lifetime` in ticks) from an actor's centre; `actor.remove` removes an
 actor for the rest of the scene (not the player, an error); `actor.set_speed` sets an actor's
-speed, or the player's walking speed (`docs/engine.md`, Actors that move themselves, Hits).
+speed, or the player's walking speed; without `speed`, back to its own, the one its scene (or
+the project, for the player) gives it, which the compiler fills in, so not for `$self` in a
+custom script (`docs/engine.md`, Actors that move themselves, Hits).
 
 Platformer actors (phase 13): `stompable` makes the player landing on an actor's top bounce
 and run its `stomped` script (left out: one that removes it), not a hit; `stompable` outside
@@ -204,7 +207,7 @@ falling walkers in a platformer; and the diagonal directions `down_left`, `down_
 `up_left`, `up_right` for `actor.launch` and the shot (`docs/engine.md`, Shmups).
 `examples/shmup` is a one-screen example.
 
-Behaviour (phase 33): movement `flee` walks away from the player (and falls in a platformer,
+Behaviour (phase 33): movement `flee` walks away from the player while they are within 48 pixels (and falls in a platformer,
 as wander, follow and patrol do). A `patrol` with a `range` walks from where it starts that
 many pixels the way it faces and back (left out: only walls and ledges turn it), the range
 going in AMOVET's width byte. `notice` (`distance` 1-255, `movement` any type but `platform`,
@@ -324,6 +327,18 @@ library/actors/<name>/               <name>.json (gcs-actor: an actor to place i
 A `gcs-actor` file (`schemas/actor.schema.json`) holds an `id`, a `name` and `actor`: what a
 scene's `actors` holds for one, under the id its own scripts use. Only libraries have them;
 placing one copies `actor` into a scene, at the place chosen.
+
+**A set of rooms.** The six dungeon templates (`scenes/dungeon_*`: entrance, hall, cells,
+pool, crypt, vault) are a dungeon whose doors meet. Each room's doors are in the same cells:
+west and east in rows 9-10, north and south in columns 11-13. Each door is a trigger whose
+`scene.change` goes to the room beyond and lands the player just inside its door back, and
+each template has its place on the world map. The rooms don't need each other (a set can't:
+each would need the others first); a template keeps its scene id while no scene in the game
+has it, even where the game's doors already name it, so the rooms join up as they are added,
+in any order, and a room added alone says which scenes it goes to that the game hasn't got.
+The entrance's south door, the stairs out, is a trigger with no script, for the game to lead
+somewhere. `crates/gc-studio/tests/library.rs` checks that every door has its way back and
+lands on open floor, and walks the hero from room to room.
 
 | `asset.json` | What |
 |---|---|
@@ -613,7 +628,7 @@ Since milestone 5: the editor's kits and starters make HUD elements instead of `
 ## Background layers (phase 29)
 
 Decided on 2026-12-19 (phase 29, milestone 0, `docs/plan.md`) and built in the editor the same
-day (`crates/gc-editor/src/layers.rs`, the Layers section of the background view; the book's
+day (`crates/gc-project/src/layers.rs`; the Layers section of the background view; the book's
 Pictures and animation, Layers). Nothing here changes the compiler, the engine or a cart: **the editor flattens the layers into the
 background's `source` every time it saves**, and everything else reads `source` as before.
 
@@ -725,7 +740,7 @@ compiler writes the depth into each actor's record in the scene's data (a byte);
 no actor behind or in front in a platformer or shmup costs nothing more at run time.
 
 The editor's scene canvas draws the start, actors, collectables, objects and animated areas in
-the same order (`crates/gc-editor/src/depth.rs`).
+the same order (`crates/gc-project/src/depth.rs`).
 
 **Scenery in front (milestone 2).** A still prop with **`front: true`**
 (`schemas/scene.schema.json`) stands in front of the characters whose feet are above its foot

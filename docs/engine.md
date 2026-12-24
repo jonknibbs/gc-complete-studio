@@ -574,7 +574,7 @@ walk animation and standing the idle one, through `auto_anim`, so a script's ani
 | projectile (4) | its way (a facing or a diagonal), through actors; removed when its lifetime (ticks) runs out or anything else stops it |
 | fly (5) | the way it faces, through walls and actors; past an edge of the screen it comes back in at the other side |
 | zigzag (6) | as fly, and a pixel across its way each step, turning back every *width* pixels |
-| flee (8) | a pixel away from the player each step, as follow walks towards it (`walk_to`, which both share: across and up or down, across only with gravity), facing the way it goes; it stands with no player. Phase 33 |
+| flee (8) | a pixel away from the player each step, as follow walks towards it (`walk_to`, which both share: across and up or down, across only with gravity), facing the way it goes; it stands with no player, and unless it has noticed the player (below) while they are `FLEE_NEAR` (48) pixels or more away. Phase 33 |
 | path (9) | a pixel towards the point at the address in `A_LIFE`/`A_MTIMER` (x, y words, its hitbox's top-left) each step, as follow walks; there, or stopped (a wall in the way), on to the next point, 4 bytes on. A point whose x is `$8000` sends it to the point at its y's address. **APATH** (84: actor, address word) gives it the first, after its AMOVET. The compiler puts the points in the scene's data, once round (out and back the way it came, or round to its start), then the marker back to the first, so it goes round for ever; an address outside the scene's data (no APATH yet) and it stands. Phase 33 |
 
 In a platformer the compiler gives actors that wander, follow, patrol, flee or walk a path `F_GRAVITY`: they fall as the
@@ -1595,7 +1595,7 @@ figures. `tests/schemas.rs` validates HUDs against the schema. The editor's test
 
 ### Milestone 5 (2026-12-20): the kits use it
 
-Nothing changes in the engine: the editor's kits (`crates/gc-editor/src/template.rs`) put on
+Nothing changes in the engine: the editor's kits (`crates/gc-project/src/template.rs`) put on
 the game's HUD what (e) above lists for them, in place of their printing. The first kit to
 need the HUD makes it: a top band 8 pixels tall (the kits' elements are 8 pixels tall or
 less), or over the scene when the kit is used in a scene with no player, whose still picture
@@ -1641,7 +1641,7 @@ with the same two overrides.
   visible), the lowest drawn first. A key's low 4 bits are its slot, so keys are unique and
   ties go to the lower slot; above the slot, 0 behind, `$FFF` in front, the feet (1-4094) in
   a by-feet scene and `$800` in the others. So the order depends only on where they stand,
-  and the editor works out the same one (`crates/gc-editor/src/depth.rs`), whatever happened
+  and the editor works out the same one (`crates/gc-project/src/depth.rs`), whatever happened
   in the frames before.
 - `depth_sort`, before the actors are drawn: the flags of the 16 slots, as a mask of those
   not drawn (`d_dead`); only when it changes is the list made again, in slot order (`d_n`
@@ -1799,8 +1799,12 @@ the input is swapped, and `lk_pass` checks taps and buttons. Player 2's actor is
 (player 1's copied, 16 pixels right, `A_PAL` `$F8`) the first tick a scene with a player
 runs.
 
-**Cost.** In a game with link play, the engine's banks take 273 bytes more (`layout.rs`
-allows `LINK_ENGINE_EXTRA`, 288, over the budget), and the link bank 2,582 bytes of its
+**A fade in** (`fx_in`) runs one tick itself, before the main loop, so the scene is drawn as it
+fades. That tick asks `lk_gate` too: ungated, the consoles ran it with different inputs and
+desynced on going to another room.
+
+**Cost.** In a game with link play, the engine's banks take 305 bytes more (`layout.rs`
+allows `LINK_ENGINE_EXTRA`, 320, over the budget), and the link bank 2,631 bytes of its
 4,096. A tick with the link closed costs the far calls and a few compares. Lockstep costs a
 hash of 48 bytes and the swaps a tick.
 
@@ -1812,8 +1816,9 @@ and sends nothing more; another build, then another game, refuses to pair; a sam
 is silent while linked (Timer0 the UART's, the DAC off) and plays once `link.close` runs.
 Both players move, the same on both consoles; a slow cable makes ticks wait and they stay in
 step; a lost burst of input is asked for again; a desync is caught; player 2 talks
-(`engine.who` 2) and only player 2 closes the text box; `examples/quest` plays for two and
-`examples/sticks` takes turns.
+(`engine.who` 2) and only player 2 closes the text box; walls stop both players, and nothing
+else does; each player's taps, and where they let go, are the same on both; `examples/quest`
+plays for two and `examples/sticks` takes turns.
 
 ## Particles (phase 24, `engine/particles.s`)
 

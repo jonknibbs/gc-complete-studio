@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/objects/fence",
+  "name": "Fence",
+  "kind": "sprite",
+  "category": "object",
+  "tags": [
+    "top-down",
+    "town",
+    "farm"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "fence.png": "sprites/fence.png",
+    "fence.json": "sprites/fence.json"
+  }
+}

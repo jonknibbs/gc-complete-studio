@@ -190,7 +190,7 @@ fn first_game(h: &mut Harness<App>, shots: bool) -> String {
 /// A console running the project as it is in the editor (under whichever BIOS is found).
 fn console(h: &Harness<App>) -> (Console, gc_studio::Build) {
     let b = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
-    let mut c = Console::new(&BiosChoice::find(None), &b.rom).unwrap();
+    let mut c = Console::new(&BiosChoice::dumps_if_found(), &b.rom).unwrap();
     while !c.launched() {
         c.launch_step();
     }
@@ -523,7 +523,10 @@ fn tutorial_4_a_game_from_the_library() {
     drag(&mut h, (192.0, 64.0), (199.0, 95.0));
     h.get_by_label("Leads to").click();
     h.run();
-    h.get_all_by_label("Village").last().unwrap().click(); // the menu's
+    // The menu's, last of the game's many scenes: scrolled to first.
+    h.get_all_by_label("Village").last().unwrap().scroll_to_me();
+    h.run();
+    h.get_all_by_label("Village").last().unwrap().click();
     h.run();
     // Said before the shot: a passing notice lasts seconds, and a shot can take a while.
     assert!(h.state().notices().iter().any(|(_, t)| *t == "Village came off the shelf: it's in the game now."), "and says so: {:?}", h.state().notices());
@@ -872,4 +875,308 @@ fn tutorial_6_score_lives_and_health() {
     hold(&mut c, 0, 10);
     assert_eq!(word(&c, &score), 10, "10 points");
     game_shot(&c, "hud-06-scored");
+}
+
+/// Two consoles on a cable, as Play two runs them.
+struct Two {
+    c: [Console; 2],
+    link: Option<gc_editor::play::Link>,
+    b: gc_studio::Build,
+}
+
+impl Two {
+    fn new(h: &Harness<App>) -> Two {
+        let ((a, b), (c, _)) = (console(h), console(h));
+        Two { c: [a, c], link: None, b }
+    }
+
+    /// `frames` with each console's buttons held.
+    fn hold(&mut self, buttons: [u16; 2], frames: u32) {
+        let [a, c] = &mut self.c;
+        for _ in 0..frames {
+            assert!(gc_editor::play::frame_two(a, c, &mut self.link, buttons[0], buttons[1]));
+        }
+    }
+
+    /// Console `k` presses `button`, and lets go.
+    fn press(&mut self, k: usize, button: u16) {
+        let mut b = [0, 0];
+        b[k] = button;
+        self.hold(b, 4);
+        self.hold([0, 0], 20);
+    }
+
+    fn both_in(&self, id: &str) -> bool {
+        self.c.iter().all(|c| in_scene(c, &self.b, id))
+    }
+
+    /// Player `n`'s hitbox, top left: player 1 is actor slot 0, player 2 the last, 15.
+    fn at(&self, n: u8) -> (i32, i32) {
+        let a = self.b.label("actors").unwrap() + if n == 1 { 0 } else { 15 * 32 };
+        (self.c[0].sys.peek(a + 2) as i32, self.c[0].sys.peek(a + 4) as i32)
+    }
+
+    /// The console that is player `n` (the consoles settle it as they link).
+    fn player(&self, n: u8) -> usize {
+        let seat = self.b.label("lk_seat").unwrap();
+        self.c.iter().position(|c| c.sys.peek(seat) == n - 1).unwrap()
+    }
+}
+
+/// Delete an event by its card's menu: the `n`th card from the end.
+fn delete_event(h: &mut Harness<App>, from_end: usize) {
+    click_label(h, "Event menu", from_end);
+    click_label(h, "Delete", 0);
+}
+
+/// Duplicate the scene `name` from its right-click menu, and call the copy `new`.
+fn duplicate_scene(h: &mut Harness<App>, name: &str, new: &str) -> String {
+    h.get_all_by_label(name).next().unwrap().click_secondary(); // the scenes list's
+    h.run();
+    click_label(h, "Duplicate", 0);
+    retype(h, "Name", new);
+    scene_named(h, new)
+}
+
+/// The types of a scene's On entering events.
+fn init_types(h: &Harness<App>, id: &str) -> Vec<String> {
+    let s = scene_by_id(h.state().project(), id).unwrap().scene;
+    s["scripts"]["init"].as_array().unwrap().iter().map(|e| e["type"].as_str().unwrap().to_owned()).collect()
+}
+
+const PRINT: &str = "Text (one line; {$name} shows a variable's value, {$engine.level} the level)";
+const PICKED: &str = "The option picked goes in (0 for the first, 1 for the second, and so on)";
+const CONDITION: &str = "Condition (0 is false, anything else true)";
+
+/// Tutorial 7, "A game for two players": a title with a menu, a scene that waits for player 2,
+/// a race to the gardener, and a winner's screen whose menu is the winner's to answer; played
+/// by two consoles on a cable, won by each player in turn.
+#[test]
+fn tutorial_7_two_players() {
+    let mut h = harness();
+    let garden = first_game(&mut h, false);
+
+    // 1. Three screens: a title card cut down to its name, and two copies of it.
+    h.get_by_label("World").click();
+    h.run();
+    h.get_by_label("+ Scene").click();
+    h.run();
+    h.get_by_label("Title card").click();
+    h.run();
+    h.get_by_label("Create").click();
+    h.run();
+    let title = scene_named(&h, "Title");
+    assert_eq!(project_json(h.state().project())["start"]["scene"], title.as_str());
+    delete_event(&mut h, 4); // Repeat forever, with the four in it after it
+    delete_event(&mut h, 1); // When a is pressed, with Go to level 1 in it
+    assert_eq!(init_types(&h, &title), ["text.print"]);
+    let wait = duplicate_scene(&mut h, "Title", "Two players");
+    let winner = duplicate_scene(&mut h, "Title", "Winner");
+    assert_eq!(project_json(h.state().project())["start"]["scene"], title.as_str());
+
+    // 2. The title's menu: 1 player goes to Start, 2 players to the wait.
+    h.get_all_by_label("Title").next().unwrap().click();
+    h.run();
+    add_event(&mut h, 0, "Text", "Menu");
+    retype(&mut h, "Option 1", "1 player");
+    retype(&mut h, "Option 2", "2 players");
+    click_label(&mut h, PICKED, 0);
+    click_label(&mut h, "+ New variable", 0);
+    name_it(&mut h, "choice");
+    h.key_press(Key::Enter);
+    h.run();
+    add_event(&mut h, 0, "Control", "If");
+    retype(&mut h, CONDITION, "choice == 1");
+    add_event(&mut h, 1, "Scene", "Go to a scene"); // the If's own + Event
+    pick(&mut h, "Scene", "Two players");
+    add_event(&mut h, 0, "Scene", "Go to a scene");
+    pick(&mut h, "Scene", "Start");
+    assert_eq!(init_types(&h, &title), ["text.print", "menu", "control.if", "scene.change"]);
+    shot(&mut h, "two-01-title");
+
+    // 3. The wait.
+    h.get_all_by_label("Two players").next().unwrap().click();
+    h.run();
+    click_label(&mut h, "Print \"KEY QUEST\" at the middle of row 3", 0);
+    retype(&mut h, PRINT, "LINK THE CONSOLES");
+    add_event(&mut h, 0, "Text", "Print text");
+    retype(&mut h, PRINT, "B: BACK");
+    add_event(&mut h, 0, "Link", "Wait for player 2");
+    pick(&mut h, "Given up or lost, go to", "Title");
+    shot(&mut h, "two-02-wait");
+    add_event(&mut h, 0, "Scene", "Go to a scene");
+    pick(&mut h, "Scene", "Start");
+    assert_eq!(init_types(&h, &wait), ["text.print", "text.print", "link.wait", "scene.change"]);
+    let s = scene_by_id(h.state().project(), &wait).unwrap().scene;
+    assert_eq!(s["scripts"]["init"][2]["lost"], title.as_str());
+
+    // 4. Play two, in the window: a click on 2 PLAYERS on the left, then on the right.
+    h.state_mut().play_two();
+    for _ in 0..900 {
+        h.step();
+        if h.state().console().unwrap().launched() && h.state().console2().unwrap().launched() {
+            break;
+        }
+    }
+    let steps = |h: &mut Harness<App>, n: u32| {
+        for _ in 0..n {
+            h.step();
+        }
+    };
+    steps(&mut h, 60);
+    for n in [1, 2] {
+        let r = h.get_by_label(&format!("Player {n}'s console's screen (the mouse is the stylus)")).rect();
+        let at = r.min + egui::vec2(r.width() / 2.0, r.height() * 102.0 / 160.0); // on 2 PLAYERS
+        h.event(Event::PointerMoved(at));
+        mouse(&mut h, at, true);
+        steps(&mut h, 6);
+        mouse(&mut h, at, false);
+        steps(&mut h, 20);
+    }
+    let b = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    for _ in 0..900 {
+        h.step();
+        if [h.state().console(), h.state().console2()].into_iter().flatten().all(|c| in_scene(c, &b, "sc_start")) {
+            break;
+        }
+    }
+    steps(&mut h, 60);
+    let seat = b.label("lk_seat").unwrap();
+    for (n, c) in [h.state().console(), h.state().console2()].into_iter().flatten().enumerate() {
+        assert!(in_scene(c, &b, "sc_start"), "console {n} is in the first room");
+        assert_eq!(c.sys.peek(seat) as usize, n, "the console that waited first is player 1's");
+    }
+    shot(&mut h, "two-03-playing");
+    h.get_by_label("Stop").click();
+    h.run();
+
+    // 5. The race: the gardener as far from one player as from the other, and who reached him.
+    h.get_all_by_label("Garden").next().unwrap().click();
+    h.run();
+    let (gid, g) = scene_by_id(h.state().project(), &garden).unwrap().scene["actors"].as_object().unwrap().iter().next().map(|(k, v)| (k.clone(), v.clone())).unwrap();
+    drag(&mut h, (g["x"].as_f64().unwrap() as f32, g["y"].as_f64().unwrap() as f32 - 6.0), (40.0, 124.0));
+    add_event(&mut h, 0, "Control", "If");
+    retype(&mut h, CONDITION, "engine.linked");
+    add_event(&mut h, 1, "Variables", "Set a variable");
+    click_label(&mut h, "Variable", 0);
+    click_label(&mut h, "+ New variable", 0);
+    name_it(&mut h, "winner");
+    h.key_press(Key::Enter); // done with the name: its field goes, and Becomes moves up
+    h.run();
+    retype(&mut h, "Becomes", "engine.who");
+    add_event(&mut h, 1, "Scene", "Go to a scene");
+    pick(&mut h, "Scene", "Winner");
+    let a = scene_by_id(h.state().project(), &garden).unwrap().scene["actors"][&gid].clone();
+    assert_eq!((a["x"].as_i64(), a["y"].as_i64()), (Some(40), Some(130)), "{a}");
+    assert_eq!(a["scripts"]["interact"][1]["then"][0]["value"]["engine"], "who", "{a}");
+    shot(&mut h, "two-04-race");
+
+    // 6. The winner's screen: the winner's menu.
+    h.get_all_by_label("Winner").next().unwrap().click();
+    h.run();
+    click_label(&mut h, "Print \"KEY QUEST\" at the middle of row 3", 0);
+    retype(&mut h, PRINT, "PLAYER {$winner} WINS!");
+    add_event(&mut h, 0, "Control", "If");
+    retype(&mut h, CONDITION, "winner == 2");
+    add_event(&mut h, 1, "Link", "Whose turn");
+    add_event(&mut h, 0, "Text", "Menu");
+    retype(&mut h, "Option 1", "Play again");
+    retype(&mut h, "Option 2", "Stop");
+    pick(&mut h, PICKED, "choice");
+    add_event(&mut h, 0, "Control", "If");
+    retype(&mut h, CONDITION, "choice == 0");
+    add_event(&mut h, 1, "Scene", "Go to a scene");
+    pick(&mut h, "Scene", "Start");
+    add_event(&mut h, 0, "Link", "Back to one player");
+    add_event(&mut h, 0, "Scene", "Go to a scene");
+    pick(&mut h, "Scene", "Title");
+    assert_eq!(init_types(&h, &winner), ["text.print", "control.if", "menu", "control.if", "link.close", "scene.change"]);
+    shot(&mut h, "two-05-winner");
+    let build = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    assert!(build.warnings.is_empty(), "{:?}", build.warnings);
+
+    // 7. Play two: B gives up the wait; then the race, won by each player in turn.
+    let mut t = Two::new(&h);
+    t.hold([0, 0], 60);
+    assert!(t.both_in(&title));
+    t.press(1, button::DOWN);
+    t.press(1, button::A);
+    t.hold([0, 0], 60);
+    assert!(in_scene(&t.c[1], &t.b, &wait));
+    t.press(1, button::B);
+    t.hold([0, 0], 30);
+    assert!(t.both_in(&title), "B: back to the title");
+    for k in [0, 1] {
+        t.press(k, button::DOWN);
+        t.press(k, button::A);
+    }
+    for _ in 0..900 {
+        t.hold([0, 0], 1);
+        if t.both_in("sc_start") {
+            break;
+        }
+    }
+    t.hold([0, 0], 60);
+    assert!(t.both_in("sc_start"), "joined, in the first room");
+    assert_eq!(t.player(1), 0, "the first to wait is player 1");
+    for n in [1u8, 2] {
+        let k = t.player(n);
+        let held = |b: u16| if k == 0 { [b, 0] } else { [0, b] };
+        // Player `n` through the door: both go.
+        t.hold(held(button::UP), 4);
+        for _ in 0..300 {
+            t.hold(held(button::RIGHT), 1);
+            if t.both_in(&garden) {
+                break;
+            }
+        }
+        t.hold([0, 0], 60);
+        assert!(t.both_in(&garden), "whoever goes through the door takes both");
+        if n == 1 {
+            game_shot(&t.c[0], "two-06-garden");
+        }
+        // In line with the gardener, then down to him.
+        for _ in 0..60 {
+            let d = 35 - t.at(n).0;
+            if d.abs() <= 1 {
+                break;
+            }
+            t.hold(held(if d > 0 { button::RIGHT } else { button::LEFT }), 1);
+        }
+        t.hold(held(button::DOWN), 60);
+        t.press(k, button::A);
+        assert!(t.c.iter().all(|c| text_open(c, &t.b)), "the gardener's words, on both: player {n} at {:?}", t.at(n));
+        t.press(1 - k, button::A);
+        assert!(text_open(&t.c[0], &t.b), "the other player can't close them");
+        t.press(k, button::A);
+        t.hold([0, 0], 30);
+        assert!(t.both_in(&winner));
+        for c in &t.c {
+            assert_eq!(printed_row(c, &t.b, 3), format!("PLAYER {n} WINS!"));
+        }
+        if n == 2 {
+            game_shot(&t.c[1], "two-07-won");
+        }
+        t.press(1 - k, button::A);
+        assert!(t.both_in(&winner), "the menu is the winner's");
+        // Player 1 plays again; player 2 stops.
+        if n == 2 {
+            t.press(k, button::DOWN);
+        }
+        t.press(k, button::A);
+        t.hold([0, 0], 60);
+        assert!(t.both_in(if n == 1 { "sc_start" } else { &title }), "after player {n} won");
+    }
+    // The link is closed: each console is on its own again, and plays alone.
+    let state = t.b.label("lk_state").unwrap();
+    assert!(t.c.iter().all(|c| c.sys.peek(state) == 0), "one player again");
+    t.press(0, button::A);
+    t.hold([0, 0], 30);
+    assert!(in_scene(&t.c[0], &t.b, "sc_start") && in_scene(&t.c[1], &t.b, &title), "1 player");
+}
+
+/// Pick `choice` in the last drop-down labelled `label`.
+fn pick(h: &mut Harness<App>, label: &str, choice: &str) {
+    click_label(h, label, 0);
+    click_label(h, choice, 0);
 }

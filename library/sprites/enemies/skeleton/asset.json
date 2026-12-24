@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/enemies/skeleton",
+  "name": "Skeleton",
+  "kind": "sprite",
+  "category": "enemy",
+  "tags": [
+    "top-down",
+    "dungeon",
+    "platformer"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 2,
+  "files": {
+    "skeleton.png": "sprites/skeleton.png",
+    "skeleton.json": "sprites/skeleton.json"
+  }
+}

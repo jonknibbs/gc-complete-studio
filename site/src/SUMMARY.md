@@ -12,6 +12,7 @@
 - [A game from the library](tutorials/from-the-library.md)
 - [Items and puzzles](tutorials/items-and-puzzles.md)
 - [Score, lives and health](tutorials/score-lives-and-health.md)
+- [A game for two players](tutorials/two-players.md)
 
 # Guide
 
@@ -35,5 +36,6 @@
 # For programmers
 
 - [The command line](programmers/command-line.md)
+- [Making games with an AI agent](programmers/ai-agents.md)
 - [Project files](programmers/project-files.md)
 - [Under the hood](programmers/under-the-hood.md)

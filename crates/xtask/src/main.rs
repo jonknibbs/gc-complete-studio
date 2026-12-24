@@ -77,8 +77,8 @@ pub enum Source {
 }
 
 /// What goes in the zip, by its path inside it: the two programs from `bin`, the book, the
-/// examples, the licences (the fonts', and the library's with its credits: the library itself
-/// is built into the editor) and the README.
+/// examples, the licences (the fonts', the library's with its credits, and the open BIOS's with
+/// its notices: the library and the BIOS are built into the editor) and the README.
 pub fn layout(root: &Path, bin: &Path) -> Result<Vec<(String, Source)>, String> {
     let mut files = vec![];
     for exe in ["gcstudio.exe", "gcs.exe"] {
@@ -100,6 +100,8 @@ pub fn layout(root: &Path, bin: &Path) -> Result<Vec<(String, Source)>, String> 
     }
     files.push(("licences/library-LICENSE.txt".into(), Source::File(root.join("library/LICENSE"))));
     files.push(("licences/library-CREDITS.md".into(), Source::File(root.join("library/CREDITS.md"))));
+    files.push(("licences/open-bios-LICENSE.txt".into(), Source::File(root.join("bios/complete/LICENSE"))));
+    files.push(("licences/open-bios-THIRD-PARTY-NOTICES.txt".into(), Source::File(root.join("bios/complete/THIRD-PARTY-NOTICES"))));
     files.push(("README.txt".into(), Source::Text(crlf(&README.replace("{version}", VERSION)))));
     Ok(files)
 }
@@ -235,6 +237,8 @@ mod tests {
         }
         put("library/LICENSE", "CC0");
         put("library/CREDITS.md", "# Credits");
+        put("bios/complete/LICENSE", "MIT");
+        put("bios/complete/THIRD-PARTY-NOTICES", "Flite");
         let files = layout(&root, &bin).unwrap();
         let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(
@@ -252,6 +256,8 @@ mod tests {
                 "licences/Phosphor-LICENSE.txt",
                 "licences/library-LICENSE.txt",
                 "licences/library-CREDITS.md",
+                "licences/open-bios-LICENSE.txt",
+                "licences/open-bios-THIRD-PARTY-NOTICES.txt",
                 "README.txt",
             ]
         );

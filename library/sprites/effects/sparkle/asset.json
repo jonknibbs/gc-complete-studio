@@ -1,0 +1,21 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/effects/sparkle",
+  "name": "Sparkle",
+  "kind": "sprite",
+  "category": "effect",
+  "tags": [
+    "platformer",
+    "top-down",
+    "shmup",
+    "magic"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "sparkle.png": "sprites/sparkle.png",
+    "sparkle.json": "sprites/sparkle.json"
+  }
+}

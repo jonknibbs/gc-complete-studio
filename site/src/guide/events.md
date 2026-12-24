@@ -75,14 +75,17 @@ then. See [Variables and expressions](variables.md).
 | Face | Turns an actor to a direction, or towards another actor |
 | Show | Shows a hidden actor |
 | Hide | Hides an actor: it isn't drawn and doesn't bump into anything |
-| Play an animation | Plays one of the actor's animations from the start, optionally waiting until it ends |
+| Play an animation | Plays one of the actor's animations from the start, optionally waiting until it ends. **Skip if the sprite doesn't have it** goes on without it when the sprite has no such animation, or one that goes round for ever |
 | Back to idle and walk | Ends an animation a script played: the actor stands and walks as usual again |
 | Wait for an animation's signal | Waits until the actor's animation shows a frame that sends a signal (see [Pictures and animation](art.md#frame-events)) |
 | Change shades | Draws the actor as it is, as a silhouette, in other shades, or flashing for some ticks |
-| Set speed | How fast an actor moves, in pixels a tick. For the player, how fast it walks |
+| Set speed | How fast an actor moves, in pixels a tick. For the player, how fast it walks. **Back to its own speed** undoes an earlier one |
 | Set movement | How an actor moves by itself from now on: stays put, wanders, follows, runs away, patrols, walks its path, flies or zigzags, at a new speed or its own. Not the player (see [Characters](actors.md#changing-how-an-actor-moves)) |
 | Launch a projectile | Sends a sprite flying from an actor (see [Characters](actors.md#projectiles)) |
 | Remove | Takes an actor out of the scene and stops its scripts. Not the player |
+| Stop hits | Nothing hits the actor and touching it hurts no one, for the rest of the scene: for an enemy that is dying |
+| Hold the player still | The buttons don't move the player or start scripts, until **Let the player move** or the end of the script |
+| Let the player move | The buttons move the player again |
 
 A move walks across first, then up or down. Without **Stop at walls** it goes through
 anything in its way; with it, a move blocked on its way across stops there, without going
@@ -130,7 +133,11 @@ Two consoles on a Compete.com cable, each playing the same game, as player 1 and
 Once they are linked, both consoles play the same game in step: each sees the same screen,
 the camera following player 1. In a scene with a player, player 2 walks beside player 1 (a
 shade darker), with the other console's buttons, and talks, uses triggers and taps for
-themselves. **Play two** in the Game menu plays the game on two consoles in the editor.
+themselves. **Play two** in the Game menu plays the game on two consoles in the editor: the
+keyboard plays the one you clicked last, which has a border. With game controllers, the first
+plays player 1's console and the second player 2's. Which console is player 1 is settled as
+they link: in Play two, it's the one that starts waiting first. The tutorial
+[A game for two players](../tutorials/two-players.md) makes a game with these events.
 
 | Event | What it does |
 |---|---|

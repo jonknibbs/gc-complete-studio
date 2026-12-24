@@ -79,11 +79,17 @@ impl App {
         }
     }
 
-    /// Say which project this window has open, when that changes.
+    /// Say which project this window has open, and whether it has unsaved work in it (so
+    /// `gcs` won't write under it), when that changes.
     pub(super) fn tell_instance(&mut self) {
         let dir = if self.home { None } else { self.dir.clone() };
+        if self.instance.is_none() {
+            return;
+        }
+        let unsaved = dir.is_some() && self.dirty();
         if let Some(i) = &mut self.instance {
             i.set_project(dir.as_deref());
+            i.set_unsaved(unsaved);
         }
     }
 

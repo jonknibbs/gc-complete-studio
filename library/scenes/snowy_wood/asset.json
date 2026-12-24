@@ -1,0 +1,21 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "scenes/snowy_wood",
+  "name": "Snowy wood",
+  "kind": "scene",
+  "tags": [
+    "top-down",
+    "outdoors",
+    "snow"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "snowy_wood.json": "scenes/snowy_wood.json"
+  },
+  "needs": [
+    "backgrounds/snowy_wood"
+  ]
+}

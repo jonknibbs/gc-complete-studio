@@ -1,0 +1,124 @@
+{
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_dungeon_hall",
+  "name": "Dungeon hall",
+  "type": "topdown",
+  "world": {
+    "x": 240,
+    "y": 200
+  },
+  "background": "bg_dungeon_hall",
+  "collision": [
+    "###########...###########",
+    "###########...###########",
+    "###########...###########",
+    "###########...###########",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##...##...........##...##",
+    "##...##...........##...##",
+    ".........................",
+    ".........................",
+    "##.....................##",
+    "##.....................##",
+    "##.....................##",
+    "##...##...........##...##",
+    "##...##...........##...##",
+    "##.....................##",
+    "##.....................##",
+    "###########...###########",
+    "###########...###########"
+  ],
+  "triggers": {
+    "t_hall_north": {
+      "name": "To the vault",
+      "rect": {
+        "x": 88,
+        "y": 0,
+        "w": 24,
+        "h": 4
+      },
+      "scripts": {
+        "enter": [
+          {
+            "id": "e_hall_1",
+            "type": "scene.change",
+            "scene": "sc_dungeon_vault",
+            "x": 100,
+            "y": 148,
+            "direction": "up",
+            "transition": "fade"
+          }
+        ]
+      }
+    },
+    "t_hall_south": {
+      "name": "To the entrance",
+      "rect": {
+        "x": 88,
+        "y": 156,
+        "w": 24,
+        "h": 4
+      },
+      "scripts": {
+        "enter": [
+          {
+            "id": "e_hall_2",
+            "type": "scene.change",
+            "scene": "sc_dungeon_entrance",
+            "x": 100,
+            "y": 40,
+            "direction": "down",
+            "transition": "fade"
+          }
+        ]
+      }
+    },
+    "t_hall_east": {
+      "name": "To the pool",
+      "rect": {
+        "x": 196,
+        "y": 72,
+        "w": 4,
+        "h": 16
+      },
+      "scripts": {
+        "enter": [
+          {
+            "id": "e_hall_3",
+            "type": "scene.change",
+            "scene": "sc_dungeon_pool",
+            "x": 12,
+            "y": 86,
+            "direction": "right",
+            "transition": "fade"
+          }
+        ]
+      }
+    },
+    "t_hall_west": {
+      "name": "To the cells",
+      "rect": {
+        "x": 0,
+        "y": 72,
+        "w": 4,
+        "h": 16
+      },
+      "scripts": {
+        "enter": [
+          {
+            "id": "e_hall_4",
+            "type": "scene.change",
+            "scene": "sc_dungeon_cells",
+            "x": 188,
+            "y": 86,
+            "direction": "left",
+            "transition": "fade"
+          }
+        ]
+      }
+    }
+  }
+}

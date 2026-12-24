@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/objects/dead_tree",
+  "name": "Dead tree",
+  "kind": "sprite",
+  "category": "object",
+  "tags": [
+    "top-down",
+    "graveyard",
+    "desert"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "dead_tree.png": "sprites/dead_tree.png",
+    "dead_tree.json": "sprites/dead_tree.json"
+  }
+}

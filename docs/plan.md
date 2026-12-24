@@ -41,7 +41,8 @@ behaviour (patrols between two points and paths of several, running away, notici
 to chase or flee and give up, a Set movement event and a near-the-player condition), was asked
 for and done on 2026-12-21. Phase 26, link play and online play, started on 2026-12-22 with
 its design (`docs/link.md`); its milestones 1 and 2 (two consoles on a cable, playing in
-lockstep, Play two) are done the same day.
+lockstep, Play two) are done the same day. Phase 35, the COMplete open BIOS as the default even
+where the console's dumps are found, is done (2026-12-24).
 
 | # | Phase | State |
 |---|---|---|
@@ -77,9 +78,10 @@ lockstep, Play two) are done the same day.
 | 29 | Background layers | Done (2026-12-19; §4): a background drawn as layers (the ground, then paths, buildings, scenery), each its own picture with see-through pixels, so drawing, stamping, erasing or moving on one never touches the others; layers shown and hidden, locked, reordered, renamed, merged; stamp layers that keep each stamp placed as an item to move or remove later; the build flattens them, so the cart and its cost don't change |
 | 30 | Depth: walking behind things | Done (2026-12-20; planned the same day; §4): actors drawn in depth order (the one lower on the screen in front), scenery that stands in front of a character above its foot line (a tree's top, a table, a house's roof), set on props, stamps and background layers with a foot line drawn on the canvas, the library's pieces and scene templates given theirs, and the cost measured |
 | 31 | Guessing the walls from the picture | Planned (2026-12-20; §4), to explore: a scene's walls guessed from its background (contrast and edges, enclosed shapes, the layers and stamps it was built from, the scene's kind), measured first against the examples' hand-painted walls, then shown as a ghost to fix and apply |
-| 32 | A headless mode for AI agents | Planned (2026-12-20; §4): everything a person does in the editor done from the command line or by an agent (commands with `--json`, maybe an MCP server): games from starters, scenes, actors, scripts and the library; checks and the budget as JSON; the cart played headless with scripted input, screenshots and the watch; a guide for agents made from the schemas; an open editor reloading an agent's changes as one undo step |
+| 32 | A headless mode for AI agents | Done (2026-12-23; `docs/headless.md`, §4): everything a person does in the editor done from the command line or by an agent (commands with `--json`, and `gcs mcp`, an MCP server): games from starters, scenes, actors, scripts and the library; checks and the budget as JSON; the cart played headless with scripted input, screenshots and the watch; a guide for agents made from the schemas; an open editor reloading an agent's changes as one undo step |
 | 33 | Actors' behaviour | Done (2026-12-21; §4): a patrol between two points (its far point dragged on the canvas) and paths of up to 16 points, running away from the player (`flee`), and noticing the player within a distance (ahead only, if wanted) to chase, flee, stand or move another way, run a script, and give up and walk back once they get away or after a time; a Set movement event, and `guard.near` and `guard.sees` in expressions |
 | 34 | A CPU budget | Planned (2026-12-22; §4), to explore: what each thing in a scene costs the CPU a frame (actors and how they move, scripts, particles, the HUD, printed text, scrolling, link play), measured in the emulator, added up per scene against the frame and shown on the budget bar and in the scene's inspector, with a problem when a scene can drop frames |
+| 35 | The open BIOS by default | Done (2026-12-24; §4): Play, Preview and `gcs play` use the COMplete open BIOS unless the person chooses their dumps, instead of taking any dumps they find; a way back to the open BIOS once dumps are chosen; the tests still cover the console's BIOS. |
 
 ## 1. What exists today
 
@@ -238,6 +240,11 @@ triggers drawn on the scene, and a live "DMA budget" bar per scene.
 ### 3.6 Open BIOS (for the emulator only)
 
 Done on 2026-12-04: `bios/bios.s`, described in `docs/bios.md`.
+
+Since 2026-12-23 Play and Preview use the full COMplete open BIOS instead, from its own repo's
+release images (`bios/complete/`, v1.3.2, set to start slot 1; `docs/bios.md`). The small one
+stays for the emulator tests and `gcs bios`. Phase 35 makes the full one the default even where
+dumps are found.
 
 `bios-map.md` §7 already lists what a replacement needs. Studio games need
 only a subset: the boot handshake, the cart launch through `@$017A`, the IRQ
@@ -1377,13 +1384,13 @@ and the person opens it in the editor and finds an ordinary project they can car
 
 | # | What | State |
 |---|---|---|
-| 0 | The shape, what moves, operations or files, headless play and safety: (a)-(e) above, written in `docs/headless.md` | Planned |
-| 1 | The editor's project operations moved out of the window into a crate both use, the editor unchanged to a person (its tests passing as they are) | Planned |
-| 2 | The commands: a game from a starter, scenes, actors, triggers, scripts and events, the library and My library, the HUD, walls, pictures; `gcs check` and the budget, all with `--json` | Planned |
-| 3 | Headless play: build and run for N frames with scripted input, screenshots, the watch and the trace, "play until"; the open BIOS when no dumps are found | Planned |
-| 4 | The agent interface (milestone 0's choice, an MCP server or commands an agent is pointed at), the guide for agents with the events, scenes, limits and the library's catalogue, made from the schemas so it can't fall behind | Planned |
-| 5 | Living with the editor: an open project reloading an agent's changes as one undo step with a note of what was done; a project kept safe from two writers; a snapshot to go back to | Planned |
-| 6 | Tests and the book: each operation against what the editor makes for the same steps; a scripted agent session that makes the two-room game, plays it headless under both BIOSes and opens it in the editor (`tests/editor/headless.rs`); the book's page on using the studio with an AI agent | Planned |
+| 0 | The shape, what moves, operations or files, headless play and safety: (a)-(e) above, written in `docs/headless.md` | Done (2026-12-23): `gcs project` commands with `--json` first, then `gcs mcp` over the same table of operations, with play sessions; a new crate, `gc-project`, for the editor's egui-free modules (about 18,000 lines, nine small tangles to cut); operations preferred, hand edits checked; the editor's console as the headless player (about ten times real time); a journal, a lock, snapshots and a check for unsaved work in an open window |
+| 1 | The editor's project operations moved out of the window into a crate both use, the editor unchanged to a person (its tests passing as they are) | Done (2026-12-23): `crates/gc-project`, about 18,000 lines moved and re-exported by the editor; collectables, objects, walls, images, paint, walk and play split into their data (moved) and their window half (kept); the kits' `kit_has` and `apply_kit` moved to `template`. Preview and the Walls tool's state stayed in the editor (they use its audio and icons). The editor's 479 tests unchanged and passing |
+| 2 | The commands: a game from a starter, scenes, actors, triggers, scripts and events, the library and My library, the HUD, walls, pictures; `gcs check` and the budget, all with `--json` | Done (2026-12-23): `gcs project new/show/ops/do` (one operation, or a list as one step), `gcs library list/show` and `gcs check`, each with `--json`; 25 operations in `gc_project::ops` through `History::apply`, things named by id, name or library key, expressions as text with `$expr`; build messages with their path and a fix, the budget and each scene's actor slots (`gc_project::report`). Tests: `ops::tests`, `report::tests`, `crates/gcs/tests/headless.rs` |
+| 3 | Headless play: build and run for N frames with scripted input, screenshots, the watch and the trace, "play until"; the open BIOS when no dumps are found | Done (2026-12-23): `gcs play` and `gc_project::playtest`: input scripts (wait, hold, press, tap, until, shot, watch, actors), "play until" with the editor's expressions, the variables and the actors' places (the build's `.map` now names each scene's actor records), the trace; the dumps when found, else the open BIOS, `--bios` to choose. Tests: `playtest::tests` (under both BIOSes), `crates/gcs/tests/headless.rs` |
+| 4 | The agent interface (milestone 0's choice, an MCP server or commands an agent is pointed at), the guide for agents with the events, scenes, limits and the library's catalogue, made from the schemas so it can't fall behind | Done (2026-12-23): both. `gcs guide [PART]` (`gc_project::guide`: how to work, the operations, the events with their fields from the schema, the expression words, the limits, the play steps and the library, made from the code it describes); `gcs mcp`, a hand-written MCP server over stdio with the commands, one tool an operation, and play sessions kept between calls whose screens come back as images. Tests: `guide::tests`, `mcp::tests`, `crates/gcs/tests/mcp.rs` |
+| 5 | Living with the editor: an open project reloading an agent's changes as one undo step with a note of what was done; a project kept safe from two writers; a snapshot to go back to | Done (2026-12-23): `gc_project::journal`: each change a numbered step with a lock, a snapshot (the last 50) and a line in `.gcstudio/journal.jsonl`; `gcs project undo/restore/log`; a command refused while a window has the project open with unsaved work (`ID.unsaved` beside its instance files), unless `--force`; the editor follows the journal, reloading the files named, new and removed ones too, as one undo step with the note. Tests: `journal::tests`, `crates/gcs/tests/headless.rs`, `tests/editor/headless.rs` |
+| 6 | Tests and the book: each operation against what the editor makes for the same steps; a scripted agent session that makes the two-room game, plays it headless under both BIOSes and opens it in the editor (`tests/editor/headless.rs`); the book's page on using the studio with an AI agent | Done (2026-12-23): `tests/editor/headless.rs`: eight operations give the editor's files byte for byte, `add-door` the editor's doors; an agent's session through the MCP server makes the two-room game, plays the door and the talk under both BIOSes, and the editor opens and plays it. Events' `var` and `scene` take names; `hold` takes `until`. The book's "Making games with an AI agent" (`site/src/programmers/ai-agents.md`) |
 
 It needs nothing from the other planned phases, but the more of the editor that lives
 outside the window the easier every later phase is to test, so it's worth doing early.
@@ -1459,6 +1466,35 @@ To explore and build on:
   making faster (particles first: restoring through a small-rectangle path rather than
   `bg_blit`, and less looked up per particle each frame), and limits like the particle pool
   or the actor slots can be judged by what a scene can afford rather than fixed.
+
+### Phase 35 milestones (planned and done 2026-12-24): the open BIOS by default
+
+Until then `BiosChoice::find` took the console's dumps whenever it found them (`GC_ROM_DIR`, or the
+emulator's ROM folder) and fell back to the COMplete open BIOS. Asked for: the open BIOS by
+default. Play then behaves the same on every machine, and starts without the console's menu.
+The dumps become a choice, for checking a game as the console starts it.
+
+- **Finding dumps isn't choosing them.** Only a folder picked with the BIOS button, or
+  `--bios dumps`, uses them. `GC_ROM_DIR` says where to look, not which BIOS to use.
+- **A folder already chosen stays chosen.** The config's `bios` is only written when someone
+  picks a folder, so it is kept. People whose dumps were found without asking move to the open
+  BIOS, and What's new says so.
+- **The tests don't follow the default.** Many called `BiosChoice::find(None)` to run under the
+  dumps when they're there. Changing it alone would have dropped that coverage without a failure; they
+  now call `BiosChoice::dumps_if_found()`.
+
+| # | What | State |
+|---|---|---|
+| 1 | `gc_project::play`: the default choice (a chosen folder, else the open BIOS) apart from looking for dumps (`default_bios_dir`). The editor's `App::bios` and the music editor's Preview, which chose for itself, share it; `playtest::Options` defaults to the open BIOS, so `gcs play` and `gcs mcp` do too. `--bios dumps` looks for the dumps itself, as it relied on `find(None)` | Done (2026-12-24) |
+| 2 | The editor: the BIOS button and Game > BIOS... offer the open BIOS (the default) and Your dumps, with the folder found already filled in, or one to pick. Choosing the open BIOS clears the config's folder: there was no way back from the window. A chosen folder that has gone gives an error offering the open BIOS | Done (2026-12-24) |
+| 3 | Tests: every `BiosChoice::find(None)` in the tests moved to a helper that uses the dumps when found, so they cover what they do now. The emulator tests in `gc-studio` and `gcs` keep their own rule (`tests/boot/mod.rs`, `GCS_BIOS`, `GCS_REQUIRE_ROMS`). New: with dumps present and nothing chosen, Play, Preview and `gcs play` use the open BIOS; a chosen folder uses the dumps and survives a restart; going back to the open BIOS does too | Done (2026-12-24) |
+| 4 | The words: the BIOS button's tip, `gcs` help and the MCP tool's `bios` text, `CHANGELOG.md`, `README.md`, `docs/bios.md`, `docs/editor.md`, `docs/headless.md`, and the book (Getting started, the editor guide, the command line, AI agents), which should still suggest a run under the dumps before release, since players' consoles have Tiger's BIOS | Done (2026-12-24) |
+
+Done when: on a machine with dumps in the usual folder and a fresh config, Play, Preview and
+`gcs play` all start under the open BIOS, and the dumps are one choice away.
+
+Not part of it: `gcs bios` and the emulator tests keep the small `bios/bios.s`. Replacing it
+with the full one there is a separate question.
 
 ## 5. Testing
 

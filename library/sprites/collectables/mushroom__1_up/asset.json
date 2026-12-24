@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/collectables/mushroom__1_up",
+  "name": "Mushroom (1-up)",
+  "kind": "sprite",
+  "category": "collectable",
+  "tags": [
+    "platformer"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "mushroom__1_up.png": "sprites/mushroom__1_up.png",
+    "mushroom__1_up.json": "sprites/mushroom__1_up.json"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/hud/hud_bomb",
+  "name": "HUD bomb",
+  "kind": "sprite",
+  "category": "hud",
+  "tags": [
+    "top-down",
+    "platformer"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "hud_bomb.png": "sprites/hud_bomb.png",
+    "hud_bomb.json": "sprites/hud_bomb.json"
+  }
+}

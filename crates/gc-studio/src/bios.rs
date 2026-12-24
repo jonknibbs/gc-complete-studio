@@ -29,9 +29,31 @@ pub fn images() -> Images {
     Images { internal: out.internal, kernel }
 }
 
+/// The full COMplete open BIOS (its own repo), which Play runs: the images of one of its
+/// GitHub releases, vendored in `bios/complete/` with their `SHA256SUMS`, `LICENSE` and
+/// `THIRD-PARTY-NOTICES`. It has the console's services, a menu and the built-in apps; with
+/// [`PRESET`] at [`PRESET_AT`] in battery RAM before power-on it shows the cart's start screen
+/// and runs slot 1 straight away. docs/bios.md.
+pub mod complete {
+    /// The release the images come from.
+    pub const VERSION: &str = "v1.3.2";
+    pub const INTERNAL: &[u8] = include_bytes!("../../../bios/complete/open-internal.bin");
+    pub const KERNEL: &[u8] = include_bytes!("../../../bios/complete/open-kernel.bin");
+    /// Its settings' mark (`OB`), Start with set to slot 1 and the intro off; every other setting
+    /// keeps its default (the BIOS's `docs/guide.md`, "Starting a cartridge straight away").
+    pub const PRESET_AT: u16 = 0xFFF0;
+    pub const PRESET: [u8; 8] = [0x4F, 0x42, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00];
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_complete_images_have_the_emulators_sizes() {
+        assert_eq!(complete::INTERNAL.len(), INTERNAL_SIZE);
+        assert_eq!(complete::KERNEL.len(), KERNEL_SIZE);
+    }
 
     #[test]
     fn the_images_have_the_emulators_sizes() {

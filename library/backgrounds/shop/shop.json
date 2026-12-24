@@ -1,0 +1,25 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_shop",
+  "name": "Shop",
+  "source": "backgrounds/shop.flat.png",
+  "layers": [
+    {
+      "id": "ly_floor",
+      "name": "Floor",
+      "picture": "backgrounds/shop.layers/ly_floor.png"
+    },
+    {
+      "id": "ly_walls",
+      "name": "Walls",
+      "picture": "backgrounds/shop.layers/ly_walls.png"
+    },
+    {
+      "id": "ly_counter_and_goods",
+      "name": "Counter and goods",
+      "picture": "backgrounds/shop.layers/ly_counter_and_goods.png",
+      "front": true
+    }
+  ]
+}

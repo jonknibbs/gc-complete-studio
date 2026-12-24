@@ -29,6 +29,16 @@ signed installers). Phase 8 handles packaging.
 
 ## Architecture
 
+What doesn't draw lives in `crates/gc-project` (phase 32, milestone 1; `docs/headless.md`), so
+`gcs` can run it without a window. That covers the project value, undo and every edit to the
+files: `project`, `history`, `model`, `expr`, `events`, `template` (with the kits),
+`starter`, `library`, `mylib`, `shelf`, `layers`, `stamps`, `props`, `depth`, `duplicate`,
+`assets`, `sprites`, `areas`, `music`, `hud`, `cart_icon`, and the data halves of
+`collectables`, `objects`, `walls` (the cells, shapes and clipboard text), `images` (the
+conversion), `paint` (the drawing), `walk` (the walking) and `play` (the console). The editor
+re-exports them, so `crate::model::...` reads the same in both crates. Its own files of those
+names hold only the window's half: panels, textures, the tools' keys and icons.
+
 ```
 crates/gc-editor
   project.rs   path -> bytes, values shared between versions; read and save folders
@@ -108,13 +118,14 @@ crates/gc-editor
 - **Events are found by id**, which is unique in the project, and lists by a JSON pointer
   (`/actors/a_old_man/scripts/interact`). Pasted and duplicated events get new ids, nested
   ones too. An emptied script slot is removed, and so is an empty `scripts`.
-- **The BIOS.** Play and Preview use the console's BIOS dumps when they're found, and the
-  studio's open BIOS (`docs/bios.md`) otherwise, so they work with nothing to set up
-  (`play::BiosChoice`). Under the dumps the console boots to its menu and the Cartridge icon is
-  tapped; the open BIOS starts the game at once (counted as running after 30 frames, or when
-  Preview sees the engine's tick move). The toolbar's button says "BIOS: open" or "BIOS:
-  yours". The editor looks for dumps in the emulator's ROM folder, or a folder you choose
-  with that button, and remembers it in `%APPDATA%\gcstudio\config.json`
+- **The BIOS.** Play and Preview use the COMplete open BIOS (a release's images in
+  `bios/complete/`, `docs/bios.md`) unless the user chooses their console's BIOS dumps, so they
+  work with nothing to set up (`play::BiosChoice`). Under the dumps the console boots to its
+  menu and the Cartridge icon is tapped; the open BIOS, set to start slot 1, shows the cart's
+  start screen and runs it after `OPEN_START` (242) frames (counted as running 30 frames later,
+  or when Preview sees the engine's tick move). The toolbar's button says "BIOS: open" or "BIOS:
+  your dumps"; its menu (also Game > BIOS) switches between them. The dumps are the ones found
+  in the emulator's ROM folder, or in a folder you choose there, remembered in `%APPDATA%\gcstudio\config.json`
   (`~/.config/gcstudio` elsewhere), with the last project. Dumps are told apart by size,
   carts skipped.
 
@@ -152,7 +163,7 @@ crates/gc-editor
 | 28 | Lives and game over (phase 12, milestone 3): **+ Lives** in a scene with a player (`template::add_lives`): the game's `lives` variable (3) if it has none, LIVES n printed at the top left as the scene starts, a player-hit script that takes a life, prints it, flashes the player and holds off further hits for 60 ticks (a scene variable, `hurt`; a custom script and a game variable since milestone 29), and at none goes to a Game over card, made if the game has none; a start with no player puts the lives back. The Game over card in New scene (GAME OVER, a wait, the lives back, the start). The title card's A now goes to level 1 (`level.go`), not the next level, which after Quit to title or a game over skipped levels. `template.rs`'s tests play it in the emulator; `tests/ui.rs`, `lives_are_added_to_a_scene` | done |
 | 29 | The platformer kit (phase 13, milestone 1): an actor's **Stomped on** tick (its **When stomped on** script) and **Moves: Moving platform** with its **Range**; **Duplicate** beside Delete actor (a copy 16 pixels right, fresh event ids, its variables renamed: `template::duplicate_actor`); in a scene's inspector **+ Coin** (the Coin sprite, the game's `coins`, the custom script Collect a coin: COINS n at the top right and a life every 100 with lives; since phase 16, milestone 8, a collectable of the kind Coin, row 46), **+ Checkpoint** and, in a platformer, **+ Pit** (triggers that set and use the game's `respawn_x` and `respawn_y`, set as the scene starts; a pit takes a life in a game with lives). **+ Lives** now makes a custom script, Lose a life, which the player-hit script and pits call, and `hurt` became a game variable. `template.rs`'s tests play pits, checkpoints, coins and lives in the emulator; `tests/ui.rs`, `a_platformer_gets_a_pit_checkpoint_coins_and_a_stompable_platform` | done |
 | 30 | Debugging (phase 13, milestone 2): the live watch shows the scene playing's variables and its actors' (the map gives their addresses and `playing`); Play here's **Start with:** chosen starting values; the **Script trace** of events as they start, through a breakpoint at the VM's fetch. `play.rs`'s tests trace a loop and read scene and actor variables in the emulator; `model.rs` the starting values; `tests/ui.rs`, `makes_a_scene_and_plays` and `the_script_trace_lists_events_as_they_start` | done |
-| 31 | The top-down kit (phase 13, milestone 7): a walk-around scene's **+ Sword** (B calls the custom script Swing the sword: a slash projectile the way the player faces, group 1, 8 ticks; the player hit by group 2 only), **+ Enemy** (a wandering Slime in group 2, hit by group 1, with its own `health` of 3, flashing and removed at none; it brings lives), **+ Key** and **+ Locked door** (`keys`, KEYS n on row 1; a solid door that takes a key, or says it's locked) and **+ Heart** (a life back, up to the starting lives). Sprites drawn in `template.rs` (`pixel_sprite`); since phase 23 they come from the library (`library::sprite`). `template.rs` plays each in the emulator; `tests/ui.rs` adds them through the buttons | Done (2026-12-07) |
+| 31 | The top-down kit (phase 13, milestone 7): a walk-around scene's **+ Sword** (B calls the custom script Swing the sword: a slash projectile the way the player faces, group 1, 8 ticks; the player hit by group 2 only), **+ Enemy** (a wandering Slime in group 2, hit by group 1, with its own `health` of 3, flashing and removed at none; it brings lives), **+ Key** and **+ Locked door** (`keys`, KEYS n on row 1; a solid door that takes a key, or says it's locked) and **+ Heart** (a life back, up to the starting lives). Sprites drawn in `template.rs` (`pixel_sprite`); since phase 23 they come from the library (`library::sprite`). `template.rs` plays each in the emulator; `tests/ui.rs` adds them through the buttons. Since 2026-12-24 a swing plays the player's `attack` (if their sprite has one that plays once) and is 16 ticks from the next, the slash is drawn each way, and a hit knocks the enemy back 12 pixels; a hit plays `hurt` with a blinking flash and the last one `die` (the player's in Lose a life and Lose energy, held still; an enemy's with its hits stopped), each skipped for a sprite without it | Done (2026-12-07) |
 | 32 | The newcomer's snags (phase 13, milestone 8): text takes variables by name (`{$talks}`, kept as `{$v_1}` in the files: `expr::text_ids`, `text_names`, in Show text, Print text, questions and an actor's "it says"); build problems name their place for people and link there (`events::locate`: the scene, the actor, trigger or touch region, the script, the events in it, opened and scrolled to; problems outside scripts keep the file and path); scroll bars visible at rest; Shades by brightness always shown, greyed out when it is already so | Done (2026-12-07) |
 
 | 33 | Never losing work (phase 14, milestone 1): Save, Don't save or Cancel on close, New and Open, a never-saved game included (New used to do nothing with unsaved changes: its dialog closed the question it opened); recovery copies written while working and offered back, Restore or Discard; the panic hook; the Undo toast for deletions; Save as, into a folder of its own when the one picked isn't empty. `tests/work.rs` | Done (2026-12-07) |
@@ -186,7 +197,7 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
 - **The menus**: File (New game... Ctrl+N, Open... Ctrl+O, Open recent, Save Ctrl+S, Save
   as... Ctrl+Shift+S, Show in Explorer, Export cart Ctrl+E, Close game, Exit), Edit (Undo,
   Redo), View (World, Variables, Game settings, Theme, Size), Game (Play F5 or Stop
-  Shift+F5, Export cart, BIOS...), Help (the book, the first tutorial, About). The toolbar
+  Shift+F5, Export cart, BIOS), Help (the book, the first tutorial, About). The toolbar
   on the right keeps Save, Undo, Redo, Play and Export at hand. The window's title is
   "name • — GC COMplete Studio", the dot while there is unsaved work; its size, place and
   maximised state are kept in the config.
@@ -214,7 +225,7 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   project (`App::age_notices`); one with **Undo** (a deletion) stays 8 s. Warnings and
   errors stay until closed. After Export the done notice has the cart's path, in the
   system's separators, with **Show in folder** (through the launcher); when the emulator
-  can't start, the error has **BIOS...**.
+  can't start because the dumps' folder has gone, the error has **Use the open BIOS**.
 - **The status bar** (along the bottom): what is going on (**Building...** or **Starting
   the console...** with a spinner, **Playing**, **Ready**, or the count of problems or
   warnings, which opens and closes the problems panel), then the hint for what the pointer
@@ -457,6 +468,11 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   here: its frames, converted to shades as the build converts them, in a PNG beside it that
   the editor lays out, with the animations, origins, durations and frame events kept; the
   Aseprite file stays in the folder, unused.
+- **Changes from an agent** (`App::follow_journal`, phase 32): the same thread watches the
+  project's `.gcstudio/journal.jsonl`, which `gcs` writes a line to for each change. A new
+  line's files (new and removed ones too) reload as one step Undo takes back, its note said.
+  A window with unsaved work says so (`ID.unsaved` beside its instance files), and `gcs`
+  won't write the project then without `--force` (`docs/headless.md`, milestone 5).
 - **The import window** opens for a PNG or JPEG background, a PNG sprite sheet and a pasted
   picture (Ctrl+V: a sprite in a sprite's view, else a background), before anything is added.
   The picture (left) and how the cart shows it (right) change together. **Size** (one screen,
@@ -965,9 +981,9 @@ where it stands to there and back, still turned back early by walls. Selected, t
 draws the route, the actor faint at the far point and a gold handle on it; dragging the handle
 sets the facing (across or up and down, whichever is further; across only in a platformer)
 and the distance, 1-255 pixels (`model::set_patrol_end`, one undo step a drag).
-**Runs away from the player** is the `flee` movement.
+**Runs away from the player** is the `flee` movement (within 48 pixels; the inspector says so).
 
-**Noticing the player** (its own section) turns on `notice`: **Within** pixels (between their
+**Noticing the player** (its own section, open to start with) turns on `notice`: **Within** pixels (between their
 hitboxes), **Then it** (chases the player, runs away, stops where it is, wanders, patrols or
 flies), **Only sees what's in front of it**, **Twice as fast once it has seen them** and
 **Gives up when they get away, and goes back** (on by default). The canvas shades where it
@@ -982,7 +998,8 @@ corner, up to 16, and **Remove the last** takes one off (at least one stays). **
 from the last point straight back to the start; off, back the way it came. The canvas draws
 the path from the actor through each point, the actor faint and numbered at each, and the
 handles drag them as a patrol's far point drags (`model::set_path_point`). Another movement
-keeps the points (drawn fainter), for a Set movement event's path.
+keeps the points but takes them off the canvas, unless a Set movement event in the scene sends
+the actor along them (`model::walks_path`): then they are drawn fainter.
 
 **Set movement** (Actors events): the actor (not the player), **Movement** (any but the moving
 platform), **Change its speed** (off: the speed it has), and a patrol's **Between two points**
@@ -1005,11 +1022,13 @@ go to if B gives up or the link is lost (**Stay here**: none), **Back to one pla
 **Play two** (Game menu, Ctrl+F5) plays the game on two consoles joined by a cable, side by
 side, player 1's on the left (`play::advance_two`, COMplete's `PairClock` and `Cable`). Each
 starts its cart alone; once both play, player 2's console runs a few frames on its own (so
-the two aren't twins) and the cable goes in. Player 1 has the usual keys, player 2 I J K L,
-U (A), O (B), Y (C), P (D) and Backspace (Pause); the mouse taps the screen it is on. Player
-1's console is the one heard and watched, and there is no script trace. Restart plays two
+the two aren't twins) and the cable goes in. The keyboard plays the console last clicked
+(`play_focus`, player 1's to start with; its screen has a border), as in COMplete, and the mouse
+taps the screen it is on. Game controllers (`pads.rs`, gilrs; opened by `main.rs`, so tests never
+see real ones) play too: the first player 1's console, the second player 2's, and in Play every
+one plays the one console. Player 1's console is the one heard and watched, and there is no script trace. Restart plays two
 again. A game without link play gets a notice that each console plays alone.
-`tests/editor/link.rs` makes the events and expressions, builds the project with the link
+`tests/editor/views.rs` presses keys and pretend controllers for both. `tests/editor/link.rs` makes the events and expressions, builds the project with the link
 bank, and links two consoles as Play two runs them; `keys.rs` runs Ctrl+F5.
 
 ### HUD (phase 27, milestone 4)

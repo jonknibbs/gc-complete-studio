@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 fn screen(p: &Project, name: &str) -> Vec<u8> {
     let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{name}: {:?}", f.errors));
-    let mut c = Console::new(&BiosChoice::find(None), &b.rom).unwrap();
+    let mut c = Console::new(&BiosChoice::dumps_if_found(), &b.rom).unwrap();
     while !c.launched() {
         c.launch_step();
     }

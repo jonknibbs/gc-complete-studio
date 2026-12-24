@@ -1,0 +1,21 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "backgrounds/dungeon_crypt",
+  "name": "Dungeon crypt",
+  "kind": "background",
+  "tags": [
+    "top-down",
+    "dungeon"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "dungeon_crypt.flat.png": "backgrounds/dungeon_crypt.flat.png",
+    "dungeon_crypt.ly_floor.png": "backgrounds/dungeon_crypt.layers/ly_floor.png",
+    "dungeon_crypt.ly_walls_and_dais.png": "backgrounds/dungeon_crypt.layers/ly_walls_and_dais.png",
+    "dungeon_crypt.ly_coffins_and_candles.png": "backgrounds/dungeon_crypt.layers/ly_coffins_and_candles.png",
+    "dungeon_crypt.json": "backgrounds/dungeon_crypt.json"
+  }
+}

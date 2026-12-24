@@ -105,6 +105,13 @@ fn symbols(p: &Project, r: &mut Report) -> Option<Symbols> {
     if nflag > engine::ram::MAX_FLAGS {
         r.error("project.json", format!("{nflag} flags is more than {}", engine::ram::MAX_FLAGS));
     }
+    // A scene's index is a byte, and an object's room keeps the two highest for "carried" and
+    // "out of the world" (OB_CARRIED, OB_GONE).
+    let most = engine::ram::OB_GONE as usize;
+    if p.scenes.len() > most {
+        r.error("project.json", format!("{} scenes is more than {most}", p.scenes.len()));
+        return None;
+    }
     for s in &p.scenes {
         add(r, &s.file, &s.id, Sym::Scene(format!("g_sc_{}", s.id)));
         for (i, (id, _)) in s.vars.iter().enumerate() {
@@ -886,13 +893,17 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
     g.anims = names.anims.clone();
     g.signals = names.signals.clone();
     g.player_sprite = p.player_sprite.clone();
+    g.player_speed = p.player_speed;
     for s in &p.sprites {
-        g.sprite_anims.insert(s.id.clone(), s.anims.iter().map(|a| a.name.clone()).collect());
+        g.sprite_anims.insert(s.id.clone(), s.anims.iter().map(|a| (a.name.clone(), a.ends())).collect());
         g.sprite_boxes.insert(s.id.clone(), (s.hitbox.2, s.hitbox.3));
     }
     for s in &p.scenes {
         for a in &s.actors {
             g.actor_sprites.insert(a.id.clone(), a.sprite.clone());
+            // As the scene's init sets it: a static one that moves on noticing the player too.
+            let moves = a.notice.as_ref().is_some_and(|n| n.movement != MoveKind::Static);
+            g.actor_speeds.insert(a.id.clone(), if a.speed == 0 && moves { project::DEFAULT_MOVE_SPEED } else { a.speed });
             if !a.path.is_empty() {
                 g.actor_paths.insert(a.id.clone());
             }

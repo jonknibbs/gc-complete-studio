@@ -73,11 +73,15 @@ pub struct Gen<'a> {
     pub signals: BTreeMap<String, u8>,
     /// Each sprite's animation names, each scene actor's sprite and the player's, to check
     /// that an actor has the animation a script plays.
-    pub sprite_anims: HashMap<String, Vec<String>>,
+    /// With each animation, whether it ends (once or hold).
+    pub sprite_anims: HashMap<String, Vec<(String, bool)>>,
     pub actor_sprites: HashMap<String, String>,
     /// The scene actors with a path (`movement.points`), which a Set movement event can
     /// send along it.
     pub actor_paths: HashSet<String>,
+    /// Each scene actor's own speed and the player's (8.8), for a Set speed without one.
+    pub actor_speeds: HashMap<String, u16>,
+    pub player_speed: u16,
     pub player_sprite: String,
     /// Each sprite's hitbox width and height (a menu's cursor actor is centred by it).
     pub sprite_boxes: HashMap<String, (i32, i32)>,
@@ -159,6 +163,8 @@ impl<'a> Gen<'a> {
             sprite_anims: HashMap::new(),
             actor_sprites: HashMap::new(),
             actor_paths: HashSet::new(),
+            actor_speeds: HashMap::new(),
+            player_speed: 0,
             player_sprite: String::new(),
             sprite_boxes: HashMap::new(),
             launch_sprites: HashMap::new(),
@@ -663,8 +669,19 @@ impl Sc<'_, '_, '_> {
                 let a = self.actor(&an)?;
                 let name_n = e.req("animation")?;
                 let name = name_n.str()?;
-                if let Some(sprite) = self.sprite_of(&an)?
-                    && !self.g.sprite_anims.get(&sprite).is_some_and(|l| l.iter().any(|x| x == name))
+                let sprite = self.sprite_of(&an)?;
+                let has = |ending: bool| sprite.as_ref().and_then(|s| self.g.sprite_anims.get(s)).is_some_and(|l| l.iter().any(|x| x.0 == name && (x.1 || !ending)));
+                if e.opt_bool("optional", false)? {
+                    // Left out unless the sprite has it, and it ends: one going round would
+                    // keep the actor from standing and walking.
+                    if sprite.is_none() {
+                        return Err(an.err("a custom script can't tell whose animation to skip: name the actor"));
+                    }
+                    if !has(true) {
+                        return Ok(());
+                    }
+                } else if let Some(sprite) = &sprite
+                    && !has(false)
                 {
                     return Err(name_n.err(format!("sprite \"{sprite}\" has no animation \"{name}\"")));
                 }
@@ -680,8 +697,12 @@ impl Sc<'_, '_, '_> {
                 self.b(a);
             }
             "actor.set_speed" => {
-                let a = self.actor(&e.req("actor")?)?;
-                let s = crate::project::speed(&e.req("speed")?)?;
+                let an = e.req("actor")?;
+                let a = self.actor(&an)?;
+                let s = match e.get("speed") {
+                    Some(s) => crate::project::speed(&s)?,
+                    None => self.own_speed(&an)?,
+                };
                 self.op("ASPEED", 0);
                 self.b(a);
                 self.w(format!("${s:04X}"));
@@ -729,6 +750,18 @@ impl Sc<'_, '_, '_> {
                     self.w(format!("g_path_{id}"));
                 }
             }
+            "actor.stop_hits" => {
+                // In no group, hit by none, with no hit or stomped script.
+                let a = self.actor(&e.req("actor")?)?;
+                self.op("AHIT", 0);
+                self.b(a);
+                self.b("0");
+                self.b("0");
+                self.w("0");
+                self.w("0");
+            }
+            "player.hold" => self.op("LOCK", 0),
+            "player.release" => self.op("UNLOCK", 0),
             "actor.remove" => {
                 let an = e.req("actor")?;
                 let a = self.actor(&an)?;
@@ -1418,6 +1451,20 @@ impl Sc<'_, '_, '_> {
                 _ => return Err(n.err(format!("\"{id}\" is not an actor"))),
             },
         })
+    }
+
+    /// The speed an actor has before scripts change it (8.8): its scene's, or the player's.
+    fn own_speed(&self, n: &N) -> Result<u16, String> {
+        let id = match n.str()? {
+            "$player" | "$player2" => return Ok(self.g.player_speed),
+            "$self" => match (self.cx.actor, self.cx.custom) {
+                (_, Some(_)) => return Err(n.err("a custom script can't tell whose own speed to go back to: name the actor, or give a speed")),
+                (None, None) => return Ok(self.g.player_speed),
+                (Some(id), None) => id,
+            },
+            id => id,
+        };
+        self.g.actor_speeds.get(id).copied().ok_or_else(|| n.err(format!("\"{id}\" has no speed of its own: give one")))
     }
 
     /// The sprite of the actor an actorRef names, when the compiler can tell (not `$self`

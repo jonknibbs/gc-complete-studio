@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "backgrounds/grassy_hills",
+  "name": "Grassy hills",
+  "kind": "background",
+  "tags": [
+    "platformer",
+    "outdoors"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "grassy_hills.flat.png": "backgrounds/grassy_hills.flat.png",
+    "grassy_hills.ly_sky.png": "backgrounds/grassy_hills.layers/ly_sky.png",
+    "grassy_hills.ly_ground_and_ledges.png": "backgrounds/grassy_hills.layers/ly_ground_and_ledges.png",
+    "grassy_hills.json": "backgrounds/grassy_hills.json"
+  }
+}

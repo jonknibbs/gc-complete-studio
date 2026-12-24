@@ -45,11 +45,12 @@ fn on(h: &Harness<App>, x: i64, y: i64) -> Pos2 {
     r.min + vec2(((x - ax) as f32 + 0.5) * z, ((y - ay) as f32 + 0.5) * z)
 }
 
+/// Press and release a frame apart. No `run` between them: a frame is 0.25 s here, and one
+/// more for a background build finishing makes the press too long to be a click (0.8 s).
 fn click(h: &mut Harness<App>, x: i64, y: i64) {
     let p = on(h, x, y);
     h.event(Event::PointerMoved(p));
     h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
-    h.run();
     h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
     h.run();
 }
@@ -159,7 +160,6 @@ fn a_stamp_paints_its_walls_into_the_scene_shown() {
     let cell = h.get_by_label("The stamp's walls").rect().center();
     h.event(Event::PointerMoved(cell));
     h.event(Event::PointerButton { pos: cell, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
-    h.run();
     h.event(Event::PointerButton { pos: cell, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
     h.run();
     shot(&mut h, "walls-menu");
@@ -256,6 +256,9 @@ fn the_pattern_brush_paints_the_pattern_lined_up() {
     h.run();
     assert_eq!(h.state().background_ui().unwrap().paint.tool, gc_editor::paint::Tool::PatternBrush);
     assert!(h.query_by_label("Search the stamps").is_some(), "the palette is beside the picture");
+    // The library's grass, below the sets before it: scrolled to first.
+    h.get_by_label("Grass, in the library").scroll_to_me();
+    h.run();
     h.get_by_label("Grass, in the library").click();
     h.run();
     h.get_by_label("Brush size 16").click();

@@ -1,0 +1,35 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_bed",
+  "name": "Bed",
+  "source": "sprites/bed.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -8,
+    "y": -22,
+    "w": 16,
+    "h": 22
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 24
+            },
+            "origin": {
+              "x": 8,
+              "y": 24
+            },
+            "duration": 255
+          }
+        ]
+      }
+    }
+  }
+}
