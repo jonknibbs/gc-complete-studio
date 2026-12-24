@@ -257,7 +257,7 @@ A walk-around scene has its own pieces, under the same **Add to the scene**:
 
 The player and their enemies play **hurt** when they're hit, as they flash, and **die** at the
 end, if their sprites have those animations and they play once or hold on their last frame.
-The library's heroes and all its enemies have both. For a sprite of your own, draw them under those
+The library's heroes, its ship and all its enemies have both. For a sprite of your own, draw them under those
 names. While an enemy dies it can't hurt anyone, and the player is held still until the
 **Game over** card.
 

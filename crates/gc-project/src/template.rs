@@ -1865,6 +1865,57 @@ mod tests {
         }
     }
 
+    /// The Shmup starter's ship: thrown about and flashing when hit, still flying; blown up at
+    /// the last life, neither flying nor firing, then the card.
+    #[test]
+    fn the_ship_is_hurt_then_blows_up() {
+        use gc_core::button::{A, LEFT, UP};
+        let p = crate::starter::new_game("T", crate::starter::Starter::Shmup);
+        let sc = crate::model::project_json(&p)["start"]["scene"].as_str().unwrap().to_owned();
+        // The raider held still, in the ship's way.
+        let p = crate::model::update_scene(&p, &sc, |s| {
+            let a = s["actors"].as_object_mut().unwrap().values_mut().find(|a| a["name"] == "Enemy").unwrap();
+            crate::model::set_movement(a, "static");
+            (a["x"], a["y"]) = (100.into(), 266.into());
+        });
+        let lives = lives_var(&p).unwrap().0;
+        let last = add_events(&p, &sc, "init", vec![json!({ "id": "", "type": "var.set", "var": lives, "value": 1 })], false);
+        let hit = |p: &Project| {
+            let mut g = Game::start(p);
+            let flying = g.anim(0);
+            g.sys.input_mut().buttons = UP;
+            for _ in 0..60 {
+                if g.flash(0) != 0 {
+                    break;
+                }
+                g.frames(1);
+            }
+            assert_ne!(g.flash(0), 0, "it was hit");
+            (g, flying)
+        };
+        let (mut g, flying) = hit(&p);
+        let hurt = g.anim(0);
+        assert_ne!(hurt, flying);
+        let x = g.xy().0;
+        g.hold(LEFT, 10);
+        assert!(g.xy().0 < x, "it still flies");
+        g.frames(80);
+        assert_eq!((g.anim(0), g.flash(0)), (flying, 0));
+
+        let (mut g, _) = hit(&last);
+        let scene = |g: &Game| (g.sys.peek(g.label("cur_scene")), g.sys.peek(g.label("cur_scene") + 1));
+        let (room, at) = (scene(&g), g.xy());
+        g.sys.input_mut().buttons = LEFT | A;
+        let shots = |g: &Game| (1..16).filter(|k| g.actor_flags(*k) & 1 != 0).count();
+        let before = shots(&g);
+        let (anims, _) = g.watch(0, 24);
+        assert!(!anims.contains(&hurt) && !anims.contains(&flying), "blowing up: {anims:?}");
+        assert_eq!((g.xy(), shots(&g), scene(&g)), (at, before, room), "neither flying nor firing");
+        g.sys.input_mut().buttons = 0;
+        g.frames(80);
+        assert_ne!(scene(&g), room, "then the card");
+    }
+
     /// The kits' animations are skipped for a sprite without them: the game builds and plays.
     #[test]
     fn a_player_without_the_animations_still_plays() {

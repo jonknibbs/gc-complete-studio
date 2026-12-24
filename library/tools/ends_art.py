@@ -1,4 +1,4 @@
-"""The enemies' `hurt` and `die` animations, made from their standing pictures: eyes shut and
+"""The enemies' and the ship's `hurt` and `die` animations, made from their standing pictures: eyes shut and
 knocked out of shape, then an end that suits each. (The slime's and the heroes' are drawn in
 sprites_art.py.)"""
 
@@ -140,10 +140,14 @@ def _ends(name, f, burst):
         base = _keep(a, lambda x, y: y >= 14)
         return hurt, [paste([list(r) for r in base], shift(head, 0, 5), 0, 0),
                       _squash(_floor(head), 5), _squash(_floor(head), 3)]
-    if name == 'Raider':
+    if name in ('Raider', 'Ship'):
         # Thrown off its line, then blown up.
         hurt = [shift([r], 1 if y < 6 else -1 if y > 10 else 0, 0)[0] for y, r in enumerate(a)]
-        return hurt, burst
+        if name == 'Raider':
+            return hurt, burst
+        # The ship's first burst is bright, to show on the black of space.
+        lit = _patch(hurt, (4, 4, ["1..11..1", ".1.11.1.", "..1111..", "11111111", "11111111", "..1111..", ".1.11.1.", "1..11..1"]))
+        return hurt, [lit] + burst[1:]
     if name == 'Stone golem':
         shut = _patch(b, (13, 10, ["#22##2", "2#22#2", "22##22", "2#22#2", "#2222#"]))
         crack = ["#......", ".#.....", ".##....", "...#...", "..#....", "...##..", ".....#."]
@@ -160,12 +164,12 @@ def _ends(name, f, burst):
 
 
 def add(assets, durations, loops):
-    """Give every enemy without them its `hurt` and `die`."""
+    """Give the ship, and every enemy without them, its `hurt` and `die`."""
     burst = next(a for a in assets if a['name'] == 'Explosion')['anims']
     burst = next(iter(next(iter(burst.values())).values()))
     for a in assets:
         name = a['name']
-        if a['kind'] != 'enemy' or 'hurt' in a['anims']:
+        if (a['kind'] != 'enemy' and name != 'Ship') or 'hurt' in a['anims']:
             continue
         # Its first animation, before _finish names it, in the same facings (so the ones drawn
         # side on turn round).
@@ -176,5 +180,5 @@ def add(assets, durations, loops):
         a['anims']['hurt'] = {facing: [hurt]}
         a['anims']['die'] = {facing: list(die)}
         durations[(name, 'hurt')] = 14
-        durations[(name, 'die')] = [6] * len(die) if name == 'Raider' else [8] * (len(die) - 1) + [14]
+        durations[(name, 'die')] = [6] * len(die) if name == 'Raider' else [6, 6, 8, 16] if name == 'Ship' else [8] * (len(die) - 1) + [14]
         loops[(name, 'hurt')], loops[(name, 'die')] = 'once', 'hold'

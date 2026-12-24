@@ -746,13 +746,13 @@ mod tests {
         }
     }
 
-    /// Every enemy, and the heroes, have the animations the kits play: `hurt`, once, and `die`,
+    /// Every enemy, and the players (the heroes and the ship), have the animations the kits play: `hurt`, once, and `die`,
     /// held, so an end that never comes can't leave a script waiting.
     #[test]
-    fn enemies_and_heroes_can_be_hurt_and_die() {
+    fn enemies_and_players_can_be_hurt_and_die() {
         let all = assets();
-        let who: Vec<_> = all.iter().filter(|a| !a.mine && (a.id.starts_with("sprites/enemies/") || a.id.starts_with("sprites/characters/hero"))).collect();
-        assert!(who.len() >= 18, "{}", who.len());
+        let who: Vec<_> = all.iter().filter(|a| !a.mine && (a.id.starts_with("sprites/enemies/") || a.id.starts_with("sprites/characters/hero") || a.id == "sprites/characters/ship")).collect();
+        assert!(who.len() >= 19, "{}", who.len());
         for a in who {
             let sprite: Value = serde_json::from_slice(&bytes(a, a.files.iter().find(|(f, _)| f.ends_with(".json")).unwrap().0.as_str()).unwrap()).unwrap();
             assert_eq!((&sprite["animations"]["hurt"]["loop"], &sprite["animations"]["die"]["loop"]), (&"once".into(), &"hold".into()), "{}", a.id);
