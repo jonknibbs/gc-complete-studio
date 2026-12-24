@@ -49,8 +49,27 @@ WAVE_ENV = 16                   ; instrument offsets
 WAVE_LEVELS = 17
 
 ; Each tick: step every player, then drive the three channels.
+; With nothing playing and the channels already off (SGC, which the last tick with something
+; to play left as it is), there is nothing to do.
 sd_tick:
-        push MMU4
+        mov r4, SGC
+        cmp r4, #0
+        br nz, .on
+        movw rr0, players
+        movw rr2, players + PL_SIZE
+        orw rr0, rr2
+        movw rr2, players + 2 * PL_SIZE
+        orw rr0, rr2
+        movw rr2, players + 3 * PL_SIZE
+        orw rr0, rr2
+        movw rr2, players + 4 * PL_SIZE
+        orw rr0, rr2
+        movw rr2, players + 5 * PL_SIZE
+        orw rr0, rr2
+        cmpw rr0, #0
+        br nz, .on
+        ret
+.on:    push MMU4
         call .tick
         pop MMU4
         ret

@@ -447,6 +447,11 @@ check_keys:
         or r0, menu_open
         cmp r0, #0
         br nz, .out
+        mov r0, pad_new         ; nothing newly pressed: no slot to look at
+        mov r1, pad2_new
+        or r0, r1
+        cmp r0, #0
+        br z, .out
         push r6
         movw rr12, #keys
         mov r6, #1              ; the slot + 1
@@ -874,6 +879,43 @@ bg_view:
 .rows:  mov r3, r4
         sub r3, r1
 bg_blit:
+        movw rr8, cam_x         ; nearly every rectangle lies in one block: one piece, straight
+        add r9, r0              ;   there (one that ends on the block's edge goes the long way)
+        adc r8, #0
+        mov r7, r8              ; its block's column, and x in the block
+        mov DMY1, r9
+        add r9, r2
+        br c, .pieces
+        movw rr8, cam_y         ; its row, and y
+        add r9, r1
+        adc r8, #0
+        mov DMX1, r9
+        add r9, r3
+        br c, .pieces
+        mov DMX2, r1            ; DMA x is screen y, DMA y is screen x
+        mov DMY2, r0
+        dec r3
+        mov DMDX, r3
+        dec r2
+        mov DMDY, r2
+        mov r9, r8              ; bg_blocks[row * bg_cols + column]
+        clr r8
+        mov r4, bg_cols
+        mult rr8, r4
+        add r9, r7
+        adc r8, #0
+        movw rr2, bg_blocks
+        addw rr8, rr2
+        mov r4, @rr8
+        mov DMBR, r4
+        mov r4, #PALETTE
+        call pal_fx
+        mov DMPL, r4
+        mov r4, bl_page
+        mov DMVP, r4
+        mov r7, #DMC_OPAQUE
+        jmp dma_go
+.pieces:
         mov bl_x, r0
         mov bl_w, r2
         mov bl_y0, r1
@@ -1113,6 +1155,8 @@ scene_start:
         mov fr_cx, r0
         mov fr_cx+1, r0
         movw scene_trigs, rr2
+        mov r0, #$80            ; no box looked at in them yet (trig_mask)
+        mov trig_box, r0
         mov r1, (rr2)+          ; skip the triggers
         clr r0
         mult rr0, #TRIG_SIZE
@@ -1795,12 +1839,12 @@ box_grid:
 actor_hit:
         movw rr12, #actors
         mov r7, #MAX_ACTORS
-.a:     cmpw rr12, rr10
-        br z, .next
-        mov r4, A_FLAGS(rr12)
+.a:     mov r4, A_FLAGS(rr12)   ; most slots aren't solid: that first
         and r4, #F_ACTIVE | F_SOLID
         cmp r4, #F_ACTIVE | F_SOLID
         br nz, .next
+        cmpw rr12, rr10
+        br z, .next
         call box_overlaps
         cmp r4, #0
         br nz, .hit
@@ -2074,10 +2118,35 @@ check_triggers:
 .none:  ret
 
 ; rr10 = one bit per trigger (bit n: trigger n, at most 16) the player's hitbox overlaps.
+; Triggers don't move, so a box looked at last time (a player standing still) has the same
+; answer.
 trig_mask:
         movw rr10, #actors
         call actor_box
-        movw rr10, #0
+        movw rr0, box_x
+        movw rr2, trig_box
+        cmpw rr0, rr2
+        br nz, .look
+        movw rr0, box_y
+        movw rr2, trig_box+2
+        cmpw rr0, rr2
+        br nz, .look
+        movw rr0, box_w
+        movw rr2, trig_box+4
+        cmpw rr0, rr2
+        br nz, .look
+        movw rr10, trig_msk
+        ret
+.look:  movw rr0, box_x
+        movw trig_box, rr0
+        movw rr0, box_y
+        movw trig_box+2, rr0
+        movw rr0, box_w
+        movw trig_box+4, rr0
+        call .all
+        movw trig_msk, rr10
+        ret
+.all:   movw rr10, #0
         movw rr8, #1            ; this trigger's bit
         movw rr12, scene_trigs
         mov r7, (rr12)+
@@ -2529,10 +2598,10 @@ draw_page:
         movw @rr12, rr0
         movw rr10, #actors
         mov r5, #MAX_ACTORS
-.fa:    call rect_ptr
+        call rect_ptr
         clr r4
-        mov 2(rr12), r4
-        addw rr10, #ACTOR_SIZE
+.fa:    mov 2(rr12), r4
+        addw rr12, #ACTOR_SIZE
         dbnz r5, .fa
         clr r1                  ; every row of printed text, none to wipe
         mov r3, #SCREEN_H
@@ -2562,8 +2631,8 @@ draw_page:
 
 .dirty: movw rr10, #actors
         mov r5, #MAX_ACTORS
-.r:     call rect_ptr
-        mov r2, 2(rr12)
+        call rect_ptr           ; the first one's; the rest are a record apart
+.r:     mov r2, 2(rr12)
         cmp r2, #0
         br z, .rnext
         mov r0, 0(rr12)
@@ -2577,7 +2646,7 @@ draw_page:
         mov 2(rr12), r4
         call pt_mark            ; printed text there is drawn again
         call bg_blit
-.rnext: addw rr10, #ACTOR_SIZE
+.rnext: addw rr12, #ACTOR_SIZE
         dbnz r5, .r
         call pt_restore
 
@@ -3178,8 +3247,11 @@ actor_pal:
 
 ; r4 = 1 if the text box is open and screen rows r1 .. r1 + r4 - 1 reach into it.
 under_box:
-        add r4, r1
         push r0
+        mov r0, text_open       ; closed, as nearly always
+        cmp r0, #0
+        br z, .shut
+        add r4, r1
         mov r0, tb_top
         cmp r0, #0
         br z, .top
@@ -3192,6 +3264,7 @@ under_box:
         br nc, .clear
 .open:  mov r4, text_open
         ret
+.shut:  pop r0
 .clear: clr r4
         ret
 
