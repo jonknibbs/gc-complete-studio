@@ -1822,8 +1822,8 @@ plays for two and `examples/sticks` takes turns.
 
 ## Particles (phase 24, `engine/particles.s`)
 
-Milestone 0, the design, below (2026-12-22); milestones 1, bursts, and 2, emitters, weather and
-walls, after it, with what changed as they were built.
+Milestone 0, the design, below (2026-12-22); milestones 1, bursts, 2, emitters, weather and
+walls, and 3, pictures and the budget, after it, with what changed as they were built.
 
 Sparks, smoke, dust and weather, drawn by the engine without spending actors. Decided with
 the user: a pool of **16 particles**, and when it is full a new particle is **dropped** (an
@@ -1993,9 +1993,37 @@ where a tick ends is looked at, so one faster than 8 pixels a tick can pass a th
 that starts in a wall stays there (bounce) or ends (stop).
 
 The bank's code is 2,246 bytes (budgeted 2,560), its RAM 379 of 384, and particles now add 225
-bytes to the engine's banks. 16 particles cost about 60,400 cycles a frame, 65% of one (63%
-in milestone 1), so weather and bursts share both the pool and the frame: an effect with a long
+bytes to the engine's banks. 16 particles measure about 60,400 cycles a frame, 65% of one (63%
+in milestone 1), and ask for more, since they don't draw every vblank; so weather and bursts share both the pool and the frame: an effect with a long
 life and a short `every` fills the pool by itself, and bursts are then dropped.
+
+### Milestone 3: pictures and the budget (2026-12-24)
+
+The engine drew picture frames already; the compiler now makes them. A picture frame's
+pixels go in an image bank with the sprites' (once, however many frames have the same), and
+its `pa_frames` entry has the bank, its place there, its size and half its size back, as a
+square's. It isn't trimmed to its ink, so frames cut the same size stay in line. It is drawn
+transparent, pen 0 letting the background through, 1:1 (`PALETTE`), and costs what a square
+does.
+
+The effects' table shares the particle bank with the code: `particles::CODE_BYTES` (2,560)
+are kept for the code, which leaves 5,632 for 25 bytes an effect and 8 a frame, at most 256
+frames in a game (`PE_FR` is a byte) and 254 effects. More than that is a build error.
+
+**What a scene can have at once** (`particles::Load`, `compile::particle_loads`) is an
+estimate from its scripts, those of objects used in it and the custom scripts they call:
+
+- An emitter keeps alive a burst for each `every` ticks in its longest life, or its `count` of
+  bursts if that's fewer. For weather the life is the slowest fall through the view, if
+  that's shorter. Each emitter counts as if none were stopped; one started twice with the
+  same effect, actor and place is one. The 4 that make the most count.
+- Bursts count one at a time, the biggest: they are over quickly, and adding up every burst
+  in a scene's scripts would have every game with a few enemies over the pool.
+
+The build warns when there are more than 4 emitters, when the emitters fill the pool, when
+the biggest burst doesn't fit beside them, and when the particles (4,200 cycles each), the
+engine and the scene's actors, standing, pass 60% of a frame, where scenes start to slow
+down (`docs/cpu-costs.md`). Its scripts aren't counted: phase 34's budget will.
 
 ## Milestone 1 (2026-11-30)
 

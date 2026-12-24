@@ -1110,7 +1110,7 @@ pub fn import(n: &N) -> Result<Import, String> {
     Ok(out)
 }
 
-fn rect(n: &N) -> Result<(i32, i32, i32, i32), String> {
+pub(crate) fn rect(n: &N) -> Result<(i32, i32, i32, i32), String> {
     Ok((
         n.req("x")?.int_in(-32768, 32767)? as i32,
         n.req("y")?.int_in(-32768, 32767)? as i32,

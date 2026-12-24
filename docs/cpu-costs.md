@@ -191,7 +191,10 @@ frame (base 14,100).
 | 8x8 | 4,200 | 5% | 47,700 | 52% | 0.50 |
 
 These are a little above `tests/particles.rs`'s 3,600 a particle, which counts only the time
-inside the particle bank; here the interrupts that land while it runs count too.
+inside the particle bank; here the interrupts that land while it runs count too. With 8
+particles, which still draw a picture every vblank, the bank takes 4,100 (1x1) to 4,200 (8x8,
+square or picture) each; 16 don't keep up, so what they measure is less than they ask for.
+The build's estimate counts 4,200 each (`particles::CYCLES_EACH`).
 
 ## Not measured yet
 

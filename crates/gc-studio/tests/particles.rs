@@ -2,7 +2,8 @@
 //! point and at an actor, checked against `gc_studio::particles` (the editor's preview) tick
 //! for tick from the pool in RAM; drawn and restored on both pages, so the screen is the
 //! background and actors again when the last one dies, while the camera scrolls too; frozen
-//! while the text box is open; the pool full. Runs under the open BIOS (common::Run) and, for
+//! while the text box is open; the pool full. Then emitters, weather and walls (milestone 2),
+//! and pictures and the build's budget (milestone 3). Runs under the open BIOS (common::Run) and, for
 //! the screen, under the console's BIOS when its dumps are found (common::launch).
 
 mod common;
@@ -557,20 +558,25 @@ fn weather_that_cannot_fall_is_an_error() {
 /// return, a frame, for squares of `size`, on a still screen (each particle restored and drawn
 /// again every frame). Hardware numbers wait on the calibration ROM (docs/calibration.md).
 fn cost(size: u8) -> [f64; 4] {
+    cost_of(&format!(r#"{{ "shade": 3, "size": {size} }}"#), 16)
+}
+
+/// The same for `n` particles of one frame.
+fn cost_of(frame: &str, n: u8) -> [f64; 4] {
     let fx = format!(
-        r#"{{ "format": "gcs-particles", "version": 1, "id": "fx_m", "name": "M",
-  "shape": {{ "frames": [{{ "shade": 3, "size": {size} }}] }}, "burst": 16, "spread": 32, "speed": 0.25, "life": 255 }}"#
+        r#"{{ "format": "gcs-particles", "version": 1, "id": "fx_m", "name": "M", "source": "particles/leaves.png",
+  "shape": {{ "frames": [{frame}] }}, "burst": {n}, "spread": 32, "speed": 0.25, "life": 255 }}"#
     );
     let events = r#"{ "id": "d", "type": "control.wait", "ticks": 60 },
         { "id": "b", "type": "particles.burst", "effect": "fx_m", "x": 100, "y": 80 }"#;
-    let b = compiled(&with_effects(events, &[&fx]));
+    let b = compiled(&with_leaves(events, &[&fx]));
     let bank = b.sym.lines().find(|l| l.ends_with(" pa_tick")).map(|l| u8::from_str_radix(&l[..2], 16).unwrap()).unwrap();
     let entries: Vec<u16> = ["pa_tick", "pa_forget", "pa_restore", "pa_draw"].iter().map(|n| b.label(n).unwrap()).collect();
     let mut sys = common::launch(&b.rom, |sys| sys.set_dma_timing(true));
     for _ in 0..200 {
         sys.run_frame();
     }
-    assert_eq!(sys.peek(POOL + P_SIZE * PA_MAX as u16 + 2), 16, "16 alive");
+    assert_eq!(sys.peek(POOL + P_SIZE * PA_MAX as u16 + 2), n, "all alive");
     let mut spent = [0u64; 4];
     let mut open: Option<(usize, u16, u64)> = None;
     let frames = 120;
@@ -607,4 +613,201 @@ fn what_16_particles_cost() {
         );
         assert!(all < vblank, "16 particles take {all:.0} cycles a frame");
     }
+}
+
+/// Two 8x8 pictures side by side: an L of three shades, unlike any way it's turned over, and
+/// a small dark cross.
+fn leaves() -> Pens {
+    let l = ["3.......", "3.......", "32......", "32......", "321.....", "321.....", "32222222", "33333333"];
+    let x = ["........", "...3....", "...3....", ".33333..", "...3....", "...3....", "........", "........"];
+    let pen = |c: u8| if c == b'.' { 0 } else { c - b'0' };
+    Pens { w: 16, h: 8, px: (0..8).flat_map(|y| l[y].bytes().chain(x[y].bytes()).map(pen).collect::<Vec<_>>()).collect() }
+}
+
+/// A still leaf: its first picture for 30 ticks, then its second.
+const LEAF: &str = r#"{ "format": "gcs-particles", "version": 1, "id": "fx_leaf", "name": "Leaf",
+  "source": "particles/leaves.png",
+  "shape": { "frames": [{ "rect": { "x": 0, "y": 0, "w": 8, "h": 8 } }, { "rect": { "x": 9, "y": 1, "w": 5, "h": 5 } }], "ticks": 30 },
+  "speed": 0, "life": 250 }"#;
+
+fn with_leaves(events: &str, effects: &[&str]) -> MemFiles {
+    let mut f = with_effects(events, effects);
+    f.0.insert("particles/leaves.png".into(), encode_png(&leaves(), true));
+    f
+}
+
+/// The screen with nothing on it, with a picture's inked pixels drawn at (x, y), cut at its edges.
+fn drawn_at(bg: u8, ink: &dyn Fn(u8) -> u8, pictures: &[(&Pens, i32, i32)]) -> Vec<u8> {
+    let mut v = vec![bg; 200 * 160];
+    for (p, x, y) in pictures {
+        for (i, &pen) in p.px.iter().enumerate() {
+            let (px, py) = (x + (i % p.w) as i32, y + (i / p.w) as i32);
+            if pen != 0 && (0..200).contains(&px) && (0..160).contains(&py) {
+                v[py as usize * 200 + px as usize] = ink(pen);
+            }
+        }
+    }
+    v
+}
+
+#[test]
+fn pictures_are_drawn_the_right_way_up_and_cut_at_the_edges() {
+    // In the open, and over each edge of the screen.
+    let at = [(100, 80), (1, 40), (198, 60), (50, 2), (70, 158)];
+    let burst: Vec<String> = at.iter().enumerate().map(|(i, (x, y))| format!(r#"{{ "id": "b{i}", "type": "particles.burst", "effect": "fx_leaf", "x": {x}, "y": {y} }}"#)).collect();
+    let b = compiled(&with_leaves(&later(&burst.join(", ")), &[LEAF]));
+    let (l, x) = (leaves().crop(0, 0, 8, 8), leaves().crop(9, 1, 5, 5));
+    let mut r = Run::start(&b);
+    while r.var("v_a") == -1 {
+        r.frames(1);
+    }
+    let bg = r.sys.framebuffer()[0];
+    for (wait, p, name) in [(12, &l, "leaf"), (40, &x, "cross")] {
+        r.frames(wait);
+        r.shot(&format!("particles-{name}"));
+        let half = (p.w / 2) as i32;
+        let pictures: Vec<_> = at.iter().map(|&(x, y)| (p, x - half, y - half)).collect();
+        // What each pen shows as: read where the first picture has it, then held to everywhere.
+        let ink = |pen: u8| {
+            let i = p.px.iter().position(|&q| q == pen).unwrap();
+            r.sys.framebuffer()[(80 - half as usize + i / p.w) * 200 + 100 - half as usize + i % p.w]
+        };
+        let want = drawn_at(bg, &ink, &pictures);
+        let differ = r.sys.framebuffer().iter().zip(&want).filter(|(a, b)| a != b).count();
+        assert_eq!(differ, 0, "{name}: {differ} pixels differ");
+        assert!(want.iter().filter(|&&p| p != bg).count() > 20, "{name}: inked");
+    }
+    // The background again after them.
+    r.frames(260);
+    assert!(r.sys.framebuffer().iter().all(|&p| p == bg));
+}
+
+#[test]
+fn pictures_go_in_the_cart_once_and_only_with_particles() {
+    let burst = r#"{ "id": "b", "type": "particles.burst", "effect": "fx_leaf", "x": 9, "y": 9 }"#;
+    let one = compiled(&with_leaves(burst, &[LEAF]));
+    let two = compiled(&with_leaves(burst, &[LEAF, &LEAF.replace("fx_leaf", "fx_other")]));
+    let frames = |b: &gc_studio::Build| -> Vec<String> {
+        b.source.lines().skip_while(|l| !l.starts_with("pa_frames:")).skip(1).take_while(|l| l.contains(".db")).map(str::to_owned).collect()
+    };
+    let (one, two) = (frames(&one), frames(&two));
+    assert_eq!((one.len(), two.len()), (2, 4));
+    assert_eq!((&two[..2], &two[2..]), (&one[..], &one[..]), "the same pictures, the same place");
+    // Nothing starts it: no particle bank, and no error.
+    assert!(!compiled(&with_leaves("", &[LEAF])).source.contains("pa_frames"));
+}
+
+#[test]
+fn pictures_that_cannot_be_used_are_errors() {
+    let err = |from: &str, to: &str| {
+        let fx = LEAF.replace(from, to);
+        assert_ne!(fx, LEAF, "{from}");
+        errors_of(&with_leaves("", &[&fx]))
+    };
+    let e = err(r#""w": 8"#, r#""w": 9"#);
+    assert!(e.contains("9x8: a particle is at most 8x8"), "{e}");
+    let e = err(r#""x": 9"#, r#""x": 12"#);
+    assert!(e.contains("frames[1]") && e.contains("outside the 16x8 image"), "{e}");
+    let e = err("leaves.png", "none.png");
+    assert!(e.contains("particles/none.png"), "{e}");
+    let e = err(r#""source": "particles/leaves.png","#, "");
+    assert!(e.contains("needs the image"), "{e}");
+    let e = err("leaves.png", "leaves.aseprite");
+    assert!(e.contains("sourceFrame"), "{e}");
+    let e = err(r#"{ "rect": { "x": 9"#, r#"{ "shade": 1, "size": 2, "rect": { "x": 9"#);
+    assert!(e.contains("not both"), "{e}");
+    // More frames than the particle bank's table numbers.
+    let many = vec![r#"{ "shade": 3, "size": 1 }"#; 257].join(", ");
+    let e = errors_of(&with_effects("", &[&format!(r#"{{ "format": "gcs-particles", "version": 1, "id": "fx_l", "name": "L", "shape": {{ "frames": [{many}] }} }}"#)]));
+    assert!(e.contains("257 frames; a game has at most 256"), "{e}");
+}
+
+/// The warnings of a build, as lines.
+fn warnings(b: &gc_studio::Build) -> String {
+    b.warnings.iter().map(|w| w.to_string()).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn the_budget_counts_what_a_scene_can_have_at_once() {
+    let usage = |b: &gc_studio::Build| (b.usage.particles, b.usage.particle_limit, b.usage.emitters, b.usage.emitter_limit);
+    // None: no pool.
+    assert_eq!(usage(&compiled(&with_effects("", &[SPARK]))), (0, 0, 0, 0));
+    // Bursts count one at a time, the biggest.
+    let burst = |id: &str, fx: &str| format!(r#"{{ "id": "{id}", "type": "particles.burst", "effect": "{fx}", "x": 9, "y": 9 }}"#);
+    let b = compiled(&with_effects(&format!("{}, {}", burst("a", "fx_spark"), burst("b", "fx_dot")), &[SPARK, DOT]));
+    assert_eq!(usage(&b), (8, PA_MAX, 0, EM_MAX));
+    assert_eq!(warnings(&b), "");
+    // Smoke: 2 puffs every 7 ticks living up to 35 is 10 at once. The same one twice is one
+    // emitter; at another place, another.
+    let emit = |id: &str, x: u8| format!(r#"{{ "id": "{id}", "type": "particles.emit", "effect": "fx_smoke", "x": {x}, "y": 90 }}"#);
+    let smoke = |events: &[String]| compiled(&with_effects(&events.join(", "), &[SMOKE, SPARK]));
+    let b = smoke(&[emit("a", 10), emit("b", 10)]);
+    assert_eq!(usage(&b), (10, PA_MAX, 1, EM_MAX));
+    let b = smoke(&[emit("a", 10), burst("c", "fx_spark")]);
+    assert_eq!(usage(&b), (18, PA_MAX, 1, EM_MAX));
+    assert!(warnings(&b).contains("a burst of 8 may lose some"), "{}", warnings(&b));
+    let b = smoke(&[emit("a", 10), emit("b", 20)]);
+    assert_eq!(usage(&b), (20, PA_MAX, 2, EM_MAX));
+    assert!(warnings(&b).contains("keep 20 particles alive at once and there is room for 16"), "{}", warnings(&b));
+    let b = smoke(&[emit("a", 10), emit("b", 20), emit("c", 30), emit("d", 40), emit("e", 50)]);
+    assert_eq!(usage(&b), (40, PA_MAX, 5, EM_MAX), "4 of the 5 run");
+    assert!(warnings(&b).contains("5 particle emitters; 4 run at once"), "{}", warnings(&b));
+    // A full pool is most of a frame: it warns that the game may slow down.
+    assert!(warnings(&b).contains("may slow down"), "{}", warnings(&b));
+}
+
+#[test]
+fn the_most_an_emitter_keeps_alive_is_what_the_preview_finds() {
+    // Few enough that the pool never drops one.
+    let slow_snow = SNOW.replace(r#""every": 6"#, r#""every": 30"#);
+    let count = SMOKE.replace(r#""count": 6"#, r#""count": 3"#);
+    for json in [SMOKE, TRAIL, &count, &slow_snow] {
+        let fx = [effect(json)];
+        let mut m = Pool::default();
+        m.emit(&fx, 0, 100, 90);
+        let mut most = 0;
+        for _ in 0..2000 {
+            m.tick(&fx, &OPEN, false);
+            most = most.max(m.alive());
+        }
+        let estimate = fx[0].kept_alive();
+        assert_eq!(m.drop, 0);
+        assert!(most <= estimate && estimate <= most + fx[0].burst as usize * 2, "{}: {most} in the preview, {estimate} estimated", fx[0].id);
+    }
+}
+
+#[test]
+fn the_builds_estimate_of_a_scenes_particles() {
+    // 8, which still draw a picture every vblank (16 don't, so they'd measure low).
+    let measured = cost_of(r#"{ "rect": { "x": 0, "y": 0, "w": 8, "h": 8 } }"#, 8).iter().sum::<f64>();
+    let estimate = (8 * particles::CYCLES_EACH) as f64;
+    eprintln!("8 pictures of 8x8: {measured:.0} cycles a frame, {estimate:.0} estimated");
+    assert!((measured - estimate).abs() < 0.1 * estimate, "measured {measured:.0}, estimated {estimate:.0}");
+}
+
+/// Pictures drawn in Aseprite make the same cart as the same ones in a PNG.
+#[test]
+fn aseprite_pictures_compile_like_png_ones() {
+    use gc_studio::aseprite::write::{CelSpec, file};
+    let burst = r#"{ "id": "b", "type": "particles.burst", "effect": "fx_leaf", "x": 9, "y": 9 }"#;
+    let png = LEAF.replace(r#""x": 9, "y": 1, "w": 5, "h": 5"#, r#""x": 8, "y": 0, "w": 8, "h": 8"#);
+    let ase = png
+        .replace("leaves.png", "leaves.aseprite")
+        .replace(r#""rect": { "x": 0, "y": 0, "w": 8, "h": 8 }"#, r#""sourceFrame": 0"#)
+        .replace(r#""rect": { "x": 8, "y": 0, "w": 8, "h": 8 }"#, r#""sourceFrame": 1"#);
+    let cel = |x: usize| {
+        let px = leaves().crop(x, 0, 8, 8).px.iter().map(|&p| {
+            let g = gc_studio::image::GREYS[p as usize];
+            [g, g, g, if p == 0 { 0 } else { 255 }]
+        }).collect();
+        vec![Some(CelSpec::Image(0, 0, 8, 8, px))]
+    };
+    let with = |fx: &str| {
+        let mut f = with_leaves(burst, &[fx]);
+        f.0.insert("particles/leaves.aseprite".into(), file(8, 8, &[("art", true)], &[cel(0), cel(8)], &[]));
+        f
+    };
+    assert!(compiled(&with(&png)).rom == compiled(&with(&ase)).rom, "the same cart");
+    let e = errors_of(&with(&ase.replace(r#""sourceFrame": 1"#, r#""sourceFrame": 2"#)));
+    assert!(e.contains("has no frame 2"), "{e}");
 }

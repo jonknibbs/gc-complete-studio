@@ -792,11 +792,9 @@ and 2 (2026-12-22):
 
 ## Particles (phase 24)
 
-Milestones 0, the design, 1, bursts (2026-12-22), and 2, emitters, weather and walls
-(2026-12-24); the engine's side is
-`docs/engine.md`, Particles. The plan is `docs/plan.md`, phase 24. Shapes are
-squares so far; pictures, and the budget's counts, come with milestone 3.
-
+Milestones 0, the design, 1, bursts (2026-12-22), 2, emitters, weather and walls, and 3,
+pictures and the budget (2026-12-24); the engine's side is
+`docs/engine.md`, Particles. The plan is `docs/plan.md`, phase 24. 
 **The files.** An effect is `particles/<name>.json`, checked by
 `schemas/particles.schema.json`:
 
@@ -816,9 +814,11 @@ squares so far; pictures, and the budget's counts, come with milestone 3.
 ```
 
 - `shape`: the frames played over each particle's life, a frame every `ticks`, the last kept
-  to its end. A frame is either a picture (1x1 to 8x8, in `particles/<name>.png`, cut like a
-  sprite sheet: `frames` are names or numbers) or a `{ "shade": 0-3, "size": 1-8 }` square,
-  which the compiler draws, so a spark needs no picture at all.
+  to its end. A frame is either a `{ "shade": 0-3, "size": 1-8 }` square, which needs no
+  picture at all, or a picture (1x1 to 8x8) cut from the effect's `source` as a sprite's is:
+  `{ "rect": { "x": 0, "y": 0, "w": 8, "h": 8 } }` in a PNG, `{ "sourceFrame": 0 }` in an
+  Aseprite file. Pen 0 is transparent, `import` converts the image as a sprite's, and an
+  effect can mix the two. Frames are centred on the particle.
 - `speed` and `life` are a number or a range `[least, most]`; left out, 1 pixel a tick and 20
   ticks. `gravity` is -4 to 4, `speed` 0 to 16.
 - `burst`: how many particles a burst makes (1-16). An emitter adds `every` (ticks between
@@ -851,9 +851,12 @@ squares so far; pictures, and the budget's counts, come with milestone 3.
 
 **The build.** Any of these sets `Gen::particles`, and the game is built with `PARTICLES =
 1`: the particle bank, the effects' table and their pictures, and the engine's hooks. The
-budget counts the pool (16) and, for each scene, the most particles its bursts, emitters and
-weather can have at once, and their blits a frame; a scene that can pass either is a
-problem in the build's report and the budget bar. A game without particles builds as before.
+budget counts, for each scene, the most particles its emitters and weather can keep alive
+with its biggest burst, against the pool (16), the emitters it can start against the 4 that
+run, and about how much of a frame it all takes with the scene's actors. A scene that can
+pass any of them is a warning in the build's report, and the budget bar has a **Particles**
+meter (`docs/engine.md`, Milestone 3, says how they're counted). A game without particles
+builds as before.
 
 **In the libraries.** Effects are assets like any other (phase 23): the studio's library has
 presets (a spark, a hit, an explosion, dust, smoke, fire, a sparkle, a splash, confetti,

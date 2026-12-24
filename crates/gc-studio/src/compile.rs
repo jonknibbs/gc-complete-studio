@@ -4,7 +4,7 @@
 //! what the later ones need; a stage that finds errors ends the build.
 
 use super::*;
-use crate::hud;
+use crate::{hud, particles};
 
 pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     let sy = symbols(p, r)?;
@@ -14,7 +14,7 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     }
     let img = images(files, p, r)?;
     let names = names(p, r);
-    let Images { sheets, backgrounds, scene_bg, scene_size, scene_grid, icon } = img;
+    let Images { sheets, backgrounds, scene_bg, scene_size, scene_grid, icon, particles: pictures } = img;
     let sv = save_layout(p, &sy.syms, &scene_size, r);
     if !r.errors.is_empty() {
         return None;
@@ -49,10 +49,21 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
             r.warn(&s.file, "a sample, in a game with link play: samples are silent while the link is open (from Wait for player 2 to Back to one player)".into());
         }
     }
+    // The particles' pictures, in a game that uses particles: each frame's image and size.
+    let pictures: Vec<Vec<Option<ParticlePicture>>> = if sc.particles {
+        let mut place = |px: Pens| {
+            let (w, h) = (px.w as u8, px.h as u8);
+            (spr.t.image(px), w, h)
+        };
+        pictures.into_iter().map(|e| e.into_iter().map(|f| f.map(&mut place)).collect()).collect()
+    } else {
+        vec![]
+    };
+    let (load, particle_scene_cycles) = if sc.particles { particle_loads(p, &spr.scene_actors, r) } else { Default::default() };
     let mut ib = image_banks(files, p, &mut spr.t, backgrounds, icon, sc.panels, r)?;
     let world = World { scene_bg, scene_size, scene_grid, scene_actors: spr.scene_actors, front };
     let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, &huds, r);
-    let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, sc.link, sc.particles, r)?;
+    let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, sc.link, sc.particles.then_some(&pictures[..]), r)?;
     let mut b = finish(p, s, &sy, &sv, &spr.t, &ib, data, r)?;
     b.baked = baked;
     for (_, h, recs) in &huds.tables {
@@ -66,6 +77,13 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     b.usage.front_pictures = front_most;
     b.usage.front_picture_limit = front::MAX_VISIBLE;
     b.usage.front_worst_cycles = front_worst;
+    if sc.particles {
+        b.usage.particles = load.particles();
+        b.usage.particle_limit = particles::PA_MAX;
+        b.usage.emitters = load.emitters;
+        b.usage.emitter_limit = particles::EM_MAX;
+        b.usage.particle_scene_cycles = particle_scene_cycles;
+    }
     Some(b)
 }
 
@@ -315,6 +333,8 @@ struct Images {
     scene_size: Vec<(usize, usize)>,
     scene_grid: Vec<Vec<u8>>,
     icon: Option<Pens>,
+    /// Each particle effect's frames' pictures (None: a square).
+    particles: Vec<Vec<Option<Pens>>>,
 }
 
 fn images(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Images> {
@@ -446,10 +466,20 @@ fn images(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Images> {
         },
         None => None,
     };
+    let mut particles = vec![];
+    for e in &p.particles {
+        match e.pictures(files) {
+            Ok(v) => particles.push(v),
+            Err(why) => r.error(&e.file, why),
+        }
+    }
+    if let Some(why) = particles::too_many(&p.particles) {
+        r.error("", why);
+    }
     if !r.errors.is_empty() {
         return None;
     }
-    Some(Images { sheets, backgrounds, scene_bg, scene_size, scene_grid, icon })
+    Some(Images { sheets, backgrounds, scene_bg, scene_size, scene_grid, icon, particles })
 }
 
 /// The frame a prop shows, cut from its sprite's sheet, and its origin.
@@ -865,6 +895,109 @@ fn image_banks(files: &dyn Files, p: &Project, t: &mut Tables, backgrounds: Vec<
         sample_at.insert(s.id.clone(), (2 * run[0], data.len()));
     }
     Some(ImageBanks { alloc, banks, bg_blocks, placed, sample_banks, sample_at, skipped_banks, icon_image, print_font, panel })
+}
+
+/// A particle frame's picture: its image, and its width and height.
+type ParticlePicture = (usize, u8, u8);
+
+/// The most particles and emitters each scene's scripts and weather can have at once, and
+/// about what they cost, with a warning where that's more than the engine keeps or a frame
+/// holds. Returns the scenes' most, and the dearest one's cycles a frame.
+fn particle_loads(p: &Project, scene_actors: &[Vec<ActorRec>], r: &mut Report) -> (particles::Load, usize) {
+    let fx = |v: Option<&json::Value>| match v {
+        Some(json::Value::Str(id)) => p.particles.iter().find(|e| e.id == *id),
+        _ => None,
+    };
+    let (mut most, mut dearest) = (particles::Load::default(), 0);
+    for (i, s) in p.scenes.iter().enumerate() {
+        // Its own scripts, what objects do when used in it, and the custom scripts they call.
+        let mut from = scene_own_scripts(s);
+        from.extend(p.objects.iter().flat_map(|o| &o.uses).filter(|u| match &u.on {
+            project::UseOn::Anywhere => true,
+            project::UseOn::Actor(a) => s.actors.iter().any(|x| x.id == *a),
+            project::UseOn::Trigger(t) => s.triggers.iter().any(|x| x.id == *t),
+        }).filter_map(|u| u.script.as_ref()));
+        let mut called: BTreeSet<&str> = BTreeSet::new();
+        let mut at = 0;
+        while at < from.len() {
+            let mut evs = vec![];
+            events_of(&from[at].events, "control.call", &mut evs);
+            for e in evs {
+                if let Some(json::Value::Str(id)) = e.get("script")
+                    && let Some(c) = p.customs.iter().find(|c| c.id == *id)
+                    && called.insert(&c.id)
+                {
+                    from.push(&c.body);
+                }
+            }
+            at += 1;
+        }
+        // One started again where it already is starts over: the same effect, actor and place
+        // is one emitter ("$self": the actor whose script it is).
+        let mut emitters: Vec<&particles::Effect> = fx(s.weather.as_ref().map(|w| json::Value::Str(w.clone())).as_ref()).into_iter().collect();
+        let mut bursts: Vec<&particles::Effect> = vec![];
+        let mut seen = vec![];
+        for sc in &from {
+            let mut evs = vec![];
+            events_of(&sc.events, "particles.burst", &mut evs);
+            bursts.extend(evs.drain(..).filter_map(|e| fx(e.get("effect"))));
+            events_of(&sc.events, "particles.emit", &mut evs);
+            for e in evs {
+                let own = matches!(e.get("actor"), Some(json::Value::Str(a)) if a == "$self").then(|| sc.path.split(".scripts").next());
+                let key = (e.get("effect"), e.get("actor"), e.get("x"), e.get("y"), own);
+                if !seen.contains(&key) {
+                    seen.push(key);
+                    emitters.extend(fx(e.get("effect")));
+                }
+            }
+        }
+        let load = particles::Load::of(&emitters, &bursts);
+        if load.particles() == 0 {
+            continue;
+        }
+        let max = particles::PA_MAX;
+        if load.emitters > particles::EM_MAX {
+            r.warn(&s.file, format!("its scripts and weather can start {} particle emitters; {} run at once, and one more doesn't start. Stop one first (Stop emitter)", load.emitters, particles::EM_MAX));
+        }
+        if load.emitted > max {
+            r.warn(&s.file, format!("its emitters and weather can keep {} particles alive at once and there is room for {max}: some won't appear, nor will bursts while they fill it. A shorter life, a smaller burst or a longer time between bursts makes room", load.emitted));
+        } else if load.particles() > max {
+            r.warn(&s.file, format!("its emitters and weather can keep {} particles alive at once, and there is room for {max}: a burst of {} may lose some", load.emitted, load.burst));
+        }
+        let actors = scene_actors.get(i).map_or(1, Vec::len);
+        let cycles = scene_cycles(s, actors) + load.cycles();
+        if cycles > particles::SLOW_CYCLES {
+            let pct = |c: usize| c * 100 / engine::FRAME_CYCLES;
+            r.warn(
+                &s.file,
+                format!(
+                    "with {} particles at once, its {actors} actors and the engine could take about {}% of a frame, before its scripts: past about {}% the game may slow down here. Fewer particles at once, or fewer actors, make it quicker",
+                    load.particles().min(max),
+                    pct(cycles),
+                    pct(particles::SLOW_CYCLES) + 1,
+                ),
+            );
+        }
+        most.emitters = most.emitters.max(load.emitters);
+        if load.particles() > most.particles() {
+            (most.emitted, most.burst) = (load.emitted, load.burst);
+        }
+        dearest = dearest.max(cycles);
+    }
+    (most, dearest)
+}
+
+/// About the cycles a frame a scene takes before its scripts, particles and sound: the engine
+/// with the player standing, and its actors (`actors`, the player's one too), the least one
+/// takes (docs/cpu-costs.md).
+fn scene_cycles(s: &project::Scene, actors: usize) -> usize {
+    let base = match s.kind {
+        SceneKind::PointClick => 9_600,
+        SceneKind::TopDown => 14_100,
+        SceneKind::Platformer => 16_800,
+        SceneKind::Shmup => 16_200,
+    };
+    base + 3_500 * actors.saturating_sub(1)
 }
 
 /// The compiled scripts: thread entries and handlers, custom scripts, each scene's init.
@@ -1833,7 +1966,7 @@ struct DataBanks {
 /// The rest of the source: the chunks packed into data banks, the text, motion and save
 /// banks (with the save and password tables), the image and sample banks.
 #[allow(clippy::too_many_arguments)]
-fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayout, objects: &[(usize, &str, usize, i32, i32, i32)], ib: &mut ImageBanks, link: bool, particles: bool, r: &mut Report) -> Option<(String, DataBanks)> {
+fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayout, objects: &[(usize, &str, usize, i32, i32, i32)], ib: &mut ImageBanks, link: bool, particles: Option<&[Vec<Option<ParticlePicture>>]>, r: &mut Report) -> Option<(String, DataBanks)> {
     let mut line = |l: &str| {
         s.push_str(l);
         s.push('\n');
@@ -1864,7 +1997,7 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
     let link_bank = if link { spare.take() } else { None };
     // The particle bank (engine/particles.s, with the effects' tables), in a game with
     // particles: the spare half, or an image bank's first half.
-    let particle_bank = if particles {
+    let particle_bank = if particles.is_some() {
         match spare.take() {
             Some(m) => Some(m),
             None => {
@@ -1968,7 +2101,12 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
         line(&format!("        .bank ${pb:02X}"));
         line("        .org $6000");
         line("        .include \"particles.s\"");
-        for l in crate::particles::tables(&p.particles).lines() {
+        let at = |&(i, w, h): &ParticlePicture| {
+            let pl = ib.placed[i].as_ref().expect("every image is placed");
+            (pl.bank, pl.x as u8, pl.y as u8, w, h)
+        };
+        let placed: Vec<Vec<_>> = particles.unwrap_or_default().iter().map(|e| e.iter().map(|f| f.as_ref().map(at)).collect()).collect();
+        for l in crate::particles::tables(&p.particles, &placed).lines() {
             line(l);
         }
     }

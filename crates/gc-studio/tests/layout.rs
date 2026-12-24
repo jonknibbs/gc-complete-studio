@@ -442,7 +442,7 @@ fn particle_game() -> Build {
 /// Bytes of the particle bank's code (engine/particles.s, run at $6000 through MMU3): a
 /// memory bank of its own (8 KiB), shared with the effects' tables, its code kept to a
 /// third so many effects have room.
-const PARTICLE_BANK_BUDGET: i64 = 2_560;
+const PARTICLE_BANK_BUDGET: i64 = gc_studio::particles::CODE_BYTES as i64;
 
 /// Bytes particles add to the engine's banks (op_part and the hooks) in a game with them.
 const PARTICLE_ENGINE_EXTRA: i64 = 240;

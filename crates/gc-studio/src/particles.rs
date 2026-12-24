@@ -3,7 +3,9 @@
 //! and the engine's particles worked out in Rust, step for step as the console does them, for
 //! the editor's preview and the tests.
 
-use crate::project::{N, check_header};
+use crate::Files;
+use crate::image::{Import, Pens};
+use crate::project::{N, check_header, import, rect};
 
 /// Particles at once (engine/ram.s PA_MAX).
 pub const PA_MAX: usize = 16;
@@ -15,8 +17,16 @@ pub const P_SIZE: u16 = 20;
 /// Emitters at once (engine/ram.s EM_MAX), a record of EM_SIZE bytes each at pa_em.
 pub const EM_MAX: usize = 4;
 pub const EM_SIZE: u16 = 10;
-/// The most frames the effects of a game have together (a frame is a byte in pa_fx).
+/// The most frames the effects of a game have together (a frame is a byte in pa_fx), and the
+/// most effects (EM_FX is one more than an effect's number).
 pub const MAX_FRAMES: usize = 256;
+pub const MAX_EFFECTS: usize = 254;
+/// The particle bank's room for the engine's code (tests/layout.rs holds it to this); the
+/// effects' tables have the rest.
+pub const CODE_BYTES: usize = 2_560;
+/// An effect's entry in pa_fx (PE_SIZE), and a frame's in pa_frames.
+const FX_BYTES: usize = 25;
+const FRAME_BYTES: usize = 8;
 
 /// The 32 directions (0 up, clockwise): the speed across and down in 1/127ths
 /// (engine/particles.s, pa_vx and pa_vy).
@@ -49,9 +59,13 @@ pub enum Walls {
     Bounce = 2,
 }
 
-/// A frame of an effect.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A frame of an effect, centred on the particle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
+    /// A picture up to 8x8, cut from the effect's `source`: x, y, w and h in a PNG.
+    Rect(i32, i32, i32, i32),
+    /// The same, a whole frame of an Aseprite file.
+    SourceFrame(usize),
     /// A square of one shade (0 white to 3 black), 1-8 pixels, drawn by the engine.
     Square { shade: u8, size: u8 },
 }
@@ -68,19 +82,14 @@ impl Effect {
     }
 }
 
-impl Shape {
-    pub fn size(&self) -> (u8, u8) {
-        match self {
-            Shape::Square { size, .. } => (*size, *size),
-        }
-    }
-}
-
 /// A particle effect (`particles/<name>.json`).
 #[derive(Debug, Clone)]
 pub struct Effect {
     pub file: String,
     pub id: String,
+    /// The image its picture frames are cut from, and how it's converted.
+    pub source: Option<String>,
+    pub import: Import,
     /// Particles a burst makes.
     pub burst: u8,
     /// An emitter's: ticks from a burst to the next, and its bursts in all (0: for ever).
@@ -140,15 +149,41 @@ where
     }
 }
 
+/// A picture frame: `rect` in a PNG, or `sourceFrame` in an Aseprite file, as a sprite's.
+fn picture(f: &N, source: Option<&str>) -> Result<Shape, String> {
+    if f.get("shade").is_some() || f.get("size").is_some() {
+        return Err(f.err("a frame is a square (shade and size) or a picture, not both"));
+    }
+    let Some(source) = source else {
+        return Err(f.err("a picture needs the image it is cut from (the effect's \"source\")"));
+    };
+    let aseprite = source.ends_with(".aseprite") || source.ends_with(".ase");
+    match (f.get("rect"), f.opt_int_in("sourceFrame", 0, 65535)?) {
+        (Some(r), None) if !aseprite => {
+            let (x, y, w, h) = rect(&r)?;
+            if w > 8 || h > 8 {
+                return Err(r.err(format!("{w}x{h}: a particle is at most 8x8")));
+            }
+            Ok(Shape::Rect(x, y, w, h))
+        }
+        (None, Some(n)) if aseprite => Ok(Shape::SourceFrame(n as usize)),
+        _ => Err(f.err("use \"sourceFrame\" with an Aseprite source and \"rect\" with a PNG")),
+    }
+}
+
 /// Load a `particles/<name>.json` file (format `gcs-particles`).
 pub fn load(file: &str, n: &N) -> Result<Effect, String> {
     check_header(n, "gcs-particles")?;
+    let source = n.opt_str("source")?.map(str::to_owned);
     let shape = n.req("shape")?;
     let frames = shape
         .req("frames")?
         .arr()?
         .iter()
         .map(|f| {
+            if f.get("rect").is_some() || f.get("sourceFrame").is_some() {
+                return picture(f, source.as_deref());
+            }
             let shade = f.req("shade")?.int_in(0, 3)? as u8;
             let size = f.req("size")?.int_in(1, 8)? as u8;
             Ok(Shape::Square { shade, size })
@@ -202,6 +237,8 @@ pub fn load(file: &str, n: &N) -> Result<Effect, String> {
     Ok(Effect {
         file: file.to_owned(),
         id: n.req("id")?.str()?.to_owned(),
+        source,
+        import: import(n)?,
         burst: n.opt_int_in("burst", 1, PA_MAX as i64)?.unwrap_or(1) as u8,
         every: n.opt_int_in("every", 1, 255)?.unwrap_or(10) as u8,
         count: n.opt_int_in("count", 0, 65535)?.unwrap_or(0) as u16,
@@ -225,9 +262,127 @@ pub fn load(file: &str, n: &N) -> Result<Effect, String> {
     })
 }
 
+impl Effect {
+    /// Its frames' pictures, converted as a build converts them (None: a square).
+    pub fn pictures(&self, files: &dyn Files) -> Result<Vec<Option<Pens>>, String> {
+        let source = match &self.source {
+            Some(s) if self.frames.iter().any(|f| !matches!(f, Shape::Square { .. })) => s,
+            _ => return Ok(vec![None; self.frames.len()]),
+        };
+        let data = files.read(source).map_err(|e| format!("{source}: {e}"))?;
+        let (px, size) = crate::source_pens(source, &data, &self.import).map_err(|e| format!("{source}: {e}"))?;
+        let one = |(i, f): (usize, &Shape)| {
+            let (x, y, w, h) = match (*f, size) {
+                (Shape::Square { .. }, _) => return Ok(None),
+                (Shape::Rect(x, y, w, h), _) => (x, y, w, h),
+                (Shape::SourceFrame(n), Some((w, h, count))) if n < count => {
+                    if w > 8 || h > 8 {
+                        return Err(format!("{source}: its frames are {w}x{h}; a particle is at most 8x8"));
+                    }
+                    ((n * w) as i32, 0, w as i32, h as i32)
+                }
+                (Shape::SourceFrame(n), _) => return Err(format!("/shape/frames[{i}]: {source} has no frame {n}")),
+            };
+            if x < 0 || y < 0 || (x + w) as usize > px.w || (y + h) as usize > px.h {
+                return Err(format!("/shape/frames[{i}]: rect is outside the {}x{} image", px.w, px.h));
+            }
+            Ok(Some(px.crop(x as usize, y as usize, w as usize, h as usize)))
+        };
+        self.frames.iter().enumerate().map(one).collect()
+    }
+
+    /// The most ticks one of its particles lives: its life, or for weather the slowest fall
+    /// through the view, if that's shorter.
+    pub fn longest(&self) -> u8 {
+        if self.from != From::Top {
+            return self.life.1;
+        }
+        let fall = |speed: u16, dir: usize| {
+            let (mut v, mut y) = (scale(speed, VY[dir & 31]), (self.dy as i32) << 8);
+            for t in 1..self.life.1 {
+                if self.drag != 0 {
+                    v = v.wrapping_sub(v >> self.drag);
+                }
+                v = v.wrapping_add(self.gravity);
+                y += v as i32;
+                if y >= 160 << 8 {
+                    return t;
+                }
+            }
+            self.life.1
+        };
+        let (d, s) = (self.direction as usize + 32, self.spread as usize);
+        (d - s..=d + s).flat_map(|dir| [fall(self.speed.0, dir), fall(self.speed.1, dir)]).max().unwrap_or(self.life.1)
+    }
+
+    /// The most particles one emitter of it keeps alive at once (the pool may hold fewer).
+    pub fn kept_alive(&self) -> usize {
+        let bursts = (self.longest() as usize).div_ceil(self.every as usize);
+        self.burst as usize * if self.count == 0 { bursts } else { bursts.min(self.count as usize) }
+    }
+}
+
+/// About what a particle costs the CPU a frame, moved, restored and drawn, whatever its size
+/// (docs/cpu-costs.md; `tests/particles.rs`, `the_builds_estimate_of_a_scenes_particles`).
+pub const CYCLES_EACH: usize = 4_200;
+/// About where a scene starts to slow down: 60% of a frame busy (docs/cpu-costs.md).
+pub const SLOW_CYCLES: usize = 55_000;
+
+/// What a scene's scripts and weather can start: an estimate, on the high side for emitters
+/// (each is counted as if none were stopped) and for one burst at a time.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Load {
+    /// Emitters it can have at once, the weather among them (the engine keeps EM_MAX).
+    pub emitters: usize,
+    /// Particles the EM_MAX of those that make the most keep alive.
+    pub emitted: usize,
+    /// The most particles one burst makes.
+    pub burst: usize,
+}
+
+impl Load {
+    /// Of these emitters' effects and these bursts'.
+    pub fn of(emitters: &[&Effect], bursts: &[&Effect]) -> Load {
+        let mut kept: Vec<usize> = emitters.iter().map(|e| e.kept_alive()).collect();
+        kept.sort_by_key(|&n| std::cmp::Reverse(n));
+        Load {
+            emitters: emitters.len(),
+            emitted: kept.iter().take(EM_MAX).sum(),
+            burst: bursts.iter().map(|e| e.burst as usize).max().unwrap_or(0),
+        }
+    }
+
+    /// The most particles it asks for at once (more than PA_MAX: some are dropped).
+    pub fn particles(&self) -> usize {
+        self.emitted + self.burst
+    }
+
+    /// The cycles a frame they take, as many as the pool holds.
+    pub fn cycles(&self) -> usize {
+        self.particles().min(PA_MAX) * CYCLES_EACH
+    }
+}
+
+/// Where a picture frame is in the cart: its image bank, its place there and its size.
+pub type PlacedFrame = (u8, u8, u8, u8, u8);
+
+/// Why the effects don't fit the particle bank, if they don't.
+pub fn too_many(effects: &[Effect]) -> Option<String> {
+    let frames: usize = effects.iter().map(|e| e.frames.len()).sum();
+    let bytes = effects.len() * FX_BYTES + frames * FRAME_BYTES;
+    let room = crate::DATA_BANK_SIZE - CODE_BYTES;
+    if effects.len() > MAX_EFFECTS {
+        Some(format!("{} particle effects; a game has at most {MAX_EFFECTS}", effects.len()))
+    } else if frames > MAX_FRAMES {
+        Some(format!("the particle effects have {frames} frames; a game has at most {MAX_FRAMES}"))
+    } else {
+        (bytes > room).then(|| format!("the particle effects take {bytes} bytes ({FX_BYTES} each, and {FRAME_BYTES} a frame); there is room for {room}"))
+    }
+}
+
 /// The effects' table and their frames, for the particle bank (engine/particles.s, PE_* and
-/// pa_frames): assembler lines.
-pub fn tables(effects: &[Effect]) -> String {
+/// pa_frames): assembler lines. `placed` has each effect's frames, None for a square.
+pub fn tables(effects: &[Effect], placed: &[Vec<Option<PlacedFrame>>]) -> String {
     let mut s = String::from("pa_fx:\n");
     let mut first = 0usize;
     for e in effects {
@@ -257,15 +412,15 @@ pub fn tables(effects: &[Effect]) -> String {
         first += e.frames.len();
     }
     s.push_str("pa_frames:\n");
-    for e in effects {
-        for f in &e.frames {
-            let (w, h) = f.size();
+    for (e, at) in effects.iter().zip(placed) {
+        for (f, at) in e.frames.iter().zip(at) {
+            let (bank, x, y, w, h) = match (f, at) {
+                (_, Some(at)) => *at,
+                (Shape::Square { shade, size }, _) => (0, shade * 0x55, 0, *size, *size),
+                _ => unreachable!("every picture is placed"),
+            };
             let (dx, dy) = (-((w / 2) as i8) as u8, -((h / 2) as i8) as u8);
-            match f {
-                Shape::Square { shade, .. } => {
-                    s.push_str(&format!("        .db 0, ${:02X}, 0, {w}, {h}, {dx}, {dy}, 0\n", shade * 0x55))
-                }
-            }
+            s.push_str(&format!("        .db {bank}, {x}, {y}, {w}, {h}, {dx}, {dy}, 0\n"));
         }
     }
     s

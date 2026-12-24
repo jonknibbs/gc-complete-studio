@@ -547,6 +547,25 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
             ),
         ));
     }
+    // Particles (phase 24), shown when the game has some: the most a scene asks for against
+    // the pool. The colour warns by the frame too, where that's nearer its end.
+    if u.particle_limit > 0 {
+        let full = share(u.particles, u.particle_limit);
+        let slow = share(u.particle_scene_cycles, gc_studio::particles::SLOW_CYCLES);
+        let percent = |c: usize| c as f64 / gc_studio::engine::FRAME_CYCLES as f64 * 100.0;
+        meters.push((
+            "Particles",
+            full.min(1.0),
+            full.max(slow * 0.9),
+            format!("{} / {}, {} / {} emitters", u.particles, u.particle_limit, u.emitters, u.emitter_limit),
+            format!(
+                "The scene with the most particles at once: what its emitters and weather keep alive, and its biggest burst. More than {} and some don't appear. With its actors, the busiest scene with particles takes about {:.0}% of a frame before its scripts; past about {:.0}% the game may slow down there.",
+                u.particle_limit,
+                percent(u.particle_scene_cycles),
+                percent(gc_studio::particles::SLOW_CYCLES),
+            ),
+        ));
+    }
     // Right to left: the last meter first.
     for (name, full, warn, text, about) in meters.into_iter().rev() {
         let colour = if warn >= 0.9 {
