@@ -1,0 +1,68 @@
+{
+  "$schema": "../../../schemas/scene.schema.json",
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_over",
+  "name": "Over",
+  "type": "pointclick",
+  "world": {
+    "x": 720,
+    "y": 0
+  },
+  "background": "bg_room",
+  "scripts": {
+    "init": [
+      {
+        "id": "e_s31",
+        "type": "text.print",
+        "text": "PLAYER {$v_loser} TOOK",
+        "row": 3
+      },
+      {
+        "id": "e_s32",
+        "type": "text.print",
+        "text": "THE LAST STICK.",
+        "row": 4
+      },
+      {
+        "id": "e_s33",
+        "type": "text.print",
+        "text": "THEIR A: PLAY AGAIN",
+        "row": 8
+      },
+      {
+        "id": "e_s34",
+        "type": "control.if",
+        "condition": {
+          "op": "==",
+          "args": [
+            {
+              "var": "v_loser"
+            },
+            2
+          ]
+        },
+        "then": [
+          {
+            "id": "e_s35",
+            "type": "link.turn",
+            "player": 2
+          }
+        ]
+      },
+      {
+        "id": "e_s36",
+        "type": "input.wait",
+        "buttons": [
+          "a"
+        ]
+      },
+      {
+        "id": "e_s37",
+        "type": "scene.change",
+        "scene": "sc_game",
+        "transition": "fade"
+      }
+    ]
+  }
+}

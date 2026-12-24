@@ -546,3 +546,73 @@ hud_text:   .ds HUD_TEXT
 hud_ids:    .ds HUD_MAX         ; each element's id, for HUDSHOW and HUDHIDE (0: none)
 hud_hide:   .ds 1               ; not 0: the whole HUD is hidden (HUDHIDE $FF)
 hud_end:
+
+; Link play (phase 26, link.s; docs/link.md): in a game built with LINK only, in the top
+; half of the RAM left to the game (F600-F7FF), cleared by lk_boot.
+LK_OFF = 0                      ; lk_state: no link
+LK_SEARCH = 1                   ;   looking for the other console
+LK_ON = 2                       ;   linked
+LK_OTHER = 3                    ;   searching, and the console that answered has another game
+LK_BUILD = 4                    ;   searching, and it has another build of this one
+LK_LOST = 5                     ;   given up (B) or lost: closed
+LK_DESYNC = 6                   ;   the consoles' games differed: closed
+LK_BUF = 64                     ; each ring's bytes (a power of 2)
+LK_PK = 35                      ; the longest packet (DATA)
+LK_NSLOT = 8                    ; ticks of input kept (link.s, LK_SLOTS)
+LK_P2_SLOT = 15                 ; player 2's actor ($player2)
+IE0_LINK = $08                  ; IE0 while linked: the UART's interrupt (Timer0's off)
+        .if LINK
+        .org $F600
+lk_ram:
+lk_ie0:     .ds 1               ; IE0 as it runs (dma_go puts it back): IE0_RUN, or IE0_LINK
+lk_lost:    .ds 2               ; the scene to go to if the link is lost (0: none)
+lk_desyncs: .ds 2               ; desyncs seen since power-on
+lk_clr:                         ; from here, cleared when the link opens
+lk_state:   .ds 1               ; LK_*: engine.link
+lk_seat:    .ds 1               ; linked: 0 player 1, 1 player 2
+lk_mode:    .ds 1               ; linked: LM_HAND, LM_COPY joining, LM_PLAY in lockstep
+lk_fresh:   .ds 1               ; not 0: START was just heard or sent (its scene first)
+lk_num:     .ds 2               ; our HELLO number
+lk_peer:    .ds 2               ; the other console's
+lk_heard:   .ds 1               ; 1: we have heard the other console
+lk_timer:   .ds 1               ; ticks to the next HELLO or ALIVE
+lk_quiet:   .ds 1               ; ticks since anything was heard
+lk_chunk:   .ds 1               ; joining: the next chunk of the copy to send, or to take
+lk_ctimer:  .ds 1               ; joining: ticks to sending again
+lk_t:       .ds 2               ; playing: the link tick (the next to run)
+lk_wrun:    .ds 1               ; ticks this one has waited, to the next RESEND
+lk_thr2:    .ds 1               ; bit n: thread n is player 2's
+lk_tfree:   .ds 1               ; player 2's turn: the threads free before it
+lk_p2mode:  .ds 1               ; player 2's turn: 1 with its actor, 0 its buttons only
+lk_bad:     .ds 2               ; packets with a bad checksum
+lk_over:    .ds 2               ; bytes lost: the receive ring full, a packet that didn't fit
+lk_waits:   .ds 2               ; ticks that waited for an input
+lk_resends: .ds 2               ; RESENDs sent
+lk_p2in:    .ds 6               ; player 2's input this tick: pad, pad2, pad_new, pad2_new,
+                                ;   touch_col, touch_row
+lk_prev1:   .ds 2               ; each player's pad and pad2 the tick before
+lk_prev2:   .ds 2
+lk_trig2:   .ds 2               ; player 2's trig_in
+lk_acc2:    .ds 1               ; player 2's speed_acc
+lk_otag:    .ds LK_NSLOT        ; our input, slot t % 8: its tick (low byte), pad, pad2, the
+lk_opad:    .ds LK_NSLOT        ;   cell touched, and the hash sent with it (of tick t - D)
+lk_opad2:   .ds LK_NSLOT
+lk_ocell:   .ds LK_NSLOT
+lk_osh:     .ds LK_NSLOT
+lk_ohash:   .ds LK_NSLOT        ; our state's hash at the start of tick t
+lk_ftag:    .ds LK_NSLOT        ; the other console's input, likewise
+lk_fpad:    .ds LK_NSLOT
+lk_fpad2:   .ds LK_NSLOT
+lk_fcell:   .ds LK_NSLOT
+lk_fhash:   .ds LK_NSLOT
+lk_rxh:     .ds 1               ; the receive ring: uart_irq writes at its head
+lk_rxt:     .ds 1
+lk_txh:     .ds 1               ; the transmit ring: uart_irq sends from its tail
+lk_txt:     .ds 1
+lk_pkn:     .ds 1               ; bytes of the packet being received
+lk_pk:      .ds LK_PK           ; the packet being received
+lk_out:     .ds LK_PK           ; the packet being queued
+lk_rx:      .ds LK_BUF
+lk_tx:      .ds LK_BUF
+lk_end:
+        .endif

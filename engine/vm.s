@@ -130,7 +130,9 @@ OP_ASENSE = 83                  ; actor, distance, flags (S_AHEAD, S_RETURN, S_F
 OP_APATH = 84                   ; actor, point (word): where its path (MOVE_PATH) starts
 OP_ANEAR = 85                   ; actor, pixels, flags (S_AHEAD) -> 1 if the player is within
                                 ;   pixels of it (in front of it with S_AHEAD), else 0
-VM_OP_COUNT = 86
+OP_LINK = 86                    ; which (0 open, then the scene if lost (word); 1 wait while
+                                ; searching; 2 close): link play (link.s, lk_op), with LINK
+VM_OP_COUNT = 86 + LINK         ; LINK only with link play
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
@@ -140,6 +142,7 @@ ENGINE_LEVEL = 5                ; the level playing (1-based; 0 before any or af
 ENGINE_ROOM = 6                 ; the scene playing's index, the room objects name
 ENGINE_HELD = 7                 ; 1 while the stylus is held, else 0
 ENGINE_TAP = 8                  ; what the last TAP found (tap_res)
+ENGINE_LINK = 9                 ; the link's state (lk_state, LK_*), with LINK
 
 ; ALU operations (OP_ALU operand). Comparisons are signed and push 1 or 0. Division
 ; truncates towards zero and the remainder takes the dividend's sign (x / 0 = 0,
@@ -360,6 +363,9 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_print, op_cleartxt, op_menu, op_level, op_objat, op_objwhere, op_objnear
         .dw op_objreset, op_objdrop, op_invmenu, op_inv, op_invpick, op_useon, op_tap
         .dw op_talk, op_hudshow, op_hudhide, op_asense, op_apath, op_anear
+        .if LINK
+        .dw op_link
+        .endif
 
 ; rr10 = the actor named by the byte operand at the PC (SELF: the owner, or the player).
 vm_actor:
@@ -1022,6 +1028,11 @@ op_starta:
 op_engine:
         mov r4, (rr12)+
         clr r0
+        .if LINK
+        mov r1, lk_state
+        cmp r4, #ENGINE_LINK
+        jmp z, push_next
+        .endif
         mov r1, touch_col
         cmp r4, #ENGINE_TOUCH_COL
         jmp z, push_next

@@ -995,6 +995,24 @@ noticing set to run away and look ahead, and the build's operands; then a path m
 and its second point dragged, giving up after 5 seconds, a Set movement event in the notice
 script, and the build's operands.
 
+### Link play (phase 26, milestones 1 and 2)
+
+The events' **Link** group: **Wait for player 2** (`link.wait`), whose form picks the scene to
+go to if B gives up or the link is lost (**Stay here**: none), **Back to one player**
+(`link.close`) and **Whose turn** (`link.turn`, player 1 or 2). Expressions take
+`engine.linked`, `engine.link` and `engine.who`, and `player2` (player 2's actor,
+`$player2`) wherever an actor is picked.
+
+**Play two** (Game menu, Ctrl+F5) plays the game on two consoles joined by a cable, side by
+side, player 1's on the left (`play::advance_two`, COMplete's `PairClock` and `Cable`). Each
+starts its cart alone; once both play, player 2's console runs a few frames on its own (so
+the two aren't twins) and the cable goes in. Player 1 has the usual keys, player 2 I J K L,
+U (A), O (B), Y (C), P (D) and Backspace (Pause); the mouse taps the screen it is on. Player
+1's console is the one heard and watched, and there is no script trace. Restart plays two
+again. A game without link play gets a notice that each console plays alone.
+`tests/editor/link.rs` makes the events and expressions, builds the project with the link
+bank, and links two consoles as Play two runs them; `keys.rs` runs Ctrl+F5.
+
 ### HUD (phase 27, milestone 4)
 
 The format is in `docs/studio.md`, HUD. The editor's side (`src/hud.rs`, `src/hud_ui.rs`):

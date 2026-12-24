@@ -1,0 +1,69 @@
+{
+  "$schema": "../../../schemas/scene.schema.json",
+  "format": "gcs-scene",
+  "version": 1,
+  "id": "sc_wait",
+  "name": "Wait",
+  "type": "pointclick",
+  "world": {
+    "x": 0,
+    "y": 0
+  },
+  "background": "bg_room",
+  "scripts": {
+    "init": [
+      {
+        "id": "e_s1",
+        "type": "comment",
+        "text": "Sticks, a turn-based game for two consoles on a link cable. Wait for player 2 waits here until the other console answers; B gives up."
+      },
+      {
+        "id": "e_s2",
+        "type": "text.print",
+        "text": "STICKS FOR TWO",
+        "row": 1
+      },
+      {
+        "id": "e_s3",
+        "type": "text.print",
+        "text": "15 STICKS. TAKE 1, 2 OR 3",
+        "row": 3
+      },
+      {
+        "id": "e_s4",
+        "type": "text.print",
+        "text": "IN TURN. WHOEVER TAKES",
+        "row": 4
+      },
+      {
+        "id": "e_s5",
+        "type": "text.print",
+        "text": "THE LAST ONE LOSES.",
+        "row": 5
+      },
+      {
+        "id": "e_s6",
+        "type": "text.print",
+        "text": "LINK THE CONSOLES",
+        "row": 8
+      },
+      {
+        "id": "e_s7",
+        "type": "text.print",
+        "text": "B: GIVE UP",
+        "row": 10
+      },
+      {
+        "id": "e_s8",
+        "type": "link.wait",
+        "lost": "sc_alone"
+      },
+      {
+        "id": "e_s9",
+        "type": "scene.change",
+        "scene": "sc_game",
+        "transition": "fade"
+      }
+    ]
+  }
+}

@@ -33,10 +33,26 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     }
     let huds = huds(p, &sy, &sheets, &mut spr.t, r);
     let sc = scripts(p, &sy, &sv, &names, spr.launch_sprites.clone(), &scene_size, &huds, r)?;
+    if sc.link {
+        // Link play: the last actor slot is player 2's (engine/ram.s LK_P2_SLOT).
+        for s in &p.scenes {
+            let starting = p.objects.iter().filter(|o| o.scene == s.id).count();
+            if s.actors.len() + s.areas.len() + 1 + starting > engine::ram::MAX_ACTORS - 1 {
+                r.error(&s.file, format!("in link play, the players, actors, animated areas and objects that start here take more than {} slots", engine::ram::MAX_ACTORS));
+            }
+        }
+        if !r.errors.is_empty() {
+            return None;
+        }
+        // Timer0 is the UART's baud clock while the link is open (docs/link.md, (b)).
+        if let Some(s) = p.sounds.iter().find(|s| s.sample.is_some()) {
+            r.warn(&s.file, "a sample, in a game with link play: samples are silent while the link is open (from Wait for player 2 to Back to one player)".into());
+        }
+    }
     let mut ib = image_banks(files, p, &mut spr.t, backgrounds, icon, sc.panels, r)?;
     let world = World { scene_bg, scene_size, scene_grid, scene_actors: spr.scene_actors, front };
     let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, &huds, r);
-    let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, r)?;
+    let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, sc.link, r)?;
     let mut b = finish(p, s, &sy, &sv, &spr.t, &ib, data, r)?;
     b.baked = baked;
     for (_, h, recs) in &huds.tables {
@@ -854,6 +870,8 @@ struct Scripts {
     scene_init: Vec<Option<String>>,
     /// Some printed text or menu is in a panel: the panel sheet goes in an image bank.
     panels: bool,
+    /// Some script uses link play: the build has the link bank (engine/link.s).
+    link: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1056,7 +1074,7 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
     if !r.errors.is_empty() {
         return None;
     }
-    Some(Scripts { bodies, owners, customs, scene_init, panels: g.panels })
+    Some(Scripts { bodies, owners, customs, scene_init, panels: g.panels, link: g.link })
 }
 
 /// One scene's scripts: its actors', triggers', touch regions' and its own, and its init
@@ -1430,6 +1448,10 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
     if let Some(c) = p.chip {
         line(&format!("        .chip {c}"));
     }
+    // Link play (engine/link.s; docs/link.md): only in a game whose scripts use it. The
+    // program id goes in its HELLO, with the build's hash (LK_HASH, banks_and_data).
+    line(&format!("LINK = {}", sc.link as u8));
+    line(&format!("LK_PID = ${:04X}", p.program_id));
     line("        .include \"ram.s\"");
     line("        .bank $20");
     line("        .org $4020");
@@ -1779,7 +1801,8 @@ struct DataBanks {
 
 /// The rest of the source: the chunks packed into data banks, the text, motion and save
 /// banks (with the save and password tables), the image and sample banks.
-fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayout, objects: &[(usize, &str, usize, i32, i32, i32)], ib: &mut ImageBanks, r: &mut Report) -> Option<(String, DataBanks)> {
+#[allow(clippy::too_many_arguments)]
+fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayout, objects: &[(usize, &str, usize, i32, i32, i32)], ib: &mut ImageBanks, link: bool, r: &mut Report) -> Option<(String, DataBanks)> {
     let mut line = |l: &str| {
         s.push_str(l);
         s.push('\n');
@@ -1805,6 +1828,9 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
     let text_bank = 2 * b;
     let motion_bank = 2 * b + 1;
     let save_bank = 2 * b2;
+    // The link bank (engine/link.s), in a game with link play: the save bank's other half,
+    // which is the first data bank's otherwise.
+    let link_bank = if link { spare.take() } else { None };
     for c in chunks {
         if c.size > DATA_BANK_SIZE {
             r.error("", format!("{} takes {} bytes; a data bank holds {DATA_BANK_SIZE}", c.what, c.size));
@@ -1883,6 +1909,12 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
         line(&format!("g_oname_{}:", o.id));
         line(&script::db_string(&bytes));
     }
+    // After the save bank's tables, which are read with it mapped.
+    if let Some(lb) = link_bank {
+        line(&format!("        .bank ${lb:02X}"));
+        line("        .org $6000");
+        line("        .include \"link.s\"");
+    }
     for (mb, _, lines) in &data_banks {
         line(&format!("        .bank ${mb:02X}"));
         line("        .org $8000");
@@ -1893,7 +1925,25 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
     if !r.errors.is_empty() {
         return None;
     }
+    // The build's hash, which a HELLO carries, so two builds of a game refuse to pair: of the
+    // whole source but the pictures' and samples' bytes (in their own files).
+    if link {
+        let hash = crc16(s.as_bytes());
+        s.push_str(&format!("LK_HASH = ${hash:04X}\n"));
+    }
     Some((s, DataBanks { count: data_banks.len(), image_banks: data_image_banks }))
+}
+
+/// CRC-16/CCITT-FALSE.
+fn crc16(bytes: &[u8]) -> u16 {
+    let mut c: u16 = 0xFFFF;
+    for &b in bytes {
+        c ^= u16::from(b) << 8;
+        for _ in 0..8 {
+            c = if c & 0x8000 != 0 { (c << 1) ^ 0x1021 } else { c << 1 };
+        }
+    }
+    c
 }
 
 /// Assemble the source with the engine and the banks' pictures and samples, pack the cart,

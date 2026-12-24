@@ -104,6 +104,9 @@ pub struct Gen<'a> {
     /// Some printed text or menu is in a panel (`"box": true`): the build adds the panel
     /// sheet (engine::panel_sheet).
     pub panels: bool,
+    /// Some script uses link play (`link.*`, `engine.link`, `engine.linked`): the build has
+    /// the link bank (engine/link.s; docs/link.md).
+    pub link: bool,
     /// Said when using an object fits none of its Use table.
     pub use_text: String,
     /// Each kind of collectable's numbers (project.rs, expand_collectables).
@@ -162,6 +165,7 @@ impl<'a> Gen<'a> {
             no_room_text: String::new(),
             use_tables: HashMap::new(),
             panels: false,
+            link: false,
             use_text: String::new(),
             collectables: BTreeMap::new(),
             hud_ids: HashMap::new(),
@@ -808,6 +812,42 @@ impl Sc<'_, '_, '_> {
                 self.b(row.to_string());
                 self.b((ink | if boxed { 2 } else { 0 }).to_string());
             }
+            "link.wait" => {
+                // LINK 0 opens the link (with the scene to go to if it's lost), LINK 1 waits
+                // while it searches (engine/link.s, lk_op).
+                self.g.link = true;
+                let lost = match e.get("lost") {
+                    None => "0".to_owned(),
+                    Some(s) => {
+                        let id = s.str()?;
+                        let Sym::Scene(label) = self.sym(&s, id)? else {
+                            return Err(s.err(format!("\"{id}\" is not a scene")));
+                        };
+                        label
+                    }
+                };
+                self.op("LINK", 0);
+                self.b("0");
+                self.w(lost);
+                self.op("LINK", 0);
+                self.b("1");
+            }
+            "link.close" => {
+                self.g.link = true;
+                self.op("LINK", 0);
+                self.b("2");
+            }
+            "link.turn" => {
+                // LINK 4 or 5: this script is player 1's or player 2's (engine/link.s, lk_op).
+                self.g.link = true;
+                let n = e.req("player")?;
+                let player = n.int()?;
+                if !(1..=2).contains(&player) {
+                    return Err(n.err("player is 1 or 2"));
+                }
+                self.op("LINK", 0);
+                self.b((3 + player).to_string());
+            }
             "hud.show" | "hud.hide" => {
                 let id = match e.get("element") {
                     None => "$FF".to_owned(),
@@ -1330,10 +1370,15 @@ impl Sc<'_, '_, '_> {
         }
     }
 
-    fn actor(&self, n: &N) -> Result<&'static str, String> {
+    fn actor(&mut self, n: &N) -> Result<&'static str, String> {
         Ok(match n.str()? {
             "$self" => "SELF",
             "$player" => "0",
+            "$player2" => {
+                // Player 2's actor in link play (engine/ram.s LK_P2_SLOT).
+                self.g.link = true;
+                "15"
+            }
             id => match self.sym(n, id)? {
                 Sym::Actor { scene, index } if Some(scene.as_str()) == self.cx.scene => {
                     // Leaked strings stay small: one per actor index.
@@ -1349,7 +1394,7 @@ impl Sc<'_, '_, '_> {
     /// in a custom script, which any actor may call).
     fn sprite_of(&self, n: &N) -> Result<Option<String>, String> {
         Ok(match n.str()? {
-            "$player" => Some(self.g.player_sprite.clone()),
+            "$player" | "$player2" => Some(self.g.player_sprite.clone()),
             "$self" if self.cx.custom.is_some() => None,
             "$self" => match self.cx.actor {
                 Some(a) => self.g.actor_sprites.get(a).cloned(),
@@ -1476,7 +1521,27 @@ impl Sc<'_, '_, '_> {
             self.w("g_save");
             return Ok(());
         }
+        if name == "linked" {
+            // 1 while linked to player 2's console (LK_ON), else 0.
+            self.g.link = true;
+            self.op("ENGINE", 1);
+            self.b("ENGINE_LINK");
+            self.push_const(2);
+            self.alu("EQ");
+            return Ok(());
+        }
+        if name == "link" {
+            self.g.link = true;
+        }
+        if name == "who" {
+            // 1 or 2: the player whose action started this script (LINK 3, engine/link.s).
+            self.g.link = true;
+            self.op("LINK", 1);
+            self.b("3");
+            return Ok(());
+        }
         let op = match name {
+            "link" => "ENGINE_LINK",
             "touch_col" => "ENGINE_TOUCH_COL",
             "touch_row" => "ENGINE_TOUCH_ROW",
             "touch_held" => "ENGINE_HELD",

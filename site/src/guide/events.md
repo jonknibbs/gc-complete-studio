@@ -124,6 +124,23 @@ says what using it does ([Objects and puzzles](objects.md)).
 | When a button is pressed | From now on, until the scene ends, each press of the button runs the events under **Do**. Not while the text box is open, and not again while they still run. Handy for a menu on Pause, or a jump or an attack of your own |
 | Forget a button | The button no longer runs the events **When a button is pressed** gave it |
 
+## Link
+
+Two consoles on a Compete.com cable, each playing the same game, as player 1 and player 2.
+Once they are linked, both consoles play the same game in step: each sees the same screen,
+the camera following player 1. In a scene with a player, player 2 walks beside player 1 (a
+shade darker), with the other console's buttons, and talks, uses triggers and taps for
+themselves. **Play two** in the Game menu plays the game on two consoles in the editor.
+
+| Event | What it does |
+|---|---|
+| Wait for player 2 | Opens the link port and waits until the other console, playing the same build of this game, answers. B gives up. Once they answer, player 1's console sends its variables and flags to player 2's, and the scene playing on player 1's console starts again on both: this event is over at once then, and the script goes on with both consoles in step. While it waits the scene goes on, so it can show `engine.link`. With **Given up or lost, go to**, that scene is next if B gives up, or if the link is lost later: the cable pulled, the other console quiet for two seconds, or the consoles' games falling out of step |
+| Back to one player | Closes the link port. Sample effects play again. Run it on both consoles at the same point (as both play the same scripts, they do) |
+| Whose turn | From here, this script's text boxes, choices, menus and button waits take player 1's or player 2's buttons. A script player 2 starts (talking, a trigger, a tap or a button of theirs) is theirs already; this hands a scene's own script from one player to the other, as a turn-based game does. `engine.who` says whose a script is |
+
+Sample effects are silent while the link is open: the link port's clock is the one samples
+use. Music plays.
+
 ## Sound
 
 | Event | What it does |

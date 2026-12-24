@@ -1277,6 +1277,58 @@ impl Cx<'_> {
                 ui.weak("The text stays, over the background and the actors, until Clear text or the next scene. The scene shows it where it will be.");
                 ui.weak("To blink it, like PRESS START: Repeat (forever) Print text, Wait 30, Clear text, Wait 30.");
             }
+            "link.wait" => {
+                // The scene to go to if B gives up or the link is lost later (none: stay).
+                let cur = e["lost"].as_str().map(str::to_owned);
+                let l = ui.label("Given up or lost, go to").id;
+                let stay = "Stay here".to_owned();
+                let name = |sid: &str| model::scene_by_id(self.p, sid).map_or_else(|| format!("?{sid}"), |s| s.name().to_owned());
+                ComboBox::from_id_salt("lost")
+                    .selected_text(cur.as_deref().map_or_else(|| stay.clone(), name))
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(cur.is_none(), &stay).clicked() {
+                            self.set(id, "lost", |e| {
+                                if let Some(o) = e.as_object_mut() {
+                                    o.remove("lost");
+                                }
+                            });
+                        }
+                        let all: Vec<(String, String)> = model::scenes(self.p).iter().map(|s| (s.id().to_owned(), s.name().to_owned())).collect();
+                        for (sid, sname) in all {
+                            if ui.selectable_label(cur.as_deref() == Some(sid.as_str()), &sname).clicked() {
+                                self.set(id, "lost", |e| e["lost"] = sid.clone().into());
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+                ui.weak(
+                    "Opens the link port and waits until the other console, playing this game on a Compete.com cable, answers; \
+                     B gives up. engine.linked then says whether they are linked. Sample effects are silent while linked.",
+                );
+            }
+            "link.close" => {
+                ui.weak("Closes the link port: back to one player. Sample effects play again.");
+            }
+            "link.turn" => {
+                let cur = e["player"].as_i64().unwrap_or(1);
+                let l = ui.label("Player").id;
+                ComboBox::from_id_salt("player")
+                    .selected_text(format!("Player {cur}"))
+                    .show_ui(ui, |ui| {
+                        for n in [1, 2] {
+                            if ui.selectable_label(cur == n, format!("Player {n}")).clicked() {
+                                self.set(id, "player", |e| e["player"] = n.into());
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+                ui.weak(
+                    "From here, this script's text boxes, choices, menus and button waits take that player's buttons. \
+                     A script player 2 starts (talking, a trigger, a tap or a button of theirs) is theirs already.",
+                );
+            }
             "hud.show" | "hud.hide" => {
                 // The whole HUD (no element), or one element by its id.
                 let cur = e["element"].as_str().map(str::to_owned);

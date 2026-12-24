@@ -22,6 +22,7 @@ pub enum Cmd {
     Delete,
     Rename,
     Play,
+    PlayTwo,
     Stop,
     ZoomIn,
     ZoomOut,
@@ -74,6 +75,7 @@ pub const TABLE: &[Binding] = &[
     Binding { cmd: Cmd::Delete, name: "Delete", keys: &[plain(Key::Delete), plain(Key::Backspace)], about: "Remove what is selected in the scene", group: "Editing" },
     Binding { cmd: Cmd::Rename, name: "Rename", keys: &[plain(Key::F2)], about: "Type a new name for what is open or selected", group: "Editing" },
     Binding { cmd: Cmd::Play, name: "Play", keys: &[plain(Key::F5)], about: "Play the game from its start", group: "Playing" },
+    Binding { cmd: Cmd::PlayTwo, name: "Play two", keys: &[ctrl(Key::F5)], about: "Play the game on two consoles joined by a link cable (link play)", group: "Playing" },
     Binding { cmd: Cmd::Stop, name: "Stop", keys: &[shift(Key::F5)], about: "Back to editing", group: "Playing" },
     Binding { cmd: Cmd::ZoomIn, name: "Zoom in", keys: &[ctrl(Key::Equals), ctrl(Key::Plus)], about: "The scene, picture or piano roll bigger", group: "Viewing" },
     Binding { cmd: Cmd::ZoomOut, name: "Zoom out", keys: &[ctrl(Key::Minus)], about: "The scene, picture or piano roll smaller", group: "Viewing" },
@@ -234,6 +236,22 @@ pub const VIEW_KEYS: &[(&str, &[(&str, &str)])] = &[
         &[("Arrows", "The D-pad"), ("Z, X, C, V", "A, B, C, D"), ("Enter", "The console's Pause button"), ("The mouse", "The stylus: click to tap")],
     ),
 ];
+
+/// Player 2's console's buttons in Play two (`play::KEYS2` is this): none of player 1's.
+pub const CONSOLE2: [(Key, u16); 9] = {
+    use gc_core::button;
+    [
+        (Key::I, button::UP),
+        (Key::K, button::DOWN),
+        (Key::J, button::LEFT),
+        (Key::L, button::RIGHT),
+        (Key::U, button::A),
+        (Key::O, button::B),
+        (Key::Y, button::C),
+        (Key::P, button::D),
+        (Key::Backspace, button::PAUSE),
+    ]
+};
 
 /// The console's buttons on the keyboard while a game plays (`play::KEYS` is this).
 pub const CONSOLE: [(Key, u16); 9] = {

@@ -270,6 +270,7 @@ impl App {
                 self.command_item(ui, Cmd::Stop);
             } else {
                 self.command_item(ui, Cmd::Play);
+                self.command_item(ui, Cmd::PlayTwo);
             }
             self.command_item(ui, Cmd::Export);
             ui.separator();

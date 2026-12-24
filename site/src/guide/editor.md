@@ -123,6 +123,7 @@ background or setting as you type its name: Up and Down choose, Enter goes there
 | Del or Backspace | Delete: remove the actor, trigger, touch region or area selected |
 | F2 | Rename: type a new name for the selection, or what is open |
 | F5 | Play |
+| Ctrl+F5 | Play two: the game on two consoles joined by a link cable (player 2's keys: I J K L, U for A, O for B, Y for C, P for D) |
 | Shift+F5 | Stop: back to editing |
 | Ctrl+= or Ctrl+Plus | Zoom in: the scene, the picture being drawn or the piano roll |
 | Ctrl+- | Zoom out |
