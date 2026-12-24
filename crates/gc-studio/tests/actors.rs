@@ -878,7 +878,8 @@ fn a_script_asks_if_the_player_is_near_an_actor() {
     c.hold(button::RIGHT, 34);
     c.hold(button::UP, 40); // back up, just to its right: behind it
     c.frames(2);
-    assert_eq!(c.pos(0).1, 20);
+    // 40 frames are 40 or 41 ticks, by where the game started in its first frame: a pixel either way.
+    assert!(c.pos(0).1.abs_diff(20) <= 1, "back on its row: {:?}", c.pos(0));
     assert!(c.pos(0).0 > 108, "{:?}", c.pos(0));
     assert_eq!((c.var("v_hits"), c.var("v_ouch")), (1, 0), "near, behind it");
 }
