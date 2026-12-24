@@ -293,6 +293,7 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
         "actor.set_palette" => format!("{}: {}", cap(&actor()), palette_summary(&e["effect"])),
         "actor.hide" => format!("Hide {}", actor()),
         "actor.remove" => format!("Remove {}", actor()),
+        "actor.set_speed" if !e["speed"].is_number() => format!("{}'s speed: back to its own", cap(&actor())),
         "actor.set_speed" => format!("{}'s speed: {} pixels a tick", cap(&actor()), e["speed"].as_f64().map_or("?".into(), |s| s.to_string())),
         "actor.set_movement" => {
             let mv = e["movement"].as_str().unwrap_or("?");

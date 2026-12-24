@@ -71,7 +71,8 @@ CREDIT = 'Drawn for GC COMplete Studio'
 LICENCE = 'CC0-1.0'
 # An asset's revision, raised whenever it changes (by its id); 1 unless listed. The
 # backgrounds' 2: drawn in layers; 3 (the walk-around ones): their scenery stands in front.
-REVISIONS = {**{f'backgrounds/{b}': 2 for b in ('cave', 'starfield')}, **{f'backgrounds/{b}': 3 for b in ('grass_field', 'forest_path', 'village', 'house_inside', 'dungeon_room', 'castle_hall')}, 'stamps/outdoors': 7, 'stamps/indoors': 3, 'stamps/dungeon': 4, 'stamps/cave': 5, 'stamps/castle': 3,
+REVISIONS = {'sprites/characters/hero': 2, 'sprites/effects/slash': 2,  # 2: a swing; a sweep drawn each way
+             **{f'backgrounds/{b}': 2 for b in ('cave', 'starfield')}, **{f'backgrounds/{b}': 3 for b in ('grass_field', 'forest_path', 'village', 'house_inside', 'dungeon_room', 'castle_hall')}, 'stamps/outdoors': 7, 'stamps/indoors': 3, 'stamps/dungeon': 4, 'stamps/cave': 5, 'stamps/castle': 3,
              # 4 (village, dungeon room), 3 (cave): checked against their walls (the houses' doors
              # over their paths, the doorway's dark over its cells, the cave's way out two cells
              # tall), their templates 2; 4 (castle hall, forest path): their layers flatten to
@@ -145,6 +146,8 @@ def write_sprites():
                         for rect, d in zip(rect_of[id(facings[facing])], a['durations'][anim])
                     ]
             animations[anim] = {'facings': sets}
+            if (a['name'], anim) in sprites_art.ONCE:
+                animations[anim]['loop'] = 'once'
         write_json(os.path.join(folder, sl + '.json'), {
             'format': 'gcs-sprite', 'version': 1, 'id': 'sp_' + sl, 'name': a['name'],
             'source': f'sprites/{sl}.png', 'layout': 'frames',

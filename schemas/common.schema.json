@@ -595,9 +595,9 @@
       "description": "The speed of the actor's movement and scripted walks, or of the player's walking.",
       "properties": {
         "actor": { "$ref": "#/$defs/actorRef" },
-        "speed": { "$ref": "#/$defs/speed" }
+        "speed": { "description": "Left out: back to its own (its movement's in its scene; the player's in the project). Not for $self in a custom script.", "$ref": "#/$defs/speed" }
       },
-      "required": ["actor", "speed"]
+      "required": ["actor"]
     },
     "ev_actor_movement": {
       "description": "How the actor moves itself from now on (a scene actor's movement; not the player's). One that notices the player still does; if it has noticed them, it moves this way now and goes back to it when it gives up. path: on along its own path (its movement's points in its scene), from where it was on it.",

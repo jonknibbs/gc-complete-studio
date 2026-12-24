@@ -713,6 +713,29 @@ fn hit_by_enemies(p: &Project, id: &str) -> Project {
 }
 
 pub const SWING: &str = "Swing the sword";
+/// Ticks from a swing to the next.
+const SWING_TICKS: i64 = 16;
+/// How far a hit knocks an enemy back, in pixels.
+const KNOCKBACK: i64 = 12;
+
+/// Whether the player's sprite has an `attack` animation that ends by itself.
+fn player_attacks(p: &Project) -> bool {
+    let id = crate::model::project_json(p)["player"]["sprite"].clone();
+    crate::model::sprites(p).iter().any(|s| s["id"] == id && s["animations"]["attack"]["loop"] == "once")
+}
+
+/// Events that knock `$self` back the way the player faces, up to a wall, then give it its
+/// own speed again.
+fn knocked_back() -> Value {
+    let faces = |d: i64| json!({ "op": "==", "args": [{ "actor": "$player", "prop": "direction" }, d] });
+    // Directions: 0 down, 1 up, 2 right, 3 left.
+    let by = |ahead: i64, back: i64| json!({ "op": "*", "args": [{ "op": "-", "args": [faces(ahead), faces(back)] }, KNOCKBACK] });
+    json!([
+        { "id": "", "type": "actor.set_speed", "actor": "$self", "speed": 3 },
+        { "id": "", "type": "actor.move_by", "actor": "$self", "dx": by(2, 3), "dy": by(0, 1), "collide": true },
+        { "id": "", "type": "actor.set_speed", "actor": "$self" }
+    ])
+}
 
 /// Whether the scene's init attaches the sword.
 pub fn has_sword(p: &Project, scene: &Value) -> bool {
@@ -722,19 +745,28 @@ pub fn has_sword(p: &Project, scene: &Value) -> bool {
 
 /// A sword for scene `id`: B calls the script Swing the sword, which sends a slash (the Sword
 /// sprite, made if the game has none) the way the player faces, fast and for 8 ticks, in
-/// group 1. Enemies are hit by group 1; the player is hit by group 2 only.
+/// group 1, with the player's `attack` animation if their sprite has one that plays once. The
+/// script then waits: B does nothing until it is over, so swings are `SWING_TICKS` apart.
+/// Enemies are hit by group 1; the player is hit by group 2 only.
 pub fn add_sword(p: &Project, id: &str) -> Project {
     let (q, sprite) = crate::library::sprite(p, "sprites/effects/slash", &["Sword"]);
-    let (q, script) = custom_or_new(&q, SWING, move |_| {
-        json!([{ "id": "", "type": "actor.launch", "actor": "$player", "sprite": sprite, "speed": 3, "group": "1", "lifetime": 8 }])
+    let (q, script) = custom_or_new(&q, SWING, move |p| {
+        let mut swing = vec![];
+        if player_attacks(p) {
+            swing.push(json!({ "id": "", "type": "actor.set_animation", "actor": "$player", "animation": "attack" }));
+        }
+        swing.push(json!({ "id": "", "type": "actor.launch", "actor": "$player", "sprite": sprite, "speed": 3, "group": "1", "lifetime": 8 }));
+        swing.push(json!({ "id": "", "type": "control.wait", "ticks": SWING_TICKS }));
+        swing.into()
     });
     let q = hit_by_enemies(&q, id);
     add_events(&q, id, "init", vec![json!({ "id": "", "type": "input.attach", "button": "b", "script": [{ "id": "", "type": "control.call", "script": script }] })], false)
 }
 
 /// An enemy in scene `id` at x, y: a Slime (made if the game has none) that wanders, in group
-/// 2, with its own `health` (3). The sword's slash (group 1) takes one and flashes it; at none
-/// it is removed. Touching the player is a hit (When the player is hit), which takes a life:
+/// 2, with its own `health` (3). The sword's slash (group 1) takes one, flashes it and knocks
+/// it back; at none it is removed. Touching the player is a hit (When the player is hit), which takes
+/// a life:
 /// the scene gets lives if it has none.
 pub fn add_enemy(p: &Project, id: &str, x: i64, y: i64) -> Project {
     add_enemy_of(p, id, x, y, "sprites/enemies/slime").0
@@ -756,7 +788,8 @@ pub fn add_enemy_of(p: &Project, id: &str, x: i64, y: i64, key: &str) -> (Projec
         { "id": "", "type": "var.add", "var": health, "value": -1 },
         { "id": "", "type": "actor.set_palette", "actor": "$self", "effect": { "effect": "flash", "pen": 0, "ticks": 16 } },
         { "id": "", "type": "control.if", "condition": { "op": "<=", "args": [{ "var": health }, 0] },
-          "then": [{ "id": "", "type": "actor.remove", "actor": "$self" }] }
+          "then": [{ "id": "", "type": "actor.remove", "actor": "$self" }],
+          "else": knocked_back() }
     ]);
     number(&q, &mut hit);
     let actor_name = numbered(&q, id, &sprite, "Enemy");
@@ -1582,8 +1615,10 @@ mod tests {
         g.frames(10);
         assert_eq!(g.actor_flags(1) & 1, 1, "the enemy is there");
         g.tap(gc_core::button::B);
+        g.hold(gc_core::button::RIGHT, 12); // after it: each hit knocks it back
         g.tap(gc_core::button::B);
         assert_eq!(g.actor_flags(1) & 1, 1, "two hits: one health left");
+        g.hold(gc_core::button::RIGHT, 12);
         g.tap(gc_core::button::B);
         assert_eq!(g.actor_flags(1) & 1, 0, "the third takes the last");
         assert_eq!(g.var(&lives), 3, "the sword never hurt the player");
@@ -1593,6 +1628,71 @@ mod tests {
         g.hold(gc_core::button::RIGHT, 30);
         g.frames(5);
         assert_eq!(g.var(&lives), 2);
+    }
+
+    /// The game with the library's hero, who has an `attack`, as the player.
+    fn with_library_hero(p: &Project) -> Project {
+        let (q, hero) = crate::library::add(p, "sprites/characters/hero").unwrap();
+        crate::model::update_project_json(&q, |j| j["player"]["sprite"] = hero.into())
+    }
+
+    /// A hit knocks an enemy 12 pixels the way the player faces, all four ways, and no further
+    /// than a wall; it then has its own speed again. The library's hero swings and stands again.
+    #[test]
+    fn a_swing_shows_the_attack_and_knocks_the_enemy_back() {
+        use gc_core::button::{B, DOWN, LEFT, RIGHT, UP};
+        let base = add_sword(&with_library_hero(&blank_project("T")), "sc_start");
+        assert!(crate::model::custom_scripts(&base).iter().any(|s| s.name() == SWING && s.value.to_string().contains("\"attack\"")));
+        for (way, dx, dy) in [(DOWN, 0, 1), (UP, 0, -1), (RIGHT, 1, 0), (LEFT, -1, 0)] {
+            let p = add_enemy(&base, "sc_start", 100 + dx * 24, 86 + dy * 24);
+            let enemy = actor_named(&p, "Enemy");
+            let p = crate::model::update_scene(&p, "sc_start", |s| s["actors"][&enemy]["movement"] = json!({ "type": "static", "speed": 0.5 }));
+            let mut g = Game::start(&p);
+            let at = |g: &Game| {
+                let a = g.label("actors") + 32;
+                (g.sys.peek(a + 2) as i64, g.sys.peek(a + 4) as i64)
+            };
+            let anim = |g: &Game| g.sys.peek(g.label("actors") + 14);
+            g.hold(way, 2);
+            g.frames(4);
+            let (from, idle) = (at(&g), anim(&g));
+            g.hold(B, 3);
+            g.frames(3);
+            assert_ne!(anim(&g), idle, "swinging, way {dx},{dy}");
+            g.frames(24);
+            assert_eq!(anim(&g), idle, "standing again");
+            assert_eq!(at(&g), (from.0 + dx * 12, from.1 + dy * 12), "knocked back, way {dx},{dy}");
+            let speed = g.label("actors") + 0x800 + 32 + 13;
+            assert_eq!((g.sys.peek(speed), g.sys.peek(speed + 1)), (0, 0x80), "its own speed again");
+        }
+
+        // By the top wall: as far as that.
+        let p = add_enemy(&base, "sc_start", 100, 24);
+        let enemy = actor_named(&p, "Enemy");
+        let p = crate::model::update_scene(&p, "sc_start", |s| crate::model::set_movement(&mut s["actors"][&enemy], "static"));
+        let p = crate::model::update_project_json(&p, |j| j["start"]["y"] = 48.into());
+        let mut g = Game::start(&p);
+        let y = |g: &Game| g.sys.peek(g.label("actors") + 32 + 4);
+        g.hold(UP, 2);
+        g.frames(4);
+        let from = y(&g);
+        g.tap(B);
+        assert_eq!((from, y(&g)), (16, 8), "stopped by the wall, 8 pixels thick");
+    }
+
+    /// B pressed over and over swings once every `SWING_TICKS`, not every press.
+    #[test]
+    fn swings_have_a_moment_between_them() {
+        let mut g = Game::start(&add_sword(&blank_project("T"), "sc_start"));
+        let (mut swings, mut there) = (0, false);
+        for f in 0..64 {
+            g.sys.input_mut().buttons = if f % 4 < 2 { gc_core::button::B } else { 0 };
+            g.frames(1);
+            let now = g.actor_flags(1) & 1 != 0;
+            swings += (now && !there) as i32;
+            there = now;
+        }
+        assert!((3..=4).contains(&swings), "{swings} swings for 16 presses in 64 ticks");
     }
 
     /// A key is counted; a locked door takes one and opens. Without a key the door says so

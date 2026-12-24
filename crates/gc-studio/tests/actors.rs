@@ -456,6 +456,33 @@ fn set_speed_changes_the_player_and_scripted_walks() {
     assert!((36..=44).contains(&moved), "the player walks two pixels a tick: {moved} in 20 frames");
 }
 
+/// A Set speed without a speed: the actor's own again, and the player's; not `$self` in a
+/// custom script.
+#[test]
+fn set_speed_without_one_goes_back_to_its_own() {
+    let actors = r#""a_w": { "name": "W", "sprite": "sp_box", "x": 100, "y": 20, "movement": { "type": "patrol", "speed": 2 },
+        "scripts": { "init": [{ "id": "e_1", "type": "actor.set_speed", "actor": "$self", "speed": 4 },
+                              { "id": "e_2", "type": "actor.set_speed", "actor": "$player", "speed": 4 },
+                              { "id": "e_3", "type": "control.wait", "ticks": 60 },
+                              { "id": "e_4", "type": "actor.set_speed", "actor": "$self" },
+                              { "id": "e_5", "type": "actor.set_speed", "actor": "$player" }] } }"#;
+    let mut c = Console::open(&compiled(&project("topdown", &open_rows(), (20, 140), actors, "")));
+    assert_eq!(c.actor(1, EXT + 13), 4, "as the script set it");
+    c.frames(100);
+    assert_eq!((c.actor(1, EXT + 13), c.actor(1, EXT + 14)), (2, 0), "its own again");
+    let x0 = c.actor(0, X);
+    c.hold(button::RIGHT, 20);
+    let moved = c.actor(0, X) - x0;
+    assert!((18..=22).contains(&moved), "the player's own, a pixel a tick: {moved} in 20 frames");
+
+    let mut f = project("topdown", &open_rows(), (20, 140), "", "");
+    f.0.insert(
+        "scripts/slow.json".into(),
+        br#"{ "format": "gcs-script", "version": 1, "id": "s_slow", "name": "slow", "script": [{ "id": "e_s", "type": "actor.set_speed", "actor": "$self" }] }"#.to_vec(),
+    );
+    assert!(errors(&f).contains("a custom script can't tell whose own speed"), "{}", errors(&f));
+}
+
 #[test]
 fn movement_hits_and_launches_are_checked() {
     let rows = open_rows();

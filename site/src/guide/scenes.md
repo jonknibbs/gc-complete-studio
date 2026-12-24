@@ -239,11 +239,15 @@ arriving by a door there if it has one (pick another scene in the door's inspect
 A walk-around scene has its own pieces, under the same **Add to the scene**:
 
 - **Sword**: B swings a sword. The custom script **Swing the sword** sends a slash (the
-  **Sword** sprite) the way the player faces, fast and for a moment. The player is then hurt
+  **Slash** sprite) the way the player faces, fast and for a moment, then waits a little, so
+  the player can't swing without a pause: change its **Wait** for a quicker or slower sword.
+  If the player's sprite has an **attack** animation that plays once when you add the sword,
+  as the library's **Hero** does, it plays too. The player is then hurt
   by enemies only (group 2 in "When the player is hit" runs when it is touched by), never by
   its own slash.
 - **Enemy**: a **Slime** that wanders, with its own **health** variable (3). Each slash
-  takes one and flashes it, and at none it goes. Its touch takes a life: the scene gets
+  takes one, flashes it and knocks it back the way the player faces (as far as a wall), and
+  at none it goes. Its touch takes a life: the scene gets
   lives if it has none.
 - **Key**: a key to pick up. It adds one to the game's **keys** variable, which a key and the
   count show in the game's **HUD**.

@@ -79,7 +79,7 @@ then. See [Variables and expressions](variables.md).
 | Back to idle and walk | Ends an animation a script played: the actor stands and walks as usual again |
 | Wait for an animation's signal | Waits until the actor's animation shows a frame that sends a signal (see [Pictures and animation](art.md#frame-events)) |
 | Change shades | Draws the actor as it is, as a silhouette, in other shades, or flashing for some ticks |
-| Set speed | How fast an actor moves, in pixels a tick. For the player, how fast it walks |
+| Set speed | How fast an actor moves, in pixels a tick. For the player, how fast it walks. **Back to its own speed** undoes an earlier one |
 | Set movement | How an actor moves by itself from now on: stays put, wanders, follows, runs away, patrols, walks its path, flies or zigzags, at a new speed or its own. Not the player (see [Characters](actors.md#changing-how-an-actor-moves)) |
 | Launch a projectile | Sends a sprite flying from an actor (see [Characters](actors.md#projectiles)) |
 | Remove | Takes an actor out of the scene and stops its scripts. Not the player |

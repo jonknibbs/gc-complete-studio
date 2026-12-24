@@ -187,7 +187,9 @@ an AHIT. The scene's `playerHit` runs when something in `playerHitBy` (every gro
 out) touches the player. `actor.launch` sends a projectile (a sprite, `speed`, `group`, an
 optional `direction` and `lifetime` in ticks) from an actor's centre; `actor.remove` removes an
 actor for the rest of the scene (not the player, an error); `actor.set_speed` sets an actor's
-speed, or the player's walking speed (`docs/engine.md`, Actors that move themselves, Hits).
+speed, or the player's walking speed; without `speed`, back to its own, the one its scene (or
+the project, for the player) gives it, which the compiler fills in, so not for `$self` in a
+custom script (`docs/engine.md`, Actors that move themselves, Hits).
 
 Platformer actors (phase 13): `stompable` makes the player landing on an actor's top bounce
 and run its `stomped` script (left out: one that removes it), not a hit; `stompable` outside

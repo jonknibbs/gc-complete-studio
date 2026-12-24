@@ -38,6 +38,11 @@ def sym(half):
     return [r + r[::-1] for r in half]
 
 
+def sym_down(half):
+    """Mirror the top half's rows below it."""
+    return list(half) + list(half)[::-1]
+
+
 def stack(*parts):
     out = []
     for p in parts:

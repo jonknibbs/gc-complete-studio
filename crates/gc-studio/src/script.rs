@@ -78,6 +78,9 @@ pub struct Gen<'a> {
     /// The scene actors with a path (`movement.points`), which a Set movement event can
     /// send along it.
     pub actor_paths: HashSet<String>,
+    /// Each scene actor's own speed and the player's (8.8), for a Set speed without one.
+    pub actor_speeds: HashMap<String, u16>,
+    pub player_speed: u16,
     pub player_sprite: String,
     /// Each sprite's hitbox width and height (a menu's cursor actor is centred by it).
     pub sprite_boxes: HashMap<String, (i32, i32)>,
@@ -154,6 +157,8 @@ impl<'a> Gen<'a> {
             sprite_anims: HashMap::new(),
             actor_sprites: HashMap::new(),
             actor_paths: HashSet::new(),
+            actor_speeds: HashMap::new(),
+            player_speed: 0,
             player_sprite: String::new(),
             sprite_boxes: HashMap::new(),
             launch_sprites: HashMap::new(),
@@ -673,8 +678,12 @@ impl Sc<'_, '_, '_> {
                 self.b(a);
             }
             "actor.set_speed" => {
-                let a = self.actor(&e.req("actor")?)?;
-                let s = crate::project::speed(&e.req("speed")?)?;
+                let an = e.req("actor")?;
+                let a = self.actor(&an)?;
+                let s = match e.get("speed") {
+                    Some(s) => crate::project::speed(&s)?,
+                    None => self.own_speed(&an)?,
+                };
                 self.op("ASPEED", 0);
                 self.b(a);
                 self.w(format!("${s:04X}"));
@@ -1388,6 +1397,20 @@ impl Sc<'_, '_, '_> {
                 _ => return Err(n.err(format!("\"{id}\" is not an actor"))),
             },
         })
+    }
+
+    /// The speed an actor has before scripts change it (8.8): its scene's, or the player's.
+    fn own_speed(&self, n: &N) -> Result<u16, String> {
+        let id = match n.str()? {
+            "$player" | "$player2" => return Ok(self.g.player_speed),
+            "$self" => match (self.cx.actor, self.cx.custom) {
+                (_, Some(_)) => return Err(n.err("a custom script can't tell whose own speed to go back to: name the actor, or give a speed")),
+                (None, None) => return Ok(self.g.player_speed),
+                (Some(id), None) => id,
+            },
+            id => id,
+        };
+        self.g.actor_speeds.get(id).copied().ok_or_else(|| n.err(format!("\"{id}\" has no speed of its own: give one")))
     }
 
     /// The sprite of the actor an actorRef names, when the compiler can tell (not `$self`

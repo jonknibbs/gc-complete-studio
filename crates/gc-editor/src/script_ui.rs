@@ -1078,7 +1078,17 @@ impl Cx<'_> {
             }
             "actor.set_speed" => {
                 self.actor(ui, e, id, "actor", "Actor");
-                if let Some(s) = speed_form(ui, "Speed (pixels a tick)", e["speed"].as_f64().unwrap_or(1.0)) {
+                let mut own = !e["speed"].is_number();
+                if ui.checkbox(&mut own, "Back to its own speed").on_hover_text("The speed it has in its scene (the player's: in Game settings).").changed() {
+                    self.set(id, "speed", |e| {
+                        if !own {
+                            e["speed"] = 1.into();
+                        } else if let Some(o) = e.as_object_mut() {
+                            o.remove("speed");
+                        }
+                    });
+                }
+                if !own && let Some(s) = speed_form(ui, "Speed (pixels a tick)", e["speed"].as_f64().unwrap_or(1.0)) {
                     self.set(id, "speed", |e| e["speed"] = s.into());
                 }
                 ui.weak("How fast it moves by itself and walks for scripts; for the player, how fast it walks.");

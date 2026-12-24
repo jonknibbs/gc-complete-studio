@@ -1,6 +1,6 @@
 """The library's sprites, drawn as text (see px.py for the characters)."""
 
-from px import grid, sym, stack, hflip, shift
+from px import grid, sym, sym_down, stack, hflip, shift
 
 ASSETS = []
 
@@ -107,6 +107,49 @@ def walker(name, heads, bodies, legs=LEGS, tags=('top-down',)):
 
 
 walker('Hero', HERO_HEAD, TUNIC, tags=('top-down', 'player'))
+
+# The hero's swing: the arm drawn back, then thrown the way they face, with a step (the
+# sweep itself is the effect Slash).
+_ATTACK = {
+    'down': ([
+        "....#2222221#...",
+        "...#1222222#....",
+        "...#1#3333#.....",
+        "....#222222#....",
+    ], [
+        "....#222222#....",
+        "...#22211222#...",
+        "....#3#11#3#....",
+        "....#22##22#....",
+    ]),
+    'up': ([
+        "...#1222222#....",
+        "....#2222221#...",
+        ".....#2222#1#...",
+        "....#222222#....",
+    ], [
+        "...1#222222#1...",
+        "...#22222222#...",
+        "....#222222#....",
+        "....#222222#....",
+    ]),
+    'side': ([
+        "..1#222222#.....",
+        "..##222222#.....",
+        "....#33333#.....",
+        "....#222222#....",
+    ], [
+        "....#2222221##..",
+        "....#2222211##..",
+        "....#3333##.....",
+        "....#222222#....",
+    ]),
+}
+ASSETS[-1]['anims']['attack'] = {
+    facing: [grid(stack(HERO_HEAD[facing], back, LEGS[facing]['idle']), f'Hero/attack/{facing}', 16, 16),
+             grid(stack(HERO_HEAD[facing], out, LEGS[facing]['a']), f'Hero/attack/{facing}', 16, 16)]
+    for facing, (back, out) in _ATTACK.items()
+}
 
 # The platformer's hero: the same hero, side on, with the moves a platformer needs.
 _hs, _ts = HERO_HEAD['side'], TUNIC['side']
@@ -843,11 +886,30 @@ asset('HUD bolt', 'hud', (8, 8), {
 
 # ------------------------------------------------------------------- effects
 
-asset('Slash', 'effect', (8, 8), {
-    'idle': {'all': [
-        ["...##...", "..#11#..", ".#1..1#.", "#1....1#", "#1....1#", ".#1..1#.", "..#11#..", "...##..."],
-        ["#......#", ".#....#.", "..#11#..", "...##...", "...##...", "..#11#..", ".#....#.", "#......#"],
-    ]},
+# A sword's sweep: a crescent bulging the way it goes, then its last edge. Drawn going right;
+# down and up are the same turned.
+_sweep = [sym_down([
+    "................",
+    ".....##.........",
+    "......###.......",
+    ".......#1##.....",
+    "........#11#....",
+    ".........#11#...",
+    ".........#111#..",
+    "..........#11#..",
+]), sym_down([
+    "................",
+    "................",
+    ".......#........",
+    ".........#......",
+    "..........#.....",
+    "...........#....",
+    "...........##...",
+    "............#...",
+])]
+_sweep_down = [[''.join(c) for c in zip(*f)] for f in _sweep]
+asset('Slash', 'effect', (16, 16), {
+    'idle': {'down': _sweep_down, 'up': [f[::-1] for f in _sweep_down], 'side': _sweep},
 }, ('top-down', 'platformer'))
 
 # The ship's shot: a bolt, bright at its head.
@@ -1658,7 +1720,11 @@ DURATIONS = {
     ('Power-up', 'idle'): 8,
     ('Extra life', 'idle'): [90, 8],
     ('Slash', 'idle'): 4,
+    ('Hero', 'attack'): [4, 8],
 }
+
+# Animations that play once, not round and round.
+ONCE = {('Hero', 'attack')}
 
 # (origin x, y), (hitbox x, y, w, h) relative to the origin. Characters and things that
 # stand have the origin under their feet; things that fly or float, at their middle.
@@ -1678,7 +1744,7 @@ _PLACES = {
     'Table': ((16, 32), (-15, -12, 30, 9)),
     'Torch': ((4, 16), (-2, -8, 4, 8)),
     'Door': ((8, 24), (-8, -8, 16, 8)),
-    'Slash': ((4, 4), (-4, -4, 8, 8)),
+    'Slash': ((8, 8), (-4, -4, 8, 8)),
 }
 
 
