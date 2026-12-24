@@ -111,8 +111,8 @@ impl Parser<'_> {
     }
 
     fn skip_ws(&mut self) {
-        while self.rest().starts_with(char::is_whitespace) {
-            self.pos += 1;
+        while let Some(c) = self.rest().chars().next().filter(|c| c.is_whitespace()) {
+            self.pos += c.len_utf8();
         }
     }
 

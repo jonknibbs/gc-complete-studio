@@ -195,6 +195,28 @@ mod tests {
         assert_eq!(v["start"]["scene"], "sc_room");
     }
 
+    /// A scene's index is a byte with two values kept back: more scenes than that is said as
+    /// a limit, not left to the assembler to trip over.
+    #[test]
+    fn too_many_scenes_is_a_limit_not_a_compiler_bug() {
+        let p = blank_project("T");
+        let start = p.read_json("scenes/start.json").unwrap();
+        let with = |n: usize| {
+            (1..n).fold(p.clone(), |q, i| {
+                let mut s = start.clone();
+                s["id"] = format!("sc_x{i}").into();
+                s["name"] = format!("X{i}").into();
+                q.with_json(&format!("scenes/x{i}.json"), &s)
+            })
+        };
+        let v = check(&with(255));
+        let errors: Vec<&str> = v["errors"].as_array().unwrap().iter().filter_map(|e| e["message"].as_str()).collect();
+        assert!(errors.iter().any(|e| e.contains("255 scenes is more than 254")), "{errors:?}");
+        assert!(!errors.iter().any(|e| e.contains("compiler bug")), "{errors:?}");
+        let v = check(&with(254));
+        assert!(!v["errors"].to_string().contains("scenes is more than"), "{}", v["errors"]);
+    }
+
     #[test]
     fn check_gives_the_budget_or_the_errors_with_their_paths() {
         let p = blank_project("T");

@@ -156,11 +156,16 @@ enum Stmt {
     Instr(String, Vec<String>),
 }
 
-/// Strip a `;` comment, ignoring `;` inside quotes.
+/// Strip a `;` comment, ignoring `;` inside quotes. In a `"..."` string a backslash escapes
+/// the next character (`\"`), as `string` reads it.
 fn strip_comment(s: &str) -> &str {
-    let mut quote = None;
+    let (mut quote, mut escaped) = (None, false);
     for (i, c) in s.char_indices() {
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
         match (quote, c) {
+            (Some('"'), '\\') => escaped = true,
             (None, '"' | '\'') => quote = Some(c),
             (Some(q), _) if c == q => quote = None,
             (None, ';') => return &s[..i],
@@ -176,9 +181,11 @@ fn split_args(s: &str) -> Vec<String> {
     if s.is_empty() {
         return Vec::new();
     }
-    let (mut out, mut cur, mut depth, mut quote) = (Vec::new(), String::new(), 0i32, None);
+    let (mut out, mut cur, mut depth, mut quote, mut escaped) = (Vec::new(), String::new(), 0i32, None, false);
     for c in s.chars() {
         match (quote, c) {
+            _ if std::mem::take(&mut escaped) => {}
+            (Some('"'), '\\') => escaped = true,
             (None, '"' | '\'') => quote = Some(c),
             (Some(q), _) if c == q => quote = None,
             (None, '(') => depth += 1,
@@ -1160,6 +1167,19 @@ ret
     /// Bytes from `cpu` up to the end of the output in bank $20.
     fn code(out: &Output, cpu: u16) -> Vec<u8> {
         out.image[cpu as usize - 0x4000..].to_vec()
+    }
+
+    #[test]
+    fn escaped_quotes_stay_in_their_string() {
+        let out = asm(".db \"a\\\";b\", 2 ; \"a comment\"\n.db \"\\\\\", 3\n").unwrap();
+        assert_eq!(&out.image[0x20..0x27], b"a\";b\x02\\\x03");
+    }
+
+    #[test]
+    fn whitespace_of_any_width_separates() {
+        // A no-break space, as text pasted from a page has them.
+        let out = asm("mov r0, #1 +\u{a0}2\n").unwrap();
+        assert_eq!(bytes_at(&out, 0x4020, 2), [0xC0, 0x03]);
     }
 
     #[test]

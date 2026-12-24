@@ -121,6 +121,26 @@ pub fn read_folder(dir: &Path) -> Result<Project, String> {
     Ok(Project { name, files: Arc::new(files) })
 }
 
+/// Write `data` as the file `full`, whole or not at all: into a file beside it (hidden, so
+/// `read_folder` never takes a leftover for the project's), which then takes its place. A
+/// crash or a power cut part-way leaves the file as it was, not cut short. Where the file
+/// can't be replaced that way (another program holds it open), it is written over.
+pub fn write_file(full: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let name = full.file_name().ok_or(std::io::ErrorKind::InvalidInput)?.to_string_lossy();
+    let tmp = full.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let staged = std::fs::File::create(&tmp).and_then(|mut f| {
+        f.write_all(data)?;
+        f.sync_all()
+    });
+    let placed = staged.and_then(|_| std::fs::rename(&tmp, full));
+    if placed.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return std::fs::write(full, data);
+    }
+    Ok(())
+}
+
 /// Write the files that differ from `saved` (all of them without it), and delete the ones
 /// that were removed. Returns how many paths it touched.
 pub fn save_to_folder(dir: &Path, p: &Project, saved: Option<&Project>) -> Result<usize, String> {
@@ -135,11 +155,14 @@ pub fn save_to_folder(dir: &Path, p: &Project, saved: Option<&Project>) -> Resul
                 if let Some(parent) = full.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
                 }
-                std::fs::write(&full, data.as_slice()).map_err(|e| format!("{}: {e}", full.display()))?;
+                write_file(&full, data).map_err(|e| format!("{}: {e}", full.display()))?;
             }
-            None => {
-                let _ = std::fs::remove_file(&full);
-            }
+            // Gone already is as good as removed; one that won't go would come back on the
+            // next load, so it is said.
+            None => match std::fs::remove_file(&full) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {e}", full.display())),
+                _ => {}
+            },
         }
     }
     Ok(paths.len())
@@ -214,6 +237,23 @@ pub mod tests {
         // Same bytes in a new allocation is not a change.
         let d = a.with_file("icon.png", Some(a.files["icon.png"].to_vec()));
         assert!(changed_paths(&a, &d).is_empty());
+    }
+
+    #[test]
+    fn a_save_replaces_files_whole_and_leaves_nothing_behind() {
+        let dir = std::env::temp_dir().join(format!("gc-editor-whole-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let p = Project::new("t").with_file("project.json", Some(b"{}".to_vec())).with_file("scenes/a.json", Some(vec![1; 4096]));
+        save_to_folder(&dir, &p, None).unwrap();
+        let q = p.with_file("scenes/a.json", Some(vec![2; 10])).with_file("project.json", None);
+        assert_eq!(save_to_folder(&dir, &q, Some(&p)).unwrap(), 2);
+        assert_eq!(std::fs::read(dir.join("scenes/a.json")).unwrap(), vec![2; 10]);
+        assert!(!dir.join("project.json").exists());
+        let left: Vec<_> = std::fs::read_dir(dir.join("scenes")).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert_eq!(left, ["a.json"], "no working files stay");
+        // Removed twice (gone already) is no error.
+        assert!(save_to_folder(&dir, &q, Some(&p)).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

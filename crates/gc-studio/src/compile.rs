@@ -105,6 +105,13 @@ fn symbols(p: &Project, r: &mut Report) -> Option<Symbols> {
     if nflag > engine::ram::MAX_FLAGS {
         r.error("project.json", format!("{nflag} flags is more than {}", engine::ram::MAX_FLAGS));
     }
+    // A scene's index is a byte, and an object's room keeps the two highest for "carried" and
+    // "out of the world" (OB_CARRIED, OB_GONE).
+    let most = engine::ram::OB_GONE as usize;
+    if p.scenes.len() > most {
+        r.error("project.json", format!("{} scenes is more than {most}", p.scenes.len()));
+        return None;
+    }
     for s in &p.scenes {
         add(r, &s.file, &s.id, Sym::Scene(format!("g_sc_{}", s.id)));
         for (i, (id, _)) in s.vars.iter().enumerate() {
