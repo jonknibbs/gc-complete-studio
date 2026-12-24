@@ -341,7 +341,7 @@ fn open_tops(wall: &mut Grid, sure: &Grid) {
     for g in wall.groups() {
         let (x0, y0, x1, y1) = wall.bounds(&g);
         let h = y1 - y0 + 1;
-        if h < 2 || h > 5 || x1 - x0 >= 5 {
+        if !(2..=5).contains(&h) || x1 - x0 >= 5 {
             continue;
         }
         let foot = if h < 3 { 1 } else { 2 };
