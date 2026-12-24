@@ -335,6 +335,15 @@ def write_backgrounds():
                 # front of the characters whose feet are above each piece's bottom (phase 30).
                 if i == 2 and b['scene'] == 'topdown':
                     layer['front'] = True
+                # What it says about walls when they're guessed (phase 31): the ground is
+                # walked over and a layer of nothing but walls is solid, where that helps the
+                # guess (`tests/editor/guess_walls.rs`; a layer holds only what differs from
+                # the ground, so a light wall on a marked ground has holes). It changes no
+                # game, so it isn't a new revision.
+                if name in ('Walls', 'Walls, water and bridge'):
+                    layer['walls'] = 'solid'
+                elif i == 0 and sl not in ('castle_hall', 'forest_path', 'village', 'snowy_wood'):
+                    layer['walls'] = 'open'
                 layers.append(layer)
             v['source'] = f'backgrounds/{sl}.flat.png'
             v['layers'] = layers

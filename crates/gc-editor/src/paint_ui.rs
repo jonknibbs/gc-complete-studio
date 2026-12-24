@@ -498,6 +498,9 @@ pub fn editor(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintU
                 crate::walls::toolbar(ui, t, h, &sid, sw / 8, sh / 8, platformer);
                 done = ui.button("Done").on_hover_text("Back to drawing the picture").clicked();
             });
+            if let Some(t) = &mut ps.wall_tool {
+                crate::guess_ui::bar(ui, t, h, &sid, &sc.scene);
+            }
             if done {
                 ps.wall_tool = None;
             }
@@ -1816,7 +1819,9 @@ fn canvas(ui: &mut Ui, h: &mut History, images: &mut Images, ps: &mut PaintUi, k
     }
     // The walls, each kind its own colour and pattern; a preview's outlined.
     let ghost = ps.ghost_walls.is_some();
-    if let Some(rows) = ps.ghost_walls.as_ref().or(ps.walls.as_ref()) {
+    // (A guess draws its own.)
+    let guessing = ps.wall_tool.as_ref().is_some_and(|t| t.guess.is_some());
+    if let Some(rows) = ps.ghost_walls.as_ref().or(ps.walls.as_ref()).filter(|_| !guessing) {
         let rows = &if ghost { rows.clone() } else { crate::stamps::paint_walls(rows, &ps.wall_marks) };
         for (cy, row) in rows.iter().enumerate() {
             for (cx, c) in row.bytes().enumerate() {
