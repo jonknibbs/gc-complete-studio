@@ -75,7 +75,7 @@ then. See [Variables and expressions](variables.md).
 | Face | Turns an actor to a direction, or towards another actor |
 | Show | Shows a hidden actor |
 | Hide | Hides an actor: it isn't drawn and doesn't bump into anything |
-| Play an animation | Plays one of the actor's animations from the start, optionally waiting until it ends |
+| Play an animation | Plays one of the actor's animations from the start, optionally waiting until it ends. **Skip if the sprite doesn't have it** goes on without it when the sprite has no such animation, or one that goes round for ever |
 | Back to idle and walk | Ends an animation a script played: the actor stands and walks as usual again |
 | Wait for an animation's signal | Waits until the actor's animation shows a frame that sends a signal (see [Pictures and animation](art.md#frame-events)) |
 | Change shades | Draws the actor as it is, as a silhouette, in other shades, or flashing for some ticks |
@@ -83,6 +83,9 @@ then. See [Variables and expressions](variables.md).
 | Set movement | How an actor moves by itself from now on: stays put, wanders, follows, runs away, patrols, walks its path, flies or zigzags, at a new speed or its own. Not the player (see [Characters](actors.md#changing-how-an-actor-moves)) |
 | Launch a projectile | Sends a sprite flying from an actor (see [Characters](actors.md#projectiles)) |
 | Remove | Takes an actor out of the scene and stops its scripts. Not the player |
+| Stop hits | Nothing hits the actor and touching it hurts no one, for the rest of the scene: for an enemy that is dying |
+| Hold the player still | The buttons don't move the player or start scripts, until **Let the player move** or the end of the script |
+| Let the player move | The buttons move the player again |
 
 A move walks across first, then up or down. Without **Stop at walls** it goes through
 anything in its way; with it, a move blocked on its way across stops there, without going

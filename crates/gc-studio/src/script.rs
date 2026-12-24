@@ -73,7 +73,8 @@ pub struct Gen<'a> {
     pub signals: BTreeMap<String, u8>,
     /// Each sprite's animation names, each scene actor's sprite and the player's, to check
     /// that an actor has the animation a script plays.
-    pub sprite_anims: HashMap<String, Vec<String>>,
+    /// With each animation, whether it ends (once or hold).
+    pub sprite_anims: HashMap<String, Vec<(String, bool)>>,
     pub actor_sprites: HashMap<String, String>,
     /// The scene actors with a path (`movement.points`), which a Set movement event can
     /// send along it.
@@ -661,8 +662,19 @@ impl Sc<'_, '_, '_> {
                 let a = self.actor(&an)?;
                 let name_n = e.req("animation")?;
                 let name = name_n.str()?;
-                if let Some(sprite) = self.sprite_of(&an)?
-                    && !self.g.sprite_anims.get(&sprite).is_some_and(|l| l.iter().any(|x| x == name))
+                let sprite = self.sprite_of(&an)?;
+                let has = |ending: bool| sprite.as_ref().and_then(|s| self.g.sprite_anims.get(s)).is_some_and(|l| l.iter().any(|x| x.0 == name && (x.1 || !ending)));
+                if e.opt_bool("optional", false)? {
+                    // Left out unless the sprite has it, and it ends: one going round would
+                    // keep the actor from standing and walking.
+                    if sprite.is_none() {
+                        return Err(an.err("a custom script can't tell whose animation to skip: name the actor"));
+                    }
+                    if !has(true) {
+                        return Ok(());
+                    }
+                } else if let Some(sprite) = &sprite
+                    && !has(false)
                 {
                     return Err(name_n.err(format!("sprite \"{sprite}\" has no animation \"{name}\"")));
                 }
@@ -731,6 +743,18 @@ impl Sc<'_, '_, '_> {
                     self.w(format!("g_path_{id}"));
                 }
             }
+            "actor.stop_hits" => {
+                // In no group, hit by none, with no hit or stomped script.
+                let a = self.actor(&e.req("actor")?)?;
+                self.op("AHIT", 0);
+                self.b(a);
+                self.b("0");
+                self.b("0");
+                self.w("0");
+                self.w("0");
+            }
+            "player.hold" => self.op("LOCK", 0),
+            "player.release" => self.op("UNLOCK", 0),
             "actor.remove" => {
                 let an = e.req("actor")?;
                 let a = self.actor(&an)?;

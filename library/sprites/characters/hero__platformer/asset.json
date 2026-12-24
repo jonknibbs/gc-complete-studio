@@ -11,7 +11,7 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 1,
+  "revision": 2,
   "files": {
     "hero__platformer.png": "sprites/hero__platformer.png",
     "hero__platformer.json": "sprites/hero__platformer.json"

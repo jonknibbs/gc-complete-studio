@@ -885,7 +885,7 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
     g.player_sprite = p.player_sprite.clone();
     g.player_speed = p.player_speed;
     for s in &p.sprites {
-        g.sprite_anims.insert(s.id.clone(), s.anims.iter().map(|a| a.name.clone()).collect());
+        g.sprite_anims.insert(s.id.clone(), s.anims.iter().map(|a| (a.name.clone(), a.ends())).collect());
         g.sprite_boxes.insert(s.id.clone(), (s.hitbox.2, s.hitbox.3));
     }
     for s in &p.scenes {

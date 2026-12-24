@@ -746,6 +746,19 @@ mod tests {
         }
     }
 
+    /// Every enemy, and the heroes, have the animations the kits play: `hurt`, once, and `die`,
+    /// held, so an end that never comes can't leave a script waiting.
+    #[test]
+    fn enemies_and_heroes_can_be_hurt_and_die() {
+        let all = assets();
+        let who: Vec<_> = all.iter().filter(|a| !a.mine && (a.id.starts_with("sprites/enemies/") || a.id.starts_with("sprites/characters/hero"))).collect();
+        assert!(who.len() >= 18, "{}", who.len());
+        for a in who {
+            let sprite: Value = serde_json::from_slice(&bytes(a, a.files.iter().find(|(f, _)| f.ends_with(".json")).unwrap().0.as_str()).unwrap()).unwrap();
+            assert_eq!((&sprite["animations"]["hurt"]["loop"], &sprite["animations"]["die"]["loop"]), (&"once".into(), &"hold".into()), "{}", a.id);
+        }
+    }
+
     /// Every picture of the studio's library is the console's: only the four shades (each
     /// pixel one of the four greys, fully solid or fully clear), and its kind's sizes: a
     /// sprite's frames inside its picture, 8 to 64 pixels in steps of 8; a background 200x160

@@ -1,5 +1,6 @@
 """The library's sprites, drawn as text (see px.py for the characters)."""
 
+import ends_art
 from px import grid, sym, sym_down, stack, hflip, shift
 
 ASSETS = []
@@ -211,6 +212,27 @@ asset('Hero (platformer)', 'character', (16, 16), {
     'climb': {'up': [_climb_a, _climb_b]},
     'hurt': {'side': [_hurt]},
 }, ('platformer', 'player'))
+
+# Hurt and dying, for both heroes: knocked back with eyes shut, then on their knees, then on
+# their back (the side view, turned).
+_wide = [
+    "..1#22222222#1..",
+    "...##222222##...",
+    "....#333333#....",
+    "....#222222#....",
+]
+_shut = HERO_HEAD['down'][:5] + ["...#21111112#...", "...##1##1##1#...", "....#111111#....", ".....######....."]
+_hurt_down = grid(stack(_shut, _wide, LEGS['down']['a']), 'Hero/hurt/down', 16, 16)
+_hurt_up = grid(stack(HERO_HEAD['up'], _wide, LEGS['up']['a']), 'Hero/hurt/up', 16, 16)
+_hurt_side = grid(_hurt, 'Hero/hurt/side', 16, 16)
+_idle_side = grid(stack(_hs, _ts, _ls['idle']), 'Hero/die', 16, 16)
+_flat = shift([[_idle_side[y][15 - x] for y in range(16)] for x in range(16)], 0, 3)
+for a in ASSETS:
+    if a['name'] == 'Hero':
+        a['anims']['hurt'] = {'down': [_hurt_down], 'up': [_hurt_up], 'side': [_hurt_side]}
+        a['anims']['die'] = {'all': [_hurt_down, shift(_hurt_down, 0, 3), _flat]}
+    elif a['name'] == 'Hero (platformer)':
+        a['anims']['die'] = {'all': [_hurt_side, shift(_hurt_side, 0, 3), _flat]}
 
 OLD_HEAD = {
     'down': [
@@ -499,6 +521,34 @@ asset('Slime', 'enemy', (16, 16), {
             "................", "................", "................", ".....######.....",
             "...##111111##...", "..#1111111111#..", ".#111111111112#.", "#1111#1111#1122#",
             "#1111#1111#1122#", "#21111111111222#", ".#222222222222#.", "..############..",
+        ],
+    ]},
+    'hurt': {'all': [
+        [
+            "................", "................", "................", "................",
+            "................", "................", "....########....", "..##11111111##..",
+            ".#111111111111#.", ".#1#1111111#12#.", "#111#11111#1122#", "#11#1111111#122#",
+            "#11111111111122#", "#21111###112222#", ".#222222222222#.", "..############..",
+        ],
+    ]},
+    'die': {'all': [
+        [
+            "................", "................", "................", "................",
+            "................", "................", "................", "................",
+            "................", "...##########...", ".##1111111111##.", "#11#1#1111#1#12#",
+            "#111#111111#112#", "#11#1#1111#1#22#", "#22222222222222#", ".##############.",
+        ],
+        [
+            "................", "................", "................", "................",
+            "................", "................", "................", "..#..........#..",
+            ".#1#...##...#1#.", "..#...#11#...#..", ".......##.......", "................",
+            "...##########...", ".##1111111111##.", "#12222222222221#", ".##############.",
+        ],
+        [
+            "................", "................", "................", "................",
+            "................", ".#............#.", "................", "................",
+            "................", "................", "................", "................",
+            "................", "................", "..##.######.##..", ".#22#222222#22#.",
         ],
     ]},
 }, ('top-down', 'platformer'))
@@ -1720,11 +1770,17 @@ DURATIONS = {
     ('Power-up', 'idle'): 8,
     ('Extra life', 'idle'): [90, 8],
     ('Slash', 'idle'): 4,
-    ('Hero', 'attack'): [4, 8],
+    ('Hero', 'attack'): [4, 8], ('Hero', 'hurt'): 16, ('Hero', 'die'): [12, 12, 30],
+    ('Hero (platformer)', 'hurt'): 16, ('Hero (platformer)', 'die'): [12, 12, 30],
+    ('Slime', 'hurt'): 14, ('Slime', 'die'): [8, 8, 10],
 }
 
-# Animations that play once, not round and round.
-ONCE = {('Hero', 'attack')}
+# Animations that don't go round and round: once, or held on their last frame.
+LOOPS = {
+    ('Hero', 'attack'): 'once', ('Hero', 'hurt'): 'once', ('Hero', 'die'): 'hold',
+    ('Hero (platformer)', 'hurt'): 'once', ('Hero (platformer)', 'die'): 'hold',
+    ('Slime', 'hurt'): 'once', ('Slime', 'die'): 'hold',
+}
 
 # (origin x, y), (hitbox x, y, w, h) relative to the origin. Characters and things that
 # stand have the origin under their feet; things that fly or float, at their middle.
@@ -1850,4 +1906,5 @@ def _finish():
             a['durations'][anim] = d if isinstance(d, list) else [d] * n
 
 
+ends_art.add(ASSETS, DURATIONS, LOOPS)
 _finish()

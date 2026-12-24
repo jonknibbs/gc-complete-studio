@@ -45,7 +45,8 @@ The pictures are text: one character a pixel in `tools/sprites_art.py` and
 python library/tools/build.py          # needs Pillow
 ```
 
-That writes every asset folder and the sheets again. `tools/zoom.py` draws chosen sprites
+That writes every asset folder and the sheets again. The enemies' `hurt` and `die`
+animations are made from their standing pictures by `tools/ends_art.py`. `tools/zoom.py` draws chosen sprites
 large for checking. Raise an asset's `revision` (`REVISIONS` in `build.py`) when it changes, so projects
 with a copy are offered the newer one. `cargo test -p gc-studio --test schemas` checks every
 file against the schemas, and `--test library` plays the scene templates in the emulator. The format is in `docs/studio.md`, The library, the shelf and props.

@@ -481,6 +481,39 @@ fn set_speed_without_one_goes_back_to_its_own() {
         br#"{ "format": "gcs-script", "version": 1, "id": "s_slow", "name": "slow", "script": [{ "id": "e_s", "type": "actor.set_speed", "actor": "$self" }] }"#.to_vec(),
     );
     assert!(errors(&f).contains("a custom script can't tell whose own speed"), "{}", errors(&f));
+    // Nor whose animation to skip.
+    f.0.insert(
+        "scripts/slow.json".into(),
+        br#"{ "format": "gcs-script", "version": 1, "id": "s_slow", "name": "slow", "script": [{ "id": "e_s", "type": "actor.set_animation", "actor": "$self", "animation": "walk", "optional": true }] }"#.to_vec(),
+    );
+    assert!(errors(&f).contains("whose animation to skip"), "{}", errors(&f));
+}
+
+/// An optional animation the sprite lacks, or that goes round for ever, is skipped; one that
+/// isn't optional is an error. Hold the player still and Let the player move do.
+#[test]
+fn optional_animations_and_holding_the_player() {
+    let play = |name: &str, optional: bool| {
+        let actors = format!(
+            r#""a_w": {{ "name": "W", "sprite": "sp_box", "x": 100, "y": 20,
+            "scripts": {{ "init": [{{ "id": "e_1", "type": "actor.set_animation", "actor": "$self", "animation": "{name}", "optional": {optional}, "wait": true }},
+                                  {{ "id": "e_2", "type": "player.hold" }},
+                                  {{ "id": "e_3", "type": "control.wait", "ticks": 80 }},
+                                  {{ "id": "e_4", "type": "player.release" }},
+                                  {{ "id": "e_5", "type": "control.wait", "ticks": 200 }}] }} }}"#
+        );
+        project("topdown", &open_rows(), (20, 140), &actors, "")
+    };
+    assert!(errors(&play("die", false)).contains("no animation \"die\""));
+    for name in ["die", "walk"] {
+        let mut c = Console::open(&compiled(&play(name, true)));
+        let x0 = c.actor(0, X);
+        c.hold(button::RIGHT, 20);
+        assert_eq!(c.actor(0, X), x0, "held still: the script went on past {name}");
+        c.frames(60);
+        c.hold(button::RIGHT, 20);
+        assert!(c.actor(0, X) > x0 + 15, "let go");
+    }
 }
 
 #[test]

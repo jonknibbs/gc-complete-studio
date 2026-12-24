@@ -395,10 +395,67 @@ pub fn has_lives(p: &Project, scene: &Value) -> bool {
 
 pub const LOSE_A_LIFE: &str = "Lose a life";
 
+/// `actor` plays animation `name` if its sprite has it.
+fn plays(actor: &str, name: &str, wait: bool) -> Value {
+    let mut e = json!({ "id": "", "type": "actor.set_animation", "actor": actor, "animation": name, "optional": true });
+    if wait {
+        e["wait"] = true.into();
+    }
+    e
+}
+
+/// `actor` in the lightest shade for a moment: one blink of a flash.
+fn blink(actor: &str) -> Value {
+    json!({ "id": "", "type": "actor.set_palette", "actor": actor, "effect": { "effect": "flash", "pen": 0, "ticks": 4 } })
+}
+
+/// `actor` flashes `times` times, 8 ticks each.
+fn flashes(actor: &str, times: i64) -> Value {
+    json!({ "id": "", "type": "control.loop", "count": times, "body": [
+        blink(actor),
+        { "id": "", "type": "control.wait", "ticks": 8 }
+    ] })
+}
+
+/// A hit the player lives through: `hurt` plays and they flash for about a second, when
+/// nothing takes more.
+fn player_hurts(hurt: &str) -> Value {
+    json!([plays("$player", "hurt", false), flashes("$player", 8), { "id": "", "type": "var.set", "var": hurt, "value": 0 }])
+}
+
+/// The last hit: held still, the player flashes, `die` plays, then the card `over`.
+fn player_dies(over: &str) -> Value {
+    json!([
+        { "id": "", "type": "player.hold" },
+        blink("$player"),
+        plays("$player", "die", true),
+        { "id": "", "type": "scene.change", "scene": over, "transition": "fade" }
+    ])
+}
+
+/// A stomped enemy's script: its end.
+pub(crate) fn stomped(p: &Project) -> Value {
+    let mut end = enemy_dies();
+    number(p, &mut end);
+    end
+}
+
+/// An enemy's end (`$self`): nothing hits it and it hits nothing, it stands, flashes, `die`
+/// plays, and it goes.
+fn enemy_dies() -> Value {
+    json!([
+        { "id": "", "type": "actor.stop_hits", "actor": "$self" },
+        { "id": "", "type": "actor.set_movement", "actor": "$self", "movement": "static" },
+        blink("$self"),
+        plays("$self", "die", true),
+        { "id": "", "type": "actor.remove", "actor": "$self" }
+    ])
+}
+
 /// The game's lives, made if it has none: `lives` (3) as hearts on the game's HUD (`show`),
 /// `hurt` (1 for a second after a life is lost, when nothing takes another), the Game over
-/// card, and the custom script Lose a life, which takes one (unless hurt), flashes the
-/// player, and at none goes to the card. A start with no player puts the lives back. Returns
+/// card, and the custom script Lose a life, which takes one (unless hurt), then
+/// `player_hurts`, or at none `player_dies`. A start with no player puts the lives back. Returns
 /// the script's id.
 fn lives_kit(p: &Project, here: &str, bg: Option<&str>) -> (Project, String, String, String) {
     let (q, lives) = global_or_new(p, "lives", 3, "Lives left: at none, the game is over.");
@@ -418,12 +475,8 @@ fn lives_kit(p: &Project, here: &str, bg: Option<&str>) -> (Project, String, Str
         ];
         then.extend(print.then(|| lives_print(&lives2)));
         then.extend([
-            json!({ "id": "", "type": "actor.set_palette", "actor": "$player", "effect": { "effect": "flash", "pen": 0, "ticks": 60 } }),
             json!({ "id": "", "type": "control.if", "condition": { "op": "<=", "args": [var(&lives2), 0] },
-              "then": [{ "id": "", "type": "scene.change", "scene": over2, "transition": "fade" }],
-              "else": [
-                { "id": "", "type": "control.wait", "ticks": 60 },
-                { "id": "", "type": "var.set", "var": hurt2, "value": 0 } ] }),
+              "then": player_dies(&over2), "else": player_hurts(&hurt2) }),
         ]);
         json!([{ "id": "", "type": "control.if", "condition": { "op": "==", "args": [var(&hurt2), 0] }, "then": then }])
     });
@@ -539,7 +592,7 @@ pub fn has_energy(p: &Project, scene: &Value) -> bool {
 
 /// The game's energy, the other choice to lives, made if it has none: `energy` (100) as a bar
 /// on the game's HUD (`show`), `hurt`, the Game over card, and the custom script Lose energy,
-/// which takes 25 (unless hurt), flashes the player, and at none goes to the card. A start
+/// which takes 25 (unless hurt), then `player_hurts`, or at none `player_dies`. A start
 /// with no player puts the energy back. Returns the script's id.
 fn energy_kit(p: &Project, here: &str, bg: Option<&str>) -> (Project, String, String, String) {
     let (q, energy) = global_or_new(p, "energy", ENERGY_FULL, "Energy left: each hit takes some, and at none the game is over.");
@@ -561,12 +614,8 @@ fn energy_kit(p: &Project, here: &str, bg: Option<&str>) -> (Project, String, St
         ];
         then.extend(print.then(|| energy_print(&energy2)));
         then.extend([
-            json!({ "id": "", "type": "actor.set_palette", "actor": "$player", "effect": { "effect": "flash", "pen": 0, "ticks": 60 } }),
             json!({ "id": "", "type": "control.if", "condition": { "op": "<=", "args": [var(&energy2), 0] },
-              "then": [{ "id": "", "type": "scene.change", "scene": over2, "transition": "fade" }],
-              "else": [
-                { "id": "", "type": "control.wait", "ticks": 60 },
-                { "id": "", "type": "var.set", "var": hurt2, "value": 0 } ] }),
+              "then": player_dies(&over2), "else": player_hurts(&hurt2) }),
         ]);
         json!([{ "id": "", "type": "control.if", "condition": { "op": "==", "args": [var(&hurt2), 0] }, "then": then }])
     });
@@ -718,22 +767,19 @@ const SWING_TICKS: i64 = 16;
 /// How far a hit knocks an enemy back, in pixels.
 const KNOCKBACK: i64 = 12;
 
-/// Whether the player's sprite has an `attack` animation that ends by itself.
-fn player_attacks(p: &Project) -> bool {
-    let id = crate::model::project_json(p)["player"]["sprite"].clone();
-    crate::model::sprites(p).iter().any(|s| s["id"] == id && s["animations"]["attack"]["loop"] == "once")
-}
-
-/// Events that knock `$self` back the way the player faces, up to a wall, then give it its
-/// own speed again.
+/// A hit `$self` lives through: `hurt` plays as it is knocked back the way the player faces,
+/// up to a wall; then it has its own speed again, and flashes.
 fn knocked_back() -> Value {
     let faces = |d: i64| json!({ "op": "==", "args": [{ "actor": "$player", "prop": "direction" }, d] });
     // Directions: 0 down, 1 up, 2 right, 3 left.
     let by = |ahead: i64, back: i64| json!({ "op": "*", "args": [{ "op": "-", "args": [faces(ahead), faces(back)] }, KNOCKBACK] });
     json!([
+        plays("$self", "hurt", false),
+        blink("$self"),
         { "id": "", "type": "actor.set_speed", "actor": "$self", "speed": 3 },
         { "id": "", "type": "actor.move_by", "actor": "$self", "dx": by(2, 3), "dy": by(0, 1), "collide": true },
-        { "id": "", "type": "actor.set_speed", "actor": "$self" }
+        { "id": "", "type": "actor.set_speed", "actor": "$self" },
+        flashes("$self", 2)
     ])
 }
 
@@ -750,14 +796,12 @@ pub fn has_sword(p: &Project, scene: &Value) -> bool {
 /// Enemies are hit by group 1; the player is hit by group 2 only.
 pub fn add_sword(p: &Project, id: &str) -> Project {
     let (q, sprite) = crate::library::sprite(p, "sprites/effects/slash", &["Sword"]);
-    let (q, script) = custom_or_new(&q, SWING, move |p| {
-        let mut swing = vec![];
-        if player_attacks(p) {
-            swing.push(json!({ "id": "", "type": "actor.set_animation", "actor": "$player", "animation": "attack" }));
-        }
-        swing.push(json!({ "id": "", "type": "actor.launch", "actor": "$player", "sprite": sprite, "speed": 3, "group": "1", "lifetime": 8 }));
-        swing.push(json!({ "id": "", "type": "control.wait", "ticks": SWING_TICKS }));
-        swing.into()
+    let (q, script) = custom_or_new(&q, SWING, move |_| {
+        json!([
+            plays("$player", "attack", false),
+            { "id": "", "type": "actor.launch", "actor": "$player", "sprite": sprite, "speed": 3, "group": "1", "lifetime": 8 },
+            { "id": "", "type": "control.wait", "ticks": SWING_TICKS }
+        ])
     });
     let q = hit_by_enemies(&q, id);
     add_events(&q, id, "init", vec![json!({ "id": "", "type": "input.attach", "button": "b", "script": [{ "id": "", "type": "control.call", "script": script }] })], false)
@@ -765,7 +809,7 @@ pub fn add_sword(p: &Project, id: &str) -> Project {
 
 /// An enemy in scene `id` at x, y: a Slime (made if the game has none) that wanders, in group
 /// 2, with its own `health` (3). The sword's slash (group 1) takes one, flashes it and knocks
-/// it back; at none it is removed. Touching the player is a hit (When the player is hit), which takes
+/// it back; at none it dies (`enemy_dies`). Touching the player is a hit (When the player is hit), which takes
 /// a life:
 /// the scene gets lives if it has none.
 pub fn add_enemy(p: &Project, id: &str, x: i64, y: i64) -> Project {
@@ -786,10 +830,8 @@ pub fn add_enemy_of(p: &Project, id: &str, x: i64, y: i64, key: &str) -> (Projec
     let name = crate::model::unique_name(&q, "health");
     let mut hit = json!([
         { "id": "", "type": "var.add", "var": health, "value": -1 },
-        { "id": "", "type": "actor.set_palette", "actor": "$self", "effect": { "effect": "flash", "pen": 0, "ticks": 16 } },
         { "id": "", "type": "control.if", "condition": { "op": "<=", "args": [{ "var": health }, 0] },
-          "then": [{ "id": "", "type": "actor.remove", "actor": "$self" }],
-          "else": knocked_back() }
+          "then": enemy_dies(), "else": knocked_back() }
     ]);
     number(&q, &mut hit);
     let actor_name = numbered(&q, id, &sprite, "Enemy");
@@ -1620,6 +1662,7 @@ mod tests {
         assert_eq!(g.actor_flags(1) & 1, 1, "two hits: one health left");
         g.hold(gc_core::button::RIGHT, 12);
         g.tap(gc_core::button::B);
+        g.frames(30);
         assert_eq!(g.actor_flags(1) & 1, 0, "the third takes the last");
         assert_eq!(g.var(&lives), 3, "the sword never hurt the player");
 
@@ -1678,6 +1721,163 @@ mod tests {
         let from = y(&g);
         g.tap(B);
         assert_eq!((from, y(&g)), (16, 8), "stopped by the wall, 8 pixels thick");
+    }
+
+    impl Game {
+        /// Actor k's animation number.
+        fn anim(&self, k: u16) -> u8 {
+            self.sys.peek(self.label("actors") + 32 * k + 14)
+        }
+        /// Actor k's ticks of flash left.
+        fn flash(&self, k: u16) -> u8 {
+            self.sys.peek(self.label("actors") + 0x800 + 32 * k + 4)
+        }
+        /// Over `n` frames: actor k's animations in order, and how many times it began to flash.
+        fn watch(&mut self, k: u16, n: u32) -> (Vec<u8>, u32) {
+            let (mut anims, mut flashes, mut on) = (vec![self.anim(k)], 0, false);
+            for _ in 0..n {
+                self.frames(1);
+                if *anims.last().unwrap() != self.anim(k) {
+                    anims.push(self.anim(k));
+                }
+                let now = self.flash(k) != 0;
+                flashes += (now && !on) as u32;
+                on = now;
+            }
+            (anims, flashes)
+        }
+    }
+
+    /// A slime right of the library's hero, standing still, with `health`.
+    fn duel(health: i64) -> Project {
+        let p = add_sword(&with_library_hero(&blank_project("T")), "sc_start");
+        let p = add_enemy(&p, "sc_start", 124, 86);
+        let enemy = actor_named(&p, "Enemy");
+        crate::model::update_scene(&p, "sc_start", |s| {
+            let a = &mut s["actors"][&enemy];
+            crate::model::set_movement(a, "static");
+            a["variables"].as_object_mut().unwrap().values_mut().for_each(|v| v["initial"] = health.into());
+        })
+    }
+
+    /// A slime hit plays `hurt` and flashes; at none it plays `die`, when touching it hurts no
+    /// one, and goes.
+    #[test]
+    fn a_slime_is_hurt_then_dies() {
+        use gc_core::button::{B, RIGHT};
+        let mut g = Game::start(&duel(3));
+        g.hold(RIGHT, 1);
+        g.hold(B, 2);
+        let (anims, flashes) = g.watch(1, 50);
+        assert_eq!(anims.len(), 3, "standing, hurt, standing: {anims:?}");
+        assert_eq!(anims[0], anims[2]);
+        assert_eq!(flashes, 3);
+
+        let p = duel(1);
+        let lives = lives_var(&p).unwrap().0;
+        let mut g = Game::start(&p);
+        g.hold(RIGHT, 1);
+        g.hold(B, 2);
+        g.watch(1, 10);
+        assert_ne!(g.anim(1), anims[0], "dying");
+        assert_eq!(g.actor_flags(1) & 1, 1, "still there");
+        g.hold(RIGHT, 14); // into it
+        assert_eq!((g.actor_flags(1) & 1, g.var(&lives)), (1, 3), "it hurts no one");
+        g.frames(30);
+        assert_eq!((g.actor_flags(1) & 1, g.var(&lives)), (0, 3), "gone");
+    }
+
+    /// Other enemies too: small, drawn side on, and big.
+    #[test]
+    fn other_enemies_die_and_go() {
+        for key in ["ghost", "beetle", "stone_golem"] {
+            let p = add_sword(&with_library_hero(&blank_project("T")), "sc_start");
+            let (p, enemy) = add_enemy_of(&p, "sc_start", 128, 90, &format!("sprites/enemies/{key}"));
+            let p = crate::model::update_scene(&p, "sc_start", |s| {
+                let a = &mut s["actors"][&enemy];
+                crate::model::set_movement(a, "static");
+                a["variables"].as_object_mut().unwrap().values_mut().for_each(|v| v["initial"] = 1.into());
+            });
+            let mut g = Game::start(&p);
+            g.hold(gc_core::button::RIGHT, 1);
+            let stands = g.anim(1);
+            g.hold(gc_core::button::B, 2);
+            let (anims, _) = g.watch(1, 20);
+            assert!(anims.len() == 2 && anims[0] == stands, "{key} dying: {anims:?}");
+            assert_eq!(g.actor_flags(1) & 1, 1, "{key} is still there");
+            g.frames(40);
+            assert_eq!(g.actor_flags(1) & 1, 0, "{key} is gone");
+        }
+    }
+
+    /// The player hit plays `hurt` and flashes, keeping their controls; at the last life they
+    /// are held still while `die` plays, then the Game over card.
+    #[test]
+    fn the_player_is_hurt_then_dies() {
+        use gc_core::button::{B, LEFT, RIGHT};
+        for energy in [false, true] {
+            let last = |p: Project| {
+                let (v, left) = if energy { (energy_var(&p).unwrap().0, ENERGY_HIT) } else { (lives_var(&p).unwrap().0, 1) };
+                add_events(&p, "sc_start", "init", vec![json!({ "id": "", "type": "var.set", "var": v, "value": left })], false)
+            };
+            let p = if energy {
+                // Energy in place of the lives the enemy brings: a hit calls that instead.
+                let q = add_energy(&duel(3), "sc_start");
+                crate::model::update_scene(&q, "sc_start", |s| {
+                    let e = s["scripts"]["playerHit"].as_array().unwrap().last().unwrap().clone();
+                    s["scripts"]["playerHit"] = json!([e]);
+                })
+            } else {
+                duel(3)
+            };
+            let mut g = Game::start(&p);
+            let idle = g.anim(0);
+            g.sys.input_mut().buttons = RIGHT;
+            while g.flash(0) == 0 {
+                g.frames(1);
+            }
+            g.sys.input_mut().buttons = 0;
+            let hurt = g.anim(0);
+            assert_ne!(hurt, idle);
+            let x = g.xy().0;
+            g.hold(LEFT, 10);
+            assert!(g.xy().0 < x, "not held still");
+            let (_, flashes) = g.watch(0, 80);
+            assert!((6..=8).contains(&flashes), "flashing for about a second: {flashes}");
+            assert_eq!((g.anim(0), g.flash(0)), (idle, 0));
+
+            let mut g = Game::start(&last(p));
+            let scene = |g: &Game| (g.sys.peek(g.label("cur_scene")), g.sys.peek(g.label("cur_scene") + 1));
+            let room = scene(&g);
+            g.sys.input_mut().buttons = RIGHT;
+            while g.flash(0) == 0 {
+                g.frames(1);
+            }
+            g.sys.input_mut().buttons = LEFT | B;
+            let x = g.xy().0;
+            g.watch(0, 50);
+            let die = g.anim(0);
+            assert!(die != idle && die != hurt, "dying");
+            assert_eq!((g.xy().0, scene(&g)), (x, room), "held still, in the room");
+            g.sys.input_mut().buttons = 0;
+            g.frames(70);
+            assert_ne!(scene(&g), room, "then the card");
+        }
+    }
+
+    /// The kits' animations are skipped for a sprite without them: the game builds and plays.
+    #[test]
+    fn a_player_without_the_animations_still_plays() {
+        let p = add_lives(&add_sword(&blank_project("T"), "sc_start"), "sc_start");
+        assert!(p_text(&p).contains("\"die\""));
+        let mut g = Game::start(&p);
+        let idle = g.anim(0);
+        g.tap(gc_core::button::B);
+        assert_eq!(g.anim(0), idle);
+    }
+
+    fn p_text(p: &Project) -> String {
+        crate::model::custom_scripts(p).iter().map(|s| s.value.to_string()).collect()
     }
 
     /// B pressed over and over swings once every `SWING_TICKS`, not every press.

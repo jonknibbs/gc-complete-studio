@@ -1070,6 +1070,20 @@ impl Cx<'_> {
                         }
                     });
                 }
+                let mut skip = e["optional"] == true;
+                if ui
+                    .checkbox(&mut skip, "Skip if the sprite doesn't have it")
+                    .on_hover_text("For an animation some sprites have: without it, or if it goes round for ever, the script goes on. Off: that is an error.")
+                    .changed()
+                {
+                    self.set(id, "optional", |e| {
+                        if skip {
+                            e["optional"] = true.into();
+                        } else {
+                            e.as_object_mut().unwrap().remove("optional");
+                        }
+                    });
+                }
                 ui.weak("It plays from its first frame. Standing and walking leave it alone until it ends (a once animation) or Back to idle and walk.");
             }
             "actor.release_animation" => {
@@ -1145,6 +1159,16 @@ impl Cx<'_> {
                 } else {
                     "How it moves by itself from now on. One that notices the player still does; if it has noticed them, it moves this way now and goes back to it when it gives up."
                 });
+            }
+            "actor.stop_hits" => {
+                self.actor(ui, e, id, "actor", "Actor");
+                ui.weak("For the rest of the scene nothing hits it, and touching it hurts no one: for one that is dying.");
+            }
+            "player.hold" => {
+                ui.weak("The buttons don't move the player or start scripts until Let the player move, or this script ends.");
+            }
+            "player.release" => {
+                ui.weak("The buttons move the player again.");
             }
             "actor.remove" => {
                 self.actor(ui, e, id, "actor", "Actor");
