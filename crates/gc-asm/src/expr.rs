@@ -64,8 +64,8 @@ impl Expr {
                     '-' => a.wrapping_sub(b),
                     '*' => a.wrapping_mul(b),
                     '/' | '%' if b == 0 => return Err(Other("division by zero".into())),
-                    '/' => a / b,
-                    '%' => a % b,
+                    '/' => a.wrapping_div(b),
+                    '%' => a.wrapping_rem(b),
                     '&' => a & b,
                     '|' => a | b,
                     '^' => a ^ b,
@@ -296,6 +296,12 @@ mod tests {
         assert_eq!(ev("later"), Err(EvalError::Unresolved("later".into())));
         assert!(ev("1 +").is_err());
         assert!(ev("1 / 0").is_err());
+    }
+
+    #[test]
+    fn the_largest_division_wraps() {
+        assert_eq!(ev("(-9223372036854775807 - 1) / -1"), Ok(i64::MIN));
+        assert_eq!(ev("(-9223372036854775807 - 1) % -1"), Ok(0));
     }
 
     #[test]

@@ -38,7 +38,10 @@
 //! ```
 //!
 //! Macros are expanded as the source is read, so a macro must be defined before its first
-//! use. A macro can't be named like an instruction, and macros may call other macros.
+//! use. Reading comes before `.if`, whose test may need labels the passes haven't placed yet:
+//! `.include`, `.macro` and `.end` act wherever they are written, inside a false `.if` too
+//! (an included file's lines are still left out there, but the file must exist, a macro is
+//! still defined, and `.end` still ends its file). A macro can't be named like an instruction, and macros may call other macros.
 //! `farcall` must be called from code outside 6000-7FFF (switching MMU3 would unmap the
 //! caller), and its target must be in 6000-7FFF: MMU4 is out, because the BIOS's interrupt
 //! code maps its own banks there.

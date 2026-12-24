@@ -263,7 +263,7 @@ impl App {
         if self.building.is_some() {
             return;
         }
-        let files = p.mem_files();
+        let files = p.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = ctx.clone();
         let thread = std::thread::spawn(move || {

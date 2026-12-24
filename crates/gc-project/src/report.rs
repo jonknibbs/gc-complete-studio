@@ -100,7 +100,7 @@ fn slots(scripts: &Value) -> Value {
 /// The project's checks: `ok` when it builds, its errors and warnings, and the budget (each
 /// part's used and limit; null when it doesn't build), with each scene's actor slots.
 pub fn check(p: &Project) -> Value {
-    let (ok, errors, warnings, usage, summary) = match gc_studio::build(&p.mem_files()) {
+    let (ok, errors, warnings, usage, summary) = match gc_studio::build(p) {
         Ok(b) => (true, vec![], b.warnings, Some(b.usage), b.summary),
         Err(f) => (false, f.errors, f.warnings, None, String::new()),
     };
