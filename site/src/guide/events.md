@@ -176,4 +176,5 @@ See [Saving and passwords](saving.md).
 | Event | What it does |
 |---|---|
 | Comment | A note to yourself. It does nothing in the game |
+| Call routine | Calls a routine of the game's own assembly, passes it up to eight numbers, and can keep the one it gives back. See [Your own assembly](../programmers/your-own-assembly.md) |
 | VM bytecode | Bytes put into the script as they are, for engine work. See [Under the hood](../programmers/under-the-hood.md) |

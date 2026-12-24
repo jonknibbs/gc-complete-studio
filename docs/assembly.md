@@ -39,6 +39,9 @@ cargo build --release -q
 `BB:AAAA name` for a cart bank and address, or `--:AAAA name` for a RAM label. `.include` and
 `.incbin` paths are relative to the source file.
 
+It also says how full each bank it wrote is (`bank $20: 1690 of 8192 bytes, 6502 free`). Code that
+runs past its bank into one that holds something else is an error naming both.
+
 To run it, use the command-line player `gc-cli` from [COMplete](https://github.com/jonknibbs/COMplete), the emulator these
 tools are tested with (build it in its `emulator` folder with `cargo build --release -p gc-cli`). The BIOS has to
 launch the cart: tap its icon at about frame 700, and the game gets its run message about 240
@@ -660,6 +663,32 @@ Tests that need the BIOS are skipped when no dumps are found (set `GC_ROM_DIR` t
 holding your own). To run a cart
 without the dumps, `gcs bios` writes the studio's open BIOS (`docs/bios.md`), which runs
 carts written to this contract with no menu.
+
+## Assembly in a studio game
+
+Most games don't need to be written from nothing. A game made in the editor can have
+routines of its own, called from its scripts or by the engine every tick, with everything
+else left to events. They follow the engine's rules rather than this guide's: no header, no
+BIOS contract, no main loop.
+
+```
+; asm/dice.s: called by the event Call routine, with 3 and 6
+roll:   movw rr12, ARG0         ; how many dice
+        movw rr14, #0
+.die:   call api_random         ; rr0 = 0 to 65535
+        movw rr2, ARG1
+        call api_div            ; rr8 = the remainder
+        addw rr14, rr8
+        incw rr14
+        decw rr12
+        br nz, .die
+        movw rr0, rr14          ; the script gets this
+        ret
+```
+
+`examples/echo` has this and a routine called every tick. What a routine may change, its RAM
+and what a call costs are in `docs/engine.md` (The game's own assembly), and the names it may
+use in `gc_studio::asm::PUBLIC`.
 
 ## Other languages
 

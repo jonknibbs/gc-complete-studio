@@ -233,3 +233,49 @@ fn assembly_and_link_play_fit_together() {
     let r = run(&f);
     assert_eq!((r.var("v_a"), r.var("v_done")), (6, 1));
 }
+
+/// `examples/echo`, the tutorial "Your own assembly" (its page types it; crates/gc-editor's
+/// tutorials test): the actor walks where the player was 30 ticks ago, and the dice are fair
+/// enough. Under the console's BIOS where it's found, and the open one.
+#[test]
+fn the_echo_example_plays() {
+    let b = gc_studio::build(&gc_studio::DirFiles("../../examples/echo".into())).unwrap_or_else(|f| panic!("{:?}", f.errors));
+    assert!(b.warnings.is_empty(), "{:?}", b.warnings);
+    assert!(b.usage.asm > 0 && b.usage.asm_ram == 62, "{} {}", b.usage.asm, b.usage.asm_ram);
+    let mut r = Run::start(&b);
+    r.frames(60);
+    let at = |r: &Run, a: u16| (r.sys.peek(a + 2), r.sys.peek(a + 4));
+    assert_eq!(at(&r, 0xE100), at(&r, 0xE120), "both stand still");
+    r.sys.input_mut().buttons = gc_core::button::LEFT;
+    let mut been = vec![];
+    for _ in 0..60 {
+        r.frames(1);
+        been.push(at(&r, 0xE100));
+    }
+    let echo = at(&r, 0xE120);
+    let late = been.len() - 1 - been.iter().rposition(|p| *p == echo).expect("where the player was");
+    assert!((28..=32).contains(&late), "half a second behind: {late} frames");
+}
+
+/// What the engine's side of a call costs, in cycles: the numbers docs/engine.md gives.
+#[test]
+fn what_a_call_costs() {
+    let f = with(project(""), &[("asm/a.s", "none: ret\n")]);
+    let f = json(f, "project.json", r#""assembly": { "tick": "none" }"#);
+    let b = compiled(&f);
+    let at = |n: &str| b.label(n).unwrap();
+    let mut r = Run::start(&b);
+    r.frames(60);
+    let mut most = 0;
+    for _ in 0..20 {
+        r.sys.set_breakpoints(vec![at("ua_hook")]);
+        while !matches!(r.sys.run_frame(), gc_core::StopReason::Breakpoint(_)) {}
+        let (from, sp) = (r.sys.cycles(), r.sys.cpu().sp);
+        while r.sys.cpu().sp <= sp {
+            r.sys.step();
+        }
+        most = most.max(r.sys.cycles() - from);
+    }
+    println!("an empty routine called every tick: {most} cycles");
+    assert!(most < 1000, "{most}");
+}
