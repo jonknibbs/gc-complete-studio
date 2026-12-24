@@ -974,8 +974,26 @@ flies), **Only sees what's in front of it**, **Twice as fast once it has seen th
 **Gives up when they get away, and goes back** (on by default). The canvas shades where it
 looks for the selected actor (`model::notice_box`: its hitbox grown by the distance, or the
 half in front), and its Scripts gain **When it notices the player**; unticking it drops both.
+**Gives up after a while** adds **After** (1-60 seconds, `notice.giveUp`). An actor on a path
+isn't offered wander or patrol there.
+
+**Walks a path: from point to point** (Moves) starts a path with one point 32 pixels the way the
+actor faces; **Add a point** adds one 32 pixels on, square to the last leg so it turns a
+corner, up to 16, and **Remove the last** takes one off (at least one stays). **Round** goes
+from the last point straight back to the start; off, back the way it came. The canvas draws
+the path from the actor through each point, the actor faint and numbered at each, and the
+handles drag them as a patrol's far point drags (`model::set_path_point`). Another movement
+keeps the points (drawn fainter), for a Set movement event's path.
+
+**Set movement** (Actors events): the actor (not the player), **Movement** (any but the moving
+platform), **Change its speed** (off: the speed it has), and a patrol's **Between two points**
+or a zigzag's sway. Expressions gain `guard.near`, `guard.near(40)`, `guard.sees` and
+`guard.sees(40)` (`expr.rs`).
+
 `tests/editor/behaviour.rs` drives it in the window: a patrol's far point dragged to the left,
-noticing set to run away and look ahead, and the build's operands.
+noticing set to run away and look ahead, and the build's operands; then a path made, grown
+and its second point dragged, giving up after 5 seconds, a Set movement event in the notice
+script, and the build's operands.
 
 ### HUD (phase 27, milestone 4)
 

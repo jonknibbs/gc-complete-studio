@@ -40,7 +40,8 @@ gcs studio build DIR      compile a studio project, such as examples/demo
 
 To write a game in assembly without the engine, read
 [`docs/assembly.md`](docs/assembly.md): a guide built around a complete example game,
-[`examples/asm/starfall`](examples/asm/starfall/starfall.s). For a game in Cate, a C-like
+[`examples/asm/starfall`](examples/asm/starfall/starfall.s). For link play between two to four
+consoles, see the ring demo, [`examples/asm/ring`](examples/asm/ring/ring.s). For a game in Cate, a C-like
 language, see [`examples/cate`](examples/cate/README.md).
 
 The user guide, with tutorials, is [the book](https://jonknibbs.github.io/gc-complete-studio/),

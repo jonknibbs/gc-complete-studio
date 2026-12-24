@@ -204,12 +204,12 @@ fn the_save_bank_stays_inside_its_budget() {
 
 /// Bytes of the motion bank (engine/motion.s, run at $6000 through MMU3) its code may take: a
 /// memory bank of its own, held well under its 8 KiB because it runs every tick (4,096 until
-/// phase 33's noticing the player).
-const MOTION_BANK_BUDGET: i64 = 4_608;
+/// phase 33's noticing the player, 4,608 until its paths, giving up and the actor ops).
+const MOTION_BANK_BUDGET: i64 = 5_120;
 
 /// The motion bank (motion.s and the sound driver, sound.s) runs in place of bank $21, so it reaches the engine only through the m_
 /// wrappers, which map $21 back around the call, and is entered only through the tick's
-/// farcall of mo_move_actor (update, below $6000), move_platform, launch and op_asense: the
+/// farcall of mo_move_actor (update, below $6000), move_platform, launch and the actor ops (amo): the
 /// stubs before tx_end, below $6000. Every call or jump out of
 /// motion.s must go to one of them, and it may name no label of the engine's banks (a table
 /// there isn't mapped while it runs).
@@ -229,7 +229,7 @@ fn the_motion_bank_reaches_the_engine_only_through_its_wrappers() {
     let entries_end = at("tx_end").1;
     assert!(entries_end < 0x6000);
     assert!(at("update").0 == "20" && at("update").1 < 0x6000, "update, which farcalls mo_move_actor, is below $6000");
-    for stub in ["move_platform", "launch", "op_asense", "sound_tick", "op_music", "sfx_play", "m_try_move", "m_cell_at"] {
+    for stub in ["move_platform", "launch", "amo", "sound_tick", "op_music", "sfx_play", "m_try_move", "m_cell_at"] {
         let (bank, addr) = at(stub);
         assert!(bank == "20" && addr < entries_end, "{stub} at {bank}:{addr:04X} is with the entries, below $6000");
     }

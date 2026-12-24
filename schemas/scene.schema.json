@@ -136,10 +136,23 @@
           "type": "object",
           "properties": {
             "type": {
-              "description": "static: only scripts move it. wander: random steps. follow: walks towards the player. flee: walks away from the player. patrol: walks the way it faces, turning back at walls (and at ledges in a platformer), and with a range at its ends too. In a platformer, wander, follow, flee and patrol fall and walk left and right. fly: flies the way it faces through walls and actors, coming back in at the other side of the screen. zigzag: the same, swaying across its way. platform: a moving platform, always solid, going the way it faces through walls and actors and turning back every range pixels; the player standing on it goes with it, and one in its way is pushed.",
-              "enum": ["static", "wander", "follow", "flee", "patrol", "fly", "zigzag", "platform"],
+              "description": "static: only scripts move it. wander: random steps. follow: walks towards the player. flee: walks away from the player. patrol: walks the way it faces, turning back at walls (and at ledges in a platformer), and with a range at its ends too. path: walks to each of its points in turn and back to where it starts, then round again (a point it can't reach, it goes on to the next). In a platformer, wander, follow, flee, patrol and path fall and walk left and right. fly: flies the way it faces through walls and actors, coming back in at the other side of the screen. zigzag: the same, swaying across its way. platform: a moving platform, always solid, going the way it faces through walls and actors and turning back every range pixels; the player standing on it goes with it, and one in its way is pushed.",
+              "enum": ["static", "wander", "follow", "flee", "patrol", "path", "fly", "zigzag", "platform"],
               "default": "static"
             },
+            "points": {
+              "description": "path: the points it walks to after where it starts (its x and y), in scene pixels as they are. Kept with another movement for a Set movement event's path.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": { "x": { "type": "integer" }, "y": { "type": "integer" } },
+                "required": ["x", "y"],
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 16
+            },
+            "loop": { "description": "path: from the last point straight back to where it starts, round and round. False: back the way it came.", "type": "boolean", "default": false },
             "width": { "description": "zigzag: the pixels of each sway.", "type": "integer", "minimum": 1, "maximum": 255, "default": 24 },
             "range": { "description": "platform: the pixels it goes before it turns back (left out: 48). patrol: the pixels from where it starts, the way it faces, to where it turns back: it walks between the two (left out: only walls turn it).", "type": "integer", "minimum": 1, "maximum": 255 },
             "speed": {
@@ -167,12 +180,13 @@
           "properties": {
             "distance": { "description": "Pixels between its hitbox and the player's.", "type": "integer", "minimum": 1, "maximum": 255 },
             "movement": {
-              "description": "How it moves once it has noticed the player: follow chases them, flee runs away, static stands still.",
+              "description": "How it moves once it has noticed the player: follow chases them, flee runs away, static stands still. An actor on a path can't wander, patrol or zigzag then.",
               "enum": ["static", "wander", "follow", "flee", "patrol", "fly", "zigzag"]
             },
             "ahead": { "description": "It notices the player only in front of it (the way it faces).", "type": "boolean", "default": false },
             "returns": { "description": "Far enough again, it walks back and moves as before. False: once noticed, for good (until the scene starts again).", "type": "boolean", "default": true },
-            "faster": { "description": "Twice its speed while it has noticed the player.", "type": "boolean", "default": false }
+            "faster": { "description": "Twice its speed while it has noticed the player.", "type": "boolean", "default": false },
+            "giveUp": { "description": "Seconds after it notices the player that it gives up (about: counted in sixteen-tick beats): it walks back and moves as before, and doesn't notice them again until they have gone further than distance. Left out: it doesn't give up.", "type": "integer", "minimum": 1, "maximum": 60 }
           },
           "required": ["distance", "movement"],
           "additionalProperties": false

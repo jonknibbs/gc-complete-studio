@@ -67,8 +67,8 @@ jump into it that leaves the stack where it was.
 |---|---|---|
 | Interrupt vectors | `1000-101F` | Words, pointing at the stubs below |
 | Reset | `1020` | Interrupts off, kernel bank 2 at MMU1, then boot |
-| Switching stubs | internal ROM | Timer1, the clock timer, UART, PIO, external, WDT, NMI: save PS0 in `$A4`, switch to register bank `$38`, keep MMU2 in that bank's r14, map the source's bank byte (`$A5-$B3`) at MMU2 and jump through the RAM vector (`0100-010F`) |
-| Timer0 stub | internal ROM | Calls its handler on the running register bank, with `$A9`'s bank at MMU2, and restores MMU2 itself (the engine's samples) |
+| Switching stubs | internal ROM | Timer1, the clock timer, PIO, external, WDT, NMI: save PS0 in `$A4`, switch to register bank `$38`, keep MMU2 in that bank's r14, map the source's bank byte (`$A5-$B3`) at MMU2 and jump through the RAM vector (`0100-010F`) |
+| Calling stubs | internal ROM | Timer0 and the UART: call the handler on the running register bank, with the bank byte (`$A9`, `$A5`) at MMU2; it returns with `ret` and the stub restores MMU2. Timer0 plays the engine's samples. The UART is entered this way on the console too, so a cart's own UART handler (the ring demo's, say) runs on either BIOS |
 | DMA, LCDC | internal ROM | A bare `iret` |
 | Gate | `20F1` | System calls: `pushw rr6 / mov r7, #N / jmp $20F1` |
 | Interrupt tail | `2142` | MMU2 from r14, PS0 from `$A4`, `iret` |

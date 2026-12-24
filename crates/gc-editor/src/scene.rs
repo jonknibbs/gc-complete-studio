@@ -55,6 +55,8 @@ enum Drag {
     Foot(crate::front::Source),
     /// The far point of an actor's patrol between two points (phase 33).
     PatrolEnd(String),
+    /// A point of an actor's path (phase 33).
+    PathPoint(String, usize),
 }
 
 pub struct SceneUi {
@@ -505,12 +507,13 @@ fn wall_legend(ui: &mut Ui, scene: &Value, painting: bool) {
 }
 
 /// Movement types (scene.schema.json, actor movement), as the inspector names them.
-const MOVES: [(&str, &str); 8] = [
+pub const MOVES: [(&str, &str); 9] = [
     ("static", "Stays put (scripts move it)"),
     ("wander", "Wanders about"),
     ("follow", "Follows the player"),
     ("flee", "Runs away from the player"),
     ("patrol", "Patrols: walks, turns back at walls"),
+    ("path", "Walks a path: from point to point"),
     ("fly", "Flies straight on, round the screen"),
     ("zigzag", "Zigzags on, round the screen"),
     ("platform", "Moving platform: back and forth, carrying the player"),
@@ -779,9 +782,9 @@ fn canvas(
         }
     }
 
-    // The selected actor's patrol between two points, its far point a handle to drag, and the
-    // box where it notices the player (phase 33).
-    let mut patrol_handle: Option<(String, Box4)> = None;
+    // The selected actor's patrol between two points, its far point a handle to drag, or its
+    // path, each point a handle; and the box where it notices the player (phase 33).
+    let mut route_handles: Vec<(String, Option<usize>, Box4)> = vec![];
     if let Some(Sel::Actor(id)) = &st.sel
         && let Some(a) = scene["actors"].get(id)
     {
@@ -808,7 +811,33 @@ fn canvas(
             painter.rect_stroke(rect(b1), 0.0, Stroke::new(1.0, gold), StrokeKind::Inside);
             let handle = (b1.0 + b1.2 / 2 - 2, b1.1 + b1.3 / 2 - 2, 5, 5);
             painter.rect_filled(rect(handle), 0.0, gold);
-            patrol_handle = Some((id.clone(), handle));
+            route_handles.push((id.clone(), None, handle));
+        }
+        // A path (or the points kept for a Set movement event's): from where it starts to each
+        // point, and back round or the way it came; fainter when it doesn't walk it yet.
+        let points = model::path_points(a);
+        if !points.is_empty() {
+            let walks = a["movement"]["type"] == "path";
+            let (dir, anim) = (a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
+            let line = Stroke::new(1.5, if walks { gold } else { gold.gamma_multiply(0.5) });
+            let mid = |b: Box4| to_screen(b.0 + b.2 / 2, b.1 + b.3 / 2);
+            let (b0, _) = place(ui, p, images, sprites, sprite, ax, ay, dir, anim);
+            let mut last = b0;
+            for (i, &(px, py)) in points.iter().enumerate() {
+                let (b, tex) = place(ui, p, images, sprites, sprite, px, py, dir, anim);
+                painter.line_segment([mid(last), mid(b)], line);
+                if let Some(t) = tex {
+                    painter.image(t.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_white_alpha(if walks { 90 } else { 45 }));
+                }
+                let handle = (b.0 + b.2 / 2 - 2, b.1 + b.3 / 2 - 2, 5, 5);
+                painter.rect_filled(rect(handle), 0.0, gold);
+                painter.text(to_screen(b.0 + b.2 / 2 + 4, b.1 + b.3 / 2 - 4), egui::Align2::LEFT_BOTTOM, (i + 1).to_string(), egui::FontId::proportional(11.0), gold);
+                route_handles.push((id.clone(), Some(i), handle));
+                last = b;
+            }
+            if a["movement"]["loop"] == true {
+                painter.line_segment([mid(last), mid(b0)], line);
+            }
         }
     }
 
@@ -1201,8 +1230,11 @@ fn canvas(
                 }
                 st.drag = Some(Drag::Foot(src.clone()));
             }
-            Tool::Select if let Some((id, _)) = patrol_handle.as_ref().filter(|(_, b)| inside((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2), x, y)) => {
-                st.drag = Some(Drag::PatrolEnd(id.clone()));
+            Tool::Select if let Some((id, point, _)) = route_handles.iter().rev().find(|(.., b)| inside((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2), x, y)) => {
+                st.drag = Some(match point {
+                    None => Drag::PatrolEnd(id.clone()),
+                    Some(i) => Drag::PathPoint(id.clone(), *i),
+                });
             }
             Tool::Select => {
                 let corner = match &st.sel {
@@ -1262,6 +1294,15 @@ fn canvas(
                 let (dx, dy) = (x - (b0.0 + b0.2 / 2), y - (b0.1 + b0.3 / 2));
                 let kind = scene["type"].as_str().unwrap_or("").to_owned();
                 h.apply(model::update_scene(p, &sid, |s| model::set_patrol_end(&mut s["actors"][id], &kind, dx, dy)), Some(&tag));
+            }
+            Drag::PathPoint(id, i) => {
+                // The point follows the pointer, as the far point of a patrol does.
+                let a = &scene["actors"][id];
+                let (ax, ay) = (a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0));
+                let (b0, _) = place(ui, p, images, sprites, a["sprite"].as_str().unwrap_or(""), ax, ay, a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
+                let (nx, ny) = (ax + x - (b0.0 + b0.2 / 2), ay + y - (b0.1 + b0.3 / 2));
+                let i = *i;
+                h.apply(model::update_scene(p, &sid, |s| model::set_path_point(&mut s["actors"][id], i, nx, ny)), Some(&tag));
             }
             Drag::Foot(src) => {
                 if let Ok(next) = crate::front::set_foot(p, &sid, scene, src, Some(y)) {
@@ -1641,6 +1682,33 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                             ui.weak("Drag the far point on the scene to move it. A wall on the way still turns it back.");
                         }
                     }
+                    if mv == "path" {
+                        let n = model::path_points(a).len();
+                        ui.horizontal(|ui| {
+                            ui.label(format!("{n} point{} after its start", if n == 1 { "" } else { "s" }));
+                            if ui.add_enabled(n < gc_studio::project::MAX_PATH_POINTS, egui::Button::new("Add a point")).clicked() {
+                                set(h, "path", &|a| model::add_path_point(a));
+                            }
+                            if ui.add_enabled(n > 1, egui::Button::new("Remove the last")).clicked() {
+                                set(h, "path", &|a| model::remove_path_point(a));
+                            }
+                        });
+                        let mut round = a["movement"]["loop"] == true;
+                        if ui
+                            .checkbox(&mut round, "Round: from the last point straight back to its start")
+                            .on_hover_text("Off: back the way it came, through the points in turn.")
+                            .changed()
+                        {
+                            set(h, "loop", &|a| {
+                                if round {
+                                    a["movement"]["loop"] = true.into();
+                                } else if let Some(m) = a["movement"].as_object_mut() {
+                                    m.remove("loop");
+                                }
+                            });
+                        }
+                        ui.weak("Drag the numbered points on the scene. A point it can't reach (a wall in the way), it goes on to the next.");
+                    }
                 }
                 let group = a["collisionGroup"].as_str().map(str::to_owned);
                 crate::theme::row(ui, "Group", |ui| ComboBox::from_id_salt("actor-group").selected_text(group.as_deref().map_or("none".into(), |g| format!("group {g}"))).show_ui(ui, |ui| {
@@ -1682,6 +1750,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                 }
                 if on {
                     let n = &a["notice"];
+                    let mv = a["movement"]["type"].as_str().unwrap_or("static");
                     let mut d = n["distance"].as_i64().unwrap_or(32);
                     crate::theme::row(ui, "Within", |ui| {
                         let r = ui.add(DragValue::new(&mut d).range(1..=255).suffix(" pixels"));
@@ -1695,7 +1764,8 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     let shown = NOTICE_MOVES.iter().find(|m| m.0 == then).map_or(then.as_str(), |m| m.1).to_owned();
                     crate::theme::row(ui, "Then it", |ui| {
                         ComboBox::from_id_salt("actor-notice-move").width(ui.available_width().min(260.0)).truncate().selected_text(shown).show_ui(ui, |ui| {
-                            for (ty, label) in NOTICE_MOVES {
+                            // On a path it can't wander or patrol: they'd lose its place on it.
+                            for (ty, label) in NOTICE_MOVES.into_iter().filter(|m| mv != "path" || !matches!(m.0, "wander" | "patrol")) {
                                 if ui.selectable_label(ty == then, label).clicked() && ty != then {
                                     set(h, "notice.movement", &|a| a["notice"]["movement"] = ty.into());
                                 }
@@ -1719,6 +1789,33 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                                 }
                             });
                         }
+                    }
+                    if mv == "path" && matches!(then.as_str(), "wander" | "patrol") {
+                        ui.colored_label(ui.visuals().error_fg_color, "An actor on a path can't wander or patrol when it notices the player.");
+                    }
+                    let mut tires = n["giveUp"].is_i64();
+                    if ui
+                        .checkbox(&mut tires, "Gives up after a while")
+                        .on_hover_text("However close the player stays, it goes back after this long, and doesn't notice them again until they've gone and come back.")
+                        .changed()
+                    {
+                        set(h, "notice.giveUp", &|a| {
+                            if tires {
+                                a["notice"]["giveUp"] = 5.into();
+                            } else if let Some(o) = a["notice"].as_object_mut() {
+                                o.remove("giveUp");
+                            }
+                        });
+                    }
+                    if tires {
+                        let mut t = n["giveUp"].as_i64().unwrap_or(5);
+                        crate::theme::row(ui, "After", |ui| {
+                            let r = ui.add(DragValue::new(&mut t).range(1..=60).suffix(" seconds"));
+                            if r.changed() {
+                                set(h, "notice.giveUp", &|a| a["notice"]["giveUp"] = t.into());
+                            }
+                            r
+                        });
                     }
                     ui.weak("\"When it notices the player\" (Scripts, below) runs each time it does: a sound, a word, anything.");
                 }

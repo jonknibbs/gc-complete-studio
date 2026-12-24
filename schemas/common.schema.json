@@ -273,13 +273,16 @@
       "additionalProperties": false
     },
     "exprActor": {
-      "description": "A property of an actor (including $player).",
+      "description": "A property of an actor (including $player), or 1 or 0: whether the player is within near pixels of it (between their hitboxes, across and up or down; ahead: and in front of it, the way it faces).",
       "type": "object",
       "properties": {
         "actor": { "$ref": "#/$defs/actorRef" },
-        "prop": { "enum": ["x", "y", "direction", "visible"] }
+        "prop": { "enum": ["x", "y", "direction", "visible"] },
+        "near": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "ahead": { "type": "boolean", "default": false }
       },
-      "required": ["actor", "prop"],
+      "required": ["actor"],
+      "oneOf": [{ "required": ["prop"], "not": { "required": ["ahead"] } }, { "required": ["near"], "not": { "required": ["prop"] } }],
       "additionalProperties": false
     },
     "exprOp": {
@@ -325,7 +328,7 @@
             "var.set", "var.add", "var.random", "flag.set", "flag.toggle",
             "actor.move_to", "actor.move_by", "actor.set_position", "actor.face",
             "actor.set_animation", "actor.release_animation", "actor.show", "actor.hide",
-            "actor.set_palette", "actor.set_speed", "actor.wait_signal",
+            "actor.set_palette", "actor.set_speed", "actor.set_movement", "actor.wait_signal",
             "actor.launch", "actor.remove",
             "text.show", "text.choice", "text.number", "text.print", "text.clear", "menu",
             "hud.show", "hud.hide",
@@ -370,6 +373,7 @@
         { "if": { "properties": { "type": { "enum": ["actor.release_animation", "actor.show", "actor.hide"] } } }, "then": { "$ref": "#/$defs/ev_actor" } },
         { "if": { "properties": { "type": { "const": "actor.set_palette" } } }, "then": { "$ref": "#/$defs/ev_actor_palette" } },
         { "if": { "properties": { "type": { "const": "actor.set_speed" } } }, "then": { "$ref": "#/$defs/ev_actor_speed" } },
+        { "if": { "properties": { "type": { "const": "actor.set_movement" } } }, "then": { "$ref": "#/$defs/ev_actor_movement" } },
         { "if": { "properties": { "type": { "const": "actor.launch" } } }, "then": { "$ref": "#/$defs/ev_actor_launch" } },
         { "if": { "properties": { "type": { "const": "actor.remove" } } }, "then": { "$ref": "#/$defs/ev_actor" } },
         { "if": { "properties": { "type": { "const": "object.move" } } }, "then": { "$ref": "#/$defs/ev_object_move" } },
@@ -591,6 +595,17 @@
         "speed": { "$ref": "#/$defs/speed" }
       },
       "required": ["actor", "speed"]
+    },
+    "ev_actor_movement": {
+      "description": "How the actor moves itself from now on (a scene actor's movement; not the player's). One that notices the player still does; if it has noticed them, it moves this way now and goes back to it when it gives up. path: on along its own path (its movement's points in its scene), from where it was on it.",
+      "properties": {
+        "actor": { "$ref": "#/$defs/actorRef" },
+        "movement": { "enum": ["static", "wander", "follow", "flee", "patrol", "path", "fly", "zigzag"] },
+        "speed": { "description": "Left out: the speed it has (half a pixel a tick if it has none: a static actor).", "$ref": "#/$defs/speed" },
+        "range": { "description": "patrol: the pixels from where it is, the way it faces, to where it turns back (left out: only walls turn it).", "type": "integer", "minimum": 1, "maximum": 255 },
+        "width": { "description": "zigzag: the pixels of each sway.", "type": "integer", "minimum": 1, "maximum": 255, "default": 24 }
+      },
+      "required": ["actor", "movement"]
     },
     "ev_actor_launch": {
       "description": "A projectile from the actor's centre, flying straight until it hits something whose hitBy has its group, a wall or the screen's edge, or its lifetime ends. It takes a free actor slot (none free: nothing happens).",

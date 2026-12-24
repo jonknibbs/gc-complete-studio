@@ -3,7 +3,7 @@
 ;
 ; Assembled on its own at 6000 in a memory bank of its own (the motion bank), which the
 ; engine maps at MMU3 to run it, in place of bank $21: only through update's farcall of
-; mo_move_actor, and move_platform, launch and op_asense in engine.s. From here, call engine routines only through their
+; mo_move_actor, and move_platform, launch and the actor ops' mo_op in engine.s. From here, call engine routines only through their
 ; m_ wrappers there, which map bank $21 back around the call (an engine routine may sit in
 ; $21, or read the game's tables there), and name no engine table. crates/gc-studio/tests/
 ; layout.rs checks both.
@@ -543,11 +543,8 @@ mo_move_actor:
 .go:    mov r4, A_MOVE(rr10)
         bbc r4, #7, .own        ; MOVE_LOOKS: noticing the player
         call look
-        clr r8
-        mov r4, s_cur
-        mov r9, r4
-        mov r4, s_flags(rr8)
-        bbs r4, #S_BACK, .speed ; walking back where it noticed them (home_step)
+        call s_at
+        bbs r3, #S_BACK, .speed ; walking back where it noticed them (home_step)
 .own:   mov r4, A_MOVE(rr10)
         and r4, #~MOVE_LOOKS & $FF
         cmp r4, #0
@@ -560,7 +557,7 @@ mo_move_actor:
         cmp r4, #MOVE_PLATFORM
         jmp z, move_ride
         cmp r4, #MOVE_FLEE
-        br z, .speed
+        br nc, .speed           ; flee, path
         cmp r4, #MOVE_FLY
         jmp nc, move_fly
         cmp r4, #MOVE_WANDER
@@ -602,11 +599,8 @@ mo_move_actor:
 actor_step:
         mov r4, A_MOVE(rr10)
         bbc r4, #7, .own        ; MOVE_LOOKS: it may be walking back (look)
-        clr r8
-        mov r4, s_cur
-        mov r9, r4
-        mov r4, s_flags(rr8)
-        bbc r4, #S_BACK, .own
+        call s_at
+        bbc r3, #S_BACK, .own
         jmp home_step
 .own:   mov r4, A_MOVE(rr10)
         and r4, #~MOVE_LOOKS & $FF
@@ -616,6 +610,8 @@ actor_step:
         jmp z, patrol_step
         cmp r4, #MOVE_FLEE
         jmp z, flee_step
+        cmp r4, #MOVE_PATH
+        jmp z, path_step
         mov r1, A_MDIR(rr10)    ; wander: the way it chose
         cmp r1, #$FF
         br z, .stop
@@ -746,6 +742,43 @@ flee_step:
         movw rect_y, rr0
         jmp walk_to
 
+; Path: a pixel towards the point at A_LIFE (x, y: words, its hitbox's top-left, in the
+; scene's data), as follow walks (across only in a platformer); there, or stopped, it goes
+; on to the next point (4 bytes on). A point with x $8000 sends it to the point at y's
+; address, so the compiler's paths go round for ever (compile.rs, path_points). An address
+; outside the scene's data (APATH not given yet) and it stands.
+path_step:
+        mov r4, A_LIFE(rr10)
+        cmp r4, #scene_ram >> 8
+        br c, .stand
+        cmp r4, #scene_ram_end >> 8
+        br nc, .stand
+        movw rr8, A_LIFE(rr10)
+        movw rr0, @rr8
+        cmpw rr0, #$8000
+        br nz, .to
+        movw rr8, 2(rr8)        ; the end: round again
+        movw A_LIFE(rr10), rr8
+        movw rr0, @rr8
+.to:    mov r2, A_XH(rr10)
+        mov r3, A_X(rr10)
+        subw rr0, rr2
+        movw rect_x, rr0
+        movw rr0, 2(rr8)
+        mov r2, A_YH(rr10)
+        mov r3, A_Y(rr10)
+        subw rr0, rr2
+        movw rect_y, rr0
+        call walk_to
+        cmp r4, #0
+        br nz, .on
+        movw rr8, A_LIFE(rr10)  ; there: the next point, from the next tick
+        addw rr8, #4
+        movw A_LIFE(rr10), rr8
+        clr r4
+.on:    ret
+.stand: jmp walk_stand
+
 ; rect_x, rect_y = the player's hitbox centre less the actor's at rr10 (16-bit, signed);
 ; box_w, box_h = the actor's hitbox size, r2, r3 = half the player's. rr12 = the player.
 centres:
@@ -856,14 +889,16 @@ walk_stand:
 ; ---------------------------------------------------------------- noticing the player
 ; Each tick, before it moves (mo_move_actor; not while a script walks it, F_MOVING), an actor
 ; with a distance (s_dist, set by ASENSE: mo_asense, with MOVE_LOOKS in A_MOVE) looks for the
-; player: it notices them when the gap between their
-; hitboxes is at most that many pixels across and up or down (with S_AHEAD, only with the
-; player's centre the way it faces). Then its movement becomes s_move (its own kept in
-; s_home), at twice its speed with S_FASTER, and its script (s_scr) starts, owned by it.
-; With S_RETURN, once the gap is more than S_LOSE pixels further, it loses them: its own
-; movement and speed come back, and it walks back to where it noticed them (S_BACK,
-; home_step), noticing the player again on the way. s_cur = its slot, always. Keeps r5-r7
-; (the actor loop's count, the main loop's ticks).
+; player: it notices them when they are near (near_player: the gap between their hitboxes at
+; most that many pixels across and up or down; with S_AHEAD, the player's centre the way it
+; faces). Then its movement becomes s_mv's low 4 bits (its own kept in the high 4), at twice
+; its speed with S_FASTER, and its script (s_scr) starts, owned by it. It loses them with
+; S_RETURN once the gap is more than S_LOSE pixels further, or when it gives up (s_give: its
+; time, s_time, runs out while it has noticed them; then S_TIRED, and it won't notice them
+; again until they are out of its distance). Either way its own movement and speed come
+; back, and it walks back to where it noticed them (S_BACK, home_step), noticing the player
+; again on the way. s_cur = its slot, always. Keeps r5-r7 (the actor loop's count, the main
+; loop's ticks).
 look:   call m_actor_index        ; r2
         mov s_cur, r2
         clr r8
@@ -875,69 +910,64 @@ look:   call m_actor_index        ; r2
 .on:    push r5
         push r6
         push r7
-        movw rr12, #actors        ; no player: nothing to notice
-        mov r4, A_FLAGS(rr12)
-        bbs r4, #0, .p
-        jmp .out
-.p:     call centres              ; rect_x, rect_y; box_w, box_h; r2, r3: half the player's
-        mov r6, box_w             ; r6, r7 = half of both widths, of both heights
-        srl r6
-        add r6, r2
-        mov r7, box_h
-        srl r7
-        add r7, r3
-        clr r8
-        mov r4, s_cur
-        mov r9, r4
-        mov r5, s_dist(rr8)       ; r5 = the most gap it sees: more once it has noticed
-        mov r3, s_flags(rr8)
-        bbc r3, #S_NOTICED, .gx
+        mov r5, r4                ; r5 = the most gap it sees: more once it has noticed,
+        mov r3, s_flags(rr8)      ;   and then all round
+        bbc r3, #S_NOTICED, .near
+        and r3, #~(1 << S_AHEAD) & $FF
         add r5, #S_LOSE
-        br nc, .gx
+        br nc, .near
         mov r5, #255
-.gx:    movw rr0, rect_x          ; the gap across: |dx| less the half widths
-        call m_step_of
-        clr r0
-        mov r1, r6
-        subw rr2, rr0
-        br c, .gy                 ; overlapping across
+.near:  call near_player          ; r4
+        call s_at                 ; rr8, r3
+        bbc r3, #S_NOTICED, .not
+        mov r2, s_give(rr8)       ; noticed: its time runs down, once a beat
         cmp r2, #0
-        jmp nz, .far
-        cmp r3, r5
-        jmp ugt, .far
-.gy:    movw rr0, rect_y          ; and up or down
-        call m_step_of
-        clr r0
-        mov r1, r7
-        subw rr2, rr0
-        br c, .near
+        br z, .kept
+        mov r2, tick_count+1
+        and r2, #S_BEAT
+        br nz, .kept
+        mov r2, s_time(rr8)
+        dec r2
+        mov s_time(rr8), r2
         cmp r2, #0
-        jmp nz, .far
-        cmp r3, r5
-        jmp ugt, .far
-.near:  clr r8
-        mov r4, s_cur
-        mov r9, r4
-        mov r3, s_flags(rr8)
-        bbc r3, #S_NOTICED, .new
-        jmp .out
-.new:   bbc r3, #S_AHEAD, .see
-        mov r4, A_DIR(rr10)       ; ahead: down, the player's centre lower; up, higher;
-        movw rr0, rect_y          ;   right, further right; left, further left
-        cmp r4, #DIR_RIGHT
-        br c, .sign
-        movw rr0, rect_x
-.sign:  cmpw rr0, #0
-        br z, .no                 ; level with it: not ahead
-        bbs r4, #0, .neg
-        bbc r0, #7, .see
-        br .no
-.neg:   bbs r0, #7, .see
-.no:    jmp .out
+        br nz, .kept
+        or r3, #1 << S_TIRED      ; it gives up
+        br .lose
+.kept:  cmp r4, #0
+        br nz, .out
+        bbc r3, #S_RETURN, .out
+.lose:  and r3, #~(1 << S_NOTICED) & $FF ; it loses them
+        or r3, #1 << S_BACK
+        mov s_flags(rr8), r3
+        mov r4, s_mv(rr8)
+        swap r4
+        and r4, #$0F
+        or r4, #MOVE_LOOKS
+        mov A_MOVE(rr10), r4
+        mov r4, #$FF
+        mov A_MDIR(rr10), r4
+        bbc r3, #S_FASTER, .out
+        movw rr0, A_SPEED(rr10)
+        srl r0
+        rrc r1
+        movw A_SPEED(rr10), rr0
+        br .out
+.not:   cmp r4, #0
+        br nz, .seen
+        and r3, #~(1 << S_TIRED) & $FF ; out of its distance: it may notice them again
+        mov s_flags(rr8), r3
+        br .out
+.seen:  bbc r3, #S_TIRED, .see
+.out:   pop r7
+        pop r6
+        pop r5
+        ret
 .see:   mov r4, r3                ; it notices the player
         or r3, #1 << S_NOTICED
         and r3, #~(1 << S_BACK) & $FF
         mov s_flags(rr8), r3
+        mov r2, s_give(rr8)
+        mov s_time(rr8), r2
         bbs r4, #S_BACK, .back    ; walking back: where it first noticed them stands
         mov r4, A_XH(rr10)        ; where it noticed them, to walk back to
         mov A_TXH(rr10), r4
@@ -947,10 +977,15 @@ look:   call m_actor_index        ; r2
         mov A_TYH(rr10), r4
         mov r4, A_Y(rr10)
         mov A_TY(rr10), r4
-        mov r4, A_MOVE(rr10)
-        and r4, #~MOVE_LOOKS & $FF
-        mov s_home(rr8), r4
-.back:  mov r4, s_move(rr8)
+        mov r4, A_MOVE(rr10)      ; its own movement, in s_mv's high 4 bits (MOVE_* < 16:
+        and r4, #$0F              ;   MOVE_LOOKS goes)
+        swap r4
+        mov r2, s_mv(rr8)
+        and r2, #$0F
+        or r4, r2
+        mov s_mv(rr8), r4
+.back:  mov r4, s_mv(rr8)
+        and r4, #$0F
         or r4, #MOVE_LOOKS
         mov A_MOVE(rr10), r4
         mov r4, #$FF              ; standing until it first steps
@@ -965,33 +1000,78 @@ look:   call m_actor_index        ; r2
         sll r9
         movw rr0, s_scr(rr8)
         cmpw rr0, #0
-        br z, .out
+        jmp z, .out
         mov r2, s_cur
         call m_thread_start
-.out:   pop r7
-        pop r6
-        pop r5
-        ret
-.far:   clr r8
-        mov r4, s_cur
-        mov r9, r4
+        jmp .out
+
+; rr8 = the slot look is at (s_cur), r3 = its S_* bits. Keeps r4.
+s_at:   clr r8
+        mov r2, s_cur
+        mov r9, r2
         mov r3, s_flags(rr8)
-        bbc r3, #S_NOTICED, .out
-        bbc r3, #S_RETURN, .out
-        and r3, #~(1 << S_NOTICED) & $FF ; it loses them
-        or r3, #1 << S_BACK
-        mov s_flags(rr8), r3
-        mov r4, s_home(rr8)
-        or r4, #MOVE_LOOKS
-        mov A_MOVE(rr10), r4
-        mov r4, #$FF
-        mov A_MDIR(rr10), r4
-        bbc r3, #S_FASTER, .out
-        movw rr0, A_SPEED(rr10)
-        srl r0
-        rrc r1
-        movw A_SPEED(rr10), rr0
-        br .out
+        ret
+
+; r4 = 1 if the player's hitbox is within r5 pixels of the actor's at rr10, across and up or
+; down (with r3's S_AHEAD, the player's centre also the way the actor faces: down, lower; up,
+; higher; right, further right; left, further left), else 0 (with no player too). Uses
+; r0-r3, r6-r9, rr12.
+near_player:
+        movw rr12, #actors
+        mov r4, A_FLAGS(rr12)
+        bbs r4, #0, .p
+        clr r4
+        ret
+.p:     push r3
+        call centres              ; rect_x, rect_y; box_w, box_h; r2, r3: half the player's
+        mov r6, box_w             ; r6, r7 = half of both widths, of both heights
+        srl r6
+        add r6, r2
+        mov r7, box_h
+        srl r7
+        add r7, r3
+        pop r3
+        movw rr0, rect_x          ; the gap across: |dx| less the half widths
+        push r3
+        call m_step_of
+        clr r0
+        mov r1, r6
+        subw rr2, rr0
+        br c, .gy                 ; overlapping across
+        cmp r2, #0
+        br nz, .far
+        cmp r3, r5
+        br ugt, .far
+.gy:    movw rr0, rect_y          ; and up or down
+        call m_step_of
+        clr r0
+        mov r1, r7
+        subw rr2, rr0
+        br c, .in
+        cmp r2, #0
+        br nz, .far
+        cmp r3, r5
+        br ugt, .far
+.in:    pop r3
+        bbc r3, #S_AHEAD, .yes
+        mov r4, A_DIR(rr10)       ; ahead
+        movw rr0, rect_y
+        cmp r4, #DIR_RIGHT
+        br c, .sign
+        movw rr0, rect_x
+.sign:  cmpw rr0, #0
+        br z, .no                 ; level with it: not ahead
+        bbs r4, #0, .neg
+        bbc r0, #7, .yes
+        br .no
+.neg:   bbs r0, #7, .yes
+.no:    clr r4
+        ret
+.far:   pop r3
+        clr r4
+        ret
+.yes:   mov r4, #1
+        ret
 
 ; Walking back where it noticed the player (S_BACK; A_TX, A_TY): a pixel towards it as follow
 ; walks (across only in a platformer). There, or stopped, it moves by itself again.
@@ -1011,19 +1091,114 @@ home_step:
         call walk_to
         cmp r4, #0
         br nz, .on
-        clr r8                    ; back
-        mov r4, s_cur
-        mov r9, r4
-        mov r4, s_flags(rr8)
-        and r4, #~(1 << S_BACK) & $FF
-        mov s_flags(rr8), r4
-        clr r4
+        call s_at                 ; back
+        and r3, #~(1 << S_BACK) & $FF
+        mov s_flags(rr8), r3
 .on:    ret
 
-; ASENSE's operands after the actor (engine.s, op_asense; rr10, and rr12 at them): distance,
-; flags, type, script (word). It hasn't noticed the player; one that had gets its own
-; movement back. MOVE_LOOKS in A_MOVE while the distance isn't 0 (AMOVET clears it, so the
-; compiler gives ASENSE after AMOVET).
+; ---------------------------------------------------------------- the actor ops
+; AMOVET, ASENSE, APATH and ANEAR (engine.s, op_amovet): rr10 = the actor, rr12 at its other
+; operands, r3 = 0, 1, 2 or 3 for which (kept). ANEAR's answer in rr0.
+mo_op:  push r3
+        call .op
+        pop r3
+        ret
+.op:    cmp r3, #1
+        jmp z, mo_asense
+        jmp c, mo_amovet
+        cmp r3, #2
+        jmp z, mo_apath
+; ANEAR: pixels, flags (S_AHEAD). rr0 = 1 if the player is near the actor (near_player; an
+; actor no longer in the scene isn't), else 0.
+mo_anear:
+        mov r4, (rr12)+
+        mov r3, (rr12)+
+        clr r0
+        clr r1
+        mov r2, A_FLAGS(rr10)
+        bbc r2, #0, .out          ; F_ACTIVE
+        push r5
+        push r6
+        push r7
+        pushw rr12
+        mov r5, r4
+        call near_player
+        popw rr12
+        pop r7
+        pop r6
+        pop r5
+        clr r0
+        mov r1, r4
+.out:   ret
+
+; AMOVET: type, speed (word; 0: as it was, or half a pixel a tick if it had none), width (a
+; zigzag's sway, a patrol's or platform's range). It moves this way from now on, standing until its first step: still looking for
+; the player (MOVE_LOOKS kept), and, if it has noticed them, it goes back to this way when it
+; loses them. In a platformer (the player has F_GRAVITY) a walking movement falls (F_GRAVITY)
+; and faces across. A path's points come after, with APATH.
+mo_amovet:
+        mov r0, (rr12)+
+        mov r1, A_MOVE(rr10)
+        and r1, #MOVE_LOOKS
+        or r1, r0
+        mov A_MOVE(rr10), r1
+        bbc r1, #7, .speed
+        call m_actor_index        ; looking: if it has noticed them, its own movement too
+        clr r8
+        mov r9, r2
+        mov r1, s_flags(rr8)
+        bbc r1, #S_NOTICED, .speed
+        mov r2, r0
+        swap r2
+        mov r1, s_mv(rr8)
+        and r1, #$0F
+        or r1, r2
+        mov s_mv(rr8), r1
+.speed: mov r4, r0
+        mov r0, (rr12)+
+        mov r1, (rr12)+
+        cmpw rr0, #0
+        br nz, .set
+        movw rr0, A_SPEED(rr10)   ; as it was; none (a static actor's): half a pixel a tick
+        cmpw rr0, #0
+        br nz, .width
+        movw rr0, #$0080
+.set:   movw A_SPEED(rr10), rr0
+.width: mov r0, (rr12)+
+        mov A_LIFE(rr10), r0
+        clr r0
+        mov A_MTIMER(rr10), r0    ; a wanderer chooses at once
+        mov r0, #$FF              ; standing until it first steps
+        mov A_MDIR(rr10), r0
+        mov r0, actors            ; the player's A_FLAGS
+        bbc r0, #5, .done         ; not a platformer
+        cmp r4, #MOVE_PROJECTILE  ; walking: wander, follow, patrol (1-3), flee, path (8, 9)
+        br c, .low
+        cmp r4, #MOVE_FLEE
+        br c, .done
+        br .walks
+.low:   cmp r4, #0
+        br z, .done
+.walks: mov r0, A_FLAGS(rr10)
+        or r0, #F_GRAVITY
+        mov A_FLAGS(rr10), r0
+        mov r0, A_DIR(rr10)
+        cmp r0, #DIR_RIGHT
+        br nc, .done
+        mov r0, #DIR_RIGHT
+        mov A_DIR(rr10), r0
+.done:  ret
+
+; APATH: the address of its path's first point (path_step).
+mo_apath:
+        mov r0, (rr12)+
+        mov r1, (rr12)+
+        movw A_LIFE(rr10), rr0
+        ret
+
+; ASENSE: distance, flags, type, give up, script (word). It hasn't noticed the player; one
+; that had gets its own movement back. MOVE_LOOKS in A_MOVE while the distance isn't 0
+; (the compiler gives ASENSE after AMOVET).
 mo_asense:
         call m_actor_index
         clr r8
@@ -1032,7 +1207,9 @@ mo_asense:
         bbc r0, #7, .set
         mov r0, s_flags(rr8)
         bbc r0, #S_NOTICED, .set
-        mov r0, s_home(rr8)
+        mov r0, s_mv(rr8)
+        swap r0
+        and r0, #$0F
         mov A_MOVE(rr10), r0
 .set:   mov r1, A_MOVE(rr10)    ; MOVE_LOOKS with a distance, else not
         and r1, #~MOVE_LOOKS & $FF
@@ -1046,7 +1223,10 @@ mo_asense:
         and r0, #(1 << S_AHEAD) | (1 << S_RETURN) | (1 << S_FASTER)
         mov s_flags(rr8), r0
         mov r0, (rr12)+
-        mov s_move(rr8), r0
+        and r0, #$0F
+        mov s_mv(rr8), r0
+        mov r0, (rr12)+
+        mov s_give(rr8), r0
         sll r9
         mov r0, (rr12)+
         mov r1, (rr12)+

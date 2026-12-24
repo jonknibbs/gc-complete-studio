@@ -455,6 +455,9 @@ struct ActorRec {
     dir: Dir,
     talk: Option<String>,
     depth: project::Depth,
+    /// Its path (MOVE_PATH): its label in the scene's data, and the points once round, for
+    /// its hitbox's top-left (scene_chunk).
+    path: Option<(String, Vec<(i32, i32)>)>,
 }
 
 /// The sprite tables, the sprites scripts launch, and each scene's actor records.
@@ -525,6 +528,7 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
             dir: p.start_dir,
             talk: None,
             depth: project::Depth::Feet,
+            path: None,
         });
         for a in &s.actors {
             let idle = a.animation.as_deref().unwrap_or("idle");
@@ -546,12 +550,20 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
                 }
             }
             let talk = a.interact.as_ref().map(|_| format!("g_talk_{}", a.id));
-            recs.push(ActorRec { flags, sprite: v, x: a.x + hx, y: a.y + hy, dir, talk, depth: a.depth });
+            let round = a.path_round();
+            for &(px, py) in &a.path {
+                let (sw, sh) = scene_size[scene_actors.len()];
+                if !(0..sw as i32).contains(&(px + hx)) || !(0..sh as i32).contains(&(py + hy)) {
+                    r.error(&s.file, format!("a point of \"{}\"'s path is off the scene ({px}, {py}; the scene is {sw}x{sh})", a.id));
+                }
+            }
+            let path = (!round.is_empty()).then(|| (format!("g_path_{}", a.id), round.iter().map(|&(px, py)| (px + hx, py + hy)).collect()));
+            recs.push(ActorRec { flags, sprite: v, x: a.x + hx, y: a.y + hy, dir, talk, depth: a.depth, path });
         }
         for a in &s.areas {
             let Some(v) = variant(r, &s.file, &a.sprite, &a.animation) else { continue };
             let (hx, hy, ..) = hitbox_of(&a.sprite);
-            recs.push(ActorRec { flags: "F_ACTIVE | F_VISIBLE".into(), sprite: v, x: a.x + hx, y: a.y + hy, dir: Dir::Down, talk: None, depth: a.depth });
+            recs.push(ActorRec { flags: "F_ACTIVE | F_VISIBLE".into(), sprite: v, x: a.x + hx, y: a.y + hy, dir: Dir::Down, talk: None, depth: a.depth, path: None });
         }
         let (sw, sh) = scene_size[scene_actors.len()];
         for (i, a) in recs.iter().enumerate() {
@@ -860,6 +872,9 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
     for s in &p.scenes {
         for a in &s.actors {
             g.actor_sprites.insert(a.id.clone(), a.sprite.clone());
+            if !a.path.is_empty() {
+                g.actor_paths.insert(a.id.clone());
+            }
         }
     }
     g.launch_sprites = launch_sprites;
@@ -1107,6 +1122,9 @@ fn scene_scripts(g: &mut Gen, s: &project::Scene, nglobal: usize, hud_when: Opti
         }
         if a.movement != MoveKind::Static {
             pro.push(format!("OP_AMOVET, {index}, {}, w:{}, {}", a.movement as u8, hex_word(a.speed as i32), a.width));
+            if a.movement == MoveKind::Path {
+                pro.push(format!("OP_APATH, {index}, w:g_path_{}", a.id));
+            }
         } else if a.speed != 0 {
             pro.push(format!("OP_ASPEED, {index}, w:{}", hex_word(a.speed as i32)));
         }
@@ -1127,7 +1145,7 @@ fn scene_scripts(g: &mut Gen, s: &project::Scene, nglobal: usize, hud_when: Opti
                 }
                 None => "w:0".to_owned(),
             };
-            pro.push(format!("OP_ASENSE, {index}, {}, {}, {}, {script}", n.distance, n.flags(), n.movement as u8));
+            pro.push(format!("OP_ASENSE, {index}, {}, {}, {}, {}, {script}", n.distance, n.flags(), n.movement as u8, n.give_up));
         }
         let hit = match &a.hit {
             Some(h) => {
@@ -1735,6 +1753,15 @@ fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<St
     for label in local {
         l.push(format!("{label} = scene_ram + {n}"));
         db(&mut l, &mut n, 3, format!("farptr {label}__b"));
+    }
+    // Its actors' paths (motion.s, path_step): the points once round, then $8000 and the
+    // first point's address, to go round again.
+    for (label, points) in recs.iter().filter_map(|a| a.path.as_ref()) {
+        l.push(format!("{label} = scene_ram + {n}"));
+        for (x, y) in points {
+            db(&mut l, &mut n, 4, format!(".dw {x}, {y}"));
+        }
+        db(&mut l, &mut n, 4, format!(".dw $8000, {label}"));
     }
     if n > SCENE_MAX {
         r.error(&sc.file, format!("the scene's data takes {n} bytes; the engine copies at most {SCENE_MAX}"));
