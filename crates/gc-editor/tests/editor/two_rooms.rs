@@ -17,7 +17,7 @@ fn a_two_room_game_made_in_the_editor_builds_and_plays() {
     let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
     assert!(b.summary.contains("2 scenes"), "{}", b.summary);
 
-    let bios = BiosChoice::find(None);
+    let bios = BiosChoice::dumps_if_found();
     let mut c = Console::new(&bios, &b.rom).unwrap();
     while !c.launched() {
         c.launch_step();
@@ -63,7 +63,7 @@ fn play_from_here_starts_in_the_scene_being_edited() {
     assert_eq!(project_json(&p)["start"]["scene"], "sc_start", "the project keeps its start");
     let b = gc_studio::build(&here.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
 
-    let bios = BiosChoice::find(None);
+    let bios = BiosChoice::dumps_if_found();
     let mut c = Console::new(&bios, &b.rom).unwrap();
     while !c.launched() {
         c.launch_step();
@@ -108,7 +108,7 @@ fn a_door_drawn_over_the_doorway_is_reached_walking_straight_in() {
     let (p, shop) = add_scene(&p, "Shop");
     let (p, door) = add_trigger(&p, "sc_start", rect.0, rect.1, rect.2, rect.3);
     let p = set_door(&p, "sc_start", &door, Some((&shop, 30, 84)));
-    let bios = BiosChoice::find(None);
+    let bios = BiosChoice::dumps_if_found();
     // From the new game's start, and from a start whose feet (y 84-89) overlap the wall below
     // the gap, where the player stops at the wall's face.
     for p in [p.clone(), play_from(&p, "sc_start", 100, 90)] {
@@ -140,7 +140,7 @@ fn doors_both_ways_arrive_beside_each_other_and_never_loop() {
     let p = set_door(&p, &shop, &back, Some(("sc_start", bx, by)));
     let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
 
-    let mut c = Console::new(&BiosChoice::find(None), &b.rom).unwrap();
+    let mut c = Console::new(&BiosChoice::dumps_if_found(), &b.rom).unwrap();
     while !c.launched() {
         c.launch_step();
     }

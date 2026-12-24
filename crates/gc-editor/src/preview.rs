@@ -480,7 +480,7 @@ mod tests {
     /// The music sounds once the cart runs.
     #[test]
     fn music_is_heard() {
-        let bios = BiosChoice::find(None);
+        let bios = BiosChoice::dumps_if_found();
         let (p, mu) = music::add_music(&blank_project("T"), "Theme");
         let mut pv = Preview::new(&bios, &p, &mu, 0).unwrap();
         while pv.progress() < 1.0 {
@@ -501,7 +501,7 @@ mod tests {
     /// sample of the frame its row starts in, and again as the music loops.
     #[test]
     fn the_metronome_clicks_on_the_beats() {
-        let bios = BiosChoice::find(None);
+        let bios = BiosChoice::dumps_if_found();
         let (p, mu) = music::add_music(&blank_project("T"), "Theme");
         let v = music::find(&p, &mu).unwrap().value;
         let ticks = v["ticksPerRow"].as_u64().unwrap() as usize;
@@ -544,7 +544,7 @@ mod tests {
     /// never leaves them.
     #[test]
     fn a_loop_plays_only_its_rows() {
-        let bios = BiosChoice::find(None);
+        let bios = BiosChoice::dumps_if_found();
         let (p, mu) = music::add_music(&blank_project("T"), "Theme");
         let ticks = music::find(&p, &mu).unwrap().value["ticksPerRow"].as_u64().unwrap() as usize;
         let mut pv = Preview::muted(&bios, &p, &mu, 4, Some(8), [false; 3]).unwrap();
@@ -576,7 +576,7 @@ mod tests {
     /// the second tone channel goes quiet.
     #[test]
     fn edits_are_heard_while_a_loop_plays() {
-        let bios = BiosChoice::find(None);
+        let bios = BiosChoice::dumps_if_found();
         let (p, mu) = music::add_music(&blank_project("T"), "Theme");
         let mut pv = Preview::muted(&bios, &p, &mu, 4, Some(8), [false; 3]).unwrap();
         while pv.progress() < 1.0 {
@@ -653,7 +653,7 @@ mod tests {
     /// through the rows and round, a row at a time.
     #[test]
     fn edits_are_heard_while_the_music_plays() {
-        let bios = BiosChoice::find(None);
+        let bios = BiosChoice::dumps_if_found();
         let (p, mu) = music::add_music(&blank_project("T"), "Theme");
         let mut pv = Preview::new(&bios, &p, &mu, 0).unwrap();
         while pv.progress() < 1.0 {
@@ -693,7 +693,7 @@ mod tests {
     /// playhead ends with it.
     #[test]
     fn the_playhead_follows_the_driver() {
-        let bios = BiosChoice::find(None);
+        let bios = BiosChoice::dumps_if_found();
         let (p, mu) = music::add_music(&blank_project("T"), "Theme");
         let ticks = music::find(&p, &mu).unwrap().value["ticksPerRow"].as_u64().unwrap() as usize;
         let rows = music::row_count(&music::find(&p, &mu).unwrap().value);
@@ -732,7 +732,7 @@ mod tests {
     /// (the lead muted) the other way round.
     #[test]
     fn a_muted_channel_is_silent() {
-        let bios = BiosChoice::find(None);
+        let bios = BiosChoice::dumps_if_found();
         let (p, mu) = music::add_music(&blank_project("T"), "Theme");
         let q = preview_project_muted(&p, &mu, 0, None, [false, true, false]).unwrap();
         let v = music::find(&q, &mu).unwrap().value;

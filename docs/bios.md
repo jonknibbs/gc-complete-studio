@@ -12,7 +12,7 @@ repo, with the console's services, a menu and apps.
 ## Play: the COMplete open BIOS
 
 Play, and Preview, which runs through it, use the
-[COMplete open BIOS](https://github.com/jonknibbs/COMplete-open-bios) when no dumps are found. It is
+[COMplete open BIOS](https://github.com/jonknibbs/COMplete-open-bios) unless the user chooses their dumps. It is
 MIT-licensed and does what the console's BIOS does: drawing, text, sound, timers, the
 link port, the menu and the save manager. The studio doesn't build it. `bios/complete/` holds
 one release's files as published: `open-internal.bin`, `open-kernel.bin`, `SHA256SUMS`,
@@ -52,8 +52,9 @@ emulator shows it. It contains no Tiger code or data.
 - `gcs bios [DIR]` writes them as `open-internal.bin` and `open-kernel.bin` (default
   `out/bios/`). The emulator's `gc-cli --roms DIR` finds them by size like any dumps. Keep
   carts in another folder: a 256 KiB cart is the kernel's size.
-- In the editor, the top bar's **BIOS** button says which is in use: "BIOS: open", or "BIOS:
-  yours" once dumps are found in the emulator's ROM folder or chosen with the button.
+- In the editor, the top bar's **BIOS** button says which is in use: "BIOS: open", the
+  default, or "BIOS: your dumps" once they're chosen in its menu. Dumps found in the emulator's
+  ROM folder are offered there, never used unasked.
 
 ## What it does
 

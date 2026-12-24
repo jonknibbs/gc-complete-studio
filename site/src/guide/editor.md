@@ -13,7 +13,7 @@ With a game open, the window has four parts:
   - **Edit**: Undo and Redo.
   - **View**: the World, Variables and Game settings, then **Theme** (a dark or light look,
     or your system's) and **Size** (how big everything is).
-  - **Game**: Play (or Stop), Export cart and **BIOS...**.
+  - **Game**: Play (or Stop), Export cart and **BIOS**.
   - **Help**: this book, the first tutorial, **What's new** (what changed in this version;
     it also shows once after an update), **Check for updates** and **About**. At start the
     editor looks for a newer version too, at most once a day, and says so only when there
@@ -193,8 +193,8 @@ from one Play to the next: open it, then Stop and Play again to see the first sc
 
 Play doesn't need anything from a real console: it uses a free replacement, the COMplete
 **open BIOS**. If
-you have dumps of your console's BIOS, the button lets you pick their folder, and Play then
-starts your game from the console's own menu. See [Getting started](../getting-started.md#do-i-need-the-gamecoms-bios).
+you have dumps of your console's BIOS, choose **Your dumps** in the button's menu, and Play then
+starts your game from the console's own menu. **Open BIOS** goes back. See [Getting started](../getting-started.md#do-i-need-the-gamecoms-bios).
 
 ## Game settings
 

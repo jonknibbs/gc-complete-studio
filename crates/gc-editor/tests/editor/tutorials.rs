@@ -190,7 +190,7 @@ fn first_game(h: &mut Harness<App>, shots: bool) -> String {
 /// A console running the project as it is in the editor (under whichever BIOS is found).
 fn console(h: &Harness<App>) -> (Console, gc_studio::Build) {
     let b = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
-    let mut c = Console::new(&BiosChoice::find(None), &b.rom).unwrap();
+    let mut c = Console::new(&BiosChoice::dumps_if_found(), &b.rom).unwrap();
     while !c.launched() {
         c.launch_step();
     }

@@ -250,7 +250,7 @@ fn walls_drawn_stop_the_player_in_the_game() {
     assert_eq!(grid(&h, "sc_room").crop((10, 6, 1, 10)).rows(), ["#"; 10], "rows 6 to 15: the stamp's middle on row 13");
     assert!(h.state().project().files.contains_key("walls/wall_stamp_1.json"));
     let b = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
-    let mut c = Console::new(&BiosChoice::find(None), &b.rom).unwrap();
+    let mut c = Console::new(&BiosChoice::dumps_if_found(), &b.rom).unwrap();
     while !c.launched() {
         c.launch_step();
     }

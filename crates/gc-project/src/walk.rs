@@ -761,7 +761,7 @@ mod tests {
         let s = crate::assets::find(&q, crate::assets::Kind::Sprite, &id).unwrap().v;
         let sym = |n: &str| crate::play::symbol(&b.sym, n).unwrap();
         let (pad, acc, ticks) = (sym("pad"), sym("speed_acc"), sym("tick_count"));
-        let mut c = Console::new(&BiosChoice::find(None), &b.rom).unwrap();
+        let mut c = Console::new(&BiosChoice::dumps_if_found(), &b.rom).unwrap();
         while !c.launched() {
             c.launch_step();
         }
@@ -914,7 +914,7 @@ mod tests {
         let (pad, pad2, acc, ticks) = (sym("pad"), sym("pad2"), sym("speed_acc"), sym("tick_count"));
         // The engine's pad as the walker reads it: B (pad2's bit 0) is the run button.
         let pad_of = |c: &Console| c.sys.peek(pad) | if c.sys.peek(pad2) & 1 != 0 { RUN } else { 0 };
-        let mut c = Console::new(&BiosChoice::find(None), &b.rom).unwrap();
+        let mut c = Console::new(&BiosChoice::dumps_if_found(), &b.rom).unwrap();
         while !c.launched() {
             c.launch_step();
         }

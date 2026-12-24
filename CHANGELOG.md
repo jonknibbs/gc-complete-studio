@@ -3,6 +3,12 @@
 The editor's Help, What's new shows the section for its version, once after an update. Each
 version is a `## VERSION (date)` heading; keep the newest first.
 
+## Unreleased
+
+- Play, Preview and `gcs play` use the open BIOS unless you choose your console's BIOS dumps,
+  even where the studio can find them. The BIOS button is now a menu with both, so you can go
+  back to the open BIOS too. A dumps folder you chose before is kept.
+
 ## 0.4.0 (2026-12-20)
 
 Walking behind things, and walls drawn in shapes, copied and stamped.

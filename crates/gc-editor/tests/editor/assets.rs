@@ -68,7 +68,7 @@ fn imported_pictures_show_on_the_console_as_in_the_editor() {
     assert_eq!(shown.px[0], 3 - before.px[0], "remapped");
 
     let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
-    let bios = BiosChoice::find(None);
+    let bios = BiosChoice::dumps_if_found();
     let mut c = Console::new(&bios, &b.rom).unwrap();
     while !c.launched() {
         c.launch_step();
@@ -149,7 +149,7 @@ fn a_photo_shows_on_the_console_as_the_import_window_showed_it() {
     });
 
     let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
-    let bios = BiosChoice::find(None);
+    let bios = BiosChoice::dumps_if_found();
     let mut c = Console::new(&bios, &b.rom).unwrap();
     while !c.launched() {
         c.launch_step();

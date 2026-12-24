@@ -18,8 +18,8 @@ pub(super) enum Act {
     Undo(Project),
     /// Open the folder a file is in (an exported cart).
     ShowInFolder(PathBuf),
-    /// Choose the BIOS folder.
-    ChooseBios,
+    /// Go back to the open BIOS (the dumps chosen can't be read).
+    UseOpenBios,
 }
 
 /// A message. Information and done notices pass (after a few seconds, or
@@ -149,7 +149,7 @@ impl App {
                             let button = match &n.act {
                                 Some(Act::Undo(u)) if u.same(&present) => Some("Undo"),
                                 Some(Act::ShowInFolder(_)) => Some("Show in folder"),
-                                Some(Act::ChooseBios) => Some("BIOS..."),
+                                Some(Act::UseOpenBios) => Some("Use the open BIOS"),
                                 _ => None,
                             };
                             if let Some(b) = button
@@ -201,7 +201,7 @@ impl App {
                         self.say_error(format!("Couldn't open the folder: {e}"));
                     }
                 }
-                Some(Act::ChooseBios) => self.choose_bios(),
+                Some(Act::UseOpenBios) => self.use_open_bios(),
                 None => {}
             }
         }
@@ -218,7 +218,7 @@ impl App {
         let button = match &n.act {
             Some(Act::Undo(u)) if u.same(&present) => Some("Undo"),
             Some(Act::ShowInFolder(_)) => Some("Show in folder"),
-            Some(Act::ChooseBios) => Some("BIOS..."),
+            Some(Act::UseOpenBios) => Some("Use the open BIOS"),
             _ => None,
         };
         let text = n.text.clone();
