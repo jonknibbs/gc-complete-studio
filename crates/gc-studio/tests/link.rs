@@ -396,6 +396,85 @@ fn both_players_move_the_same_on_both_consoles() {
     same_on_both(&p);
 }
 
+/// A top-down scene for two with `more` in it, after Wait for player 2.
+fn scene_for_two(more: &str) -> Build {
+    let mut f = project_scenes(&[("sc_main", r#"{ "id": "w", "type": "link.wait" }"#)]);
+    let scene = String::from_utf8(f.0["scenes/sc_main.json"].clone()).unwrap();
+    let scene = scene.replace(r#""type": "pointclick""#, r#""type": "topdown""#).replace(r#""scripts":"#, &format!(r#"{more}, "scripts":"#));
+    f.0.insert("scenes/sc_main.json".into(), scene.into_bytes());
+    compiled(&f)
+}
+
+/// Linked, the scene keeps its walls: each player walks as far as the wall on its side and no
+/// further, and nothing else is in the way.
+#[test]
+fn walls_stop_both_players() {
+    let row = format!("\"{}#{}#{}\"", ".".repeat(5), ".".repeat(14), ".".repeat(4));
+    let b = scene_for_two(&format!(r#""collision": [ {} ]"#, vec![row; 20].join(", ")));
+    let mut p = Pair::new(&b, &b, 5);
+    let grid = p.c[0].at("scene_grid");
+    p.join(300);
+    p.frames(5);
+    let y = p.c[0].pos(0).1;
+    p.player(1).hold(button::LEFT);
+    p.player(2).hold(button::RIGHT);
+    p.frames(100);
+    settle(&mut p);
+    // The walls are the cells at 40-47 and 160-167; a hitbox is 8 pixels wide.
+    assert_eq!((p.c[0].pos(0), p.c[0].pos(P2)), ((48, y), (152, y)), "each at its wall");
+    same_on_both(&p);
+    // Along the walls, to the bottom of the scene (its hitbox is 4 pixels high).
+    p.player(1).hold(button::DOWN);
+    p.player(2).hold(button::DOWN);
+    p.frames(120);
+    settle(&mut p);
+    assert_eq!((p.c[0].pos(0), p.c[0].pos(P2)), ((48, 156), (152, 156)), "nothing else in the way");
+    same_on_both(&p);
+    for c in &p.c {
+        assert_ne!(c.sys.peek(grid) & 0x80, 0, "the grid's address is still in MMU4's window");
+    }
+}
+
+/// Each player's taps reach both consoles, on the region touched, and letting go counts where
+/// that player last touched, wherever the other has touched since.
+#[test]
+fn each_players_taps_are_the_same_on_both_consoles() {
+    let region = |id: &str, col: u8, n: u8| {
+        format!(
+            r#""{id}": {{ "name": "{id}", "col": {col}, "row": 0, "cols": 5, "rows": 10, "scripts": {{
+                 "tap": [ {{ "id": "{id}1", "type": "var.set", "var": "v_a", "value": {n} }},
+                          {{ "id": "{id}2", "type": "var.set", "var": "v_b", "value": {{ "engine": "who" }} }} ],
+                 "release": [ {{ "id": "{id}3", "type": "var.set", "var": "v_d", "value": {n} }},
+                              {{ "id": "{id}4", "type": "var.set", "var": "v_e", "value": {{ "engine": "who" }} }} ] }} }}"#
+        )
+    };
+    let b = scene_for_two(&format!(r#""touchRegions": {{ {}, {} }}"#, region("tr_left", 0, 1), region("tr_right", 8, 2)));
+    let mut p = Pair::new(&b, &b, 5);
+    p.join(300);
+    p.frames(5);
+    let touch = |p: &mut Pair, n: u8, at: Option<(u8, u8)>| {
+        p.player(n).sys.input_mut().stylus = at;
+        p.frames(12);
+    };
+    let both = |p: &Pair, vars: &[&str], want: &[i16], what: &str| {
+        for (i, c) in p.c.iter().enumerate() {
+            assert_eq!(vars.iter().map(|v| c.var(v)).collect::<Vec<_>>(), want, "console {i}: {what}");
+        }
+    };
+    for (first, second) in [(1u8, 2u8), (2, 1)] {
+        let (f, s) = (first as i16, second as i16);
+        touch(&mut p, first, Some((2, 3)));
+        both(&p, &["v_a", "v_b"], &[1, f], "the first player's tap, on the left");
+        touch(&mut p, second, Some((9, 6)));
+        both(&p, &["v_a", "v_b"], &[2, s], "the other's, on the right");
+        touch(&mut p, first, None);
+        both(&p, &["v_d", "v_e"], &[1, f], "the first lets go, on the left");
+        touch(&mut p, second, None);
+        both(&p, &["v_d", "v_e"], &[2, s], "the other lets go, on the right");
+    }
+    same_on_both(&p);
+}
+
 #[test]
 fn a_slow_cable_makes_ticks_wait_and_they_stay_in_step() {
     let b = duo();

@@ -1803,7 +1803,7 @@ fades. That tick asks `lk_gate` too: ungated, the consoles ran it with different
 desynced on going to another room.
 
 **Cost.** In a game with link play, the engine's banks take 305 bytes more (`layout.rs`
-allows `LINK_ENGINE_EXTRA`, 320, over the budget), and the link bank 2,582 bytes of its
+allows `LINK_ENGINE_EXTRA`, 320, over the budget), and the link bank 2,631 bytes of its
 4,096. A tick with the link closed costs the far calls and a few compares. Lockstep costs a
 hash of 48 bytes and the swaps a tick.
 
@@ -1815,8 +1815,9 @@ and sends nothing more; another build, then another game, refuses to pair; a sam
 is silent while linked (Timer0 the UART's, the DAC off) and plays once `link.close` runs.
 Both players move, the same on both consoles; a slow cable makes ticks wait and they stay in
 step; a lost burst of input is asked for again; a desync is caught; player 2 talks
-(`engine.who` 2) and only player 2 closes the text box; `examples/quest` plays for two and
-`examples/sticks` takes turns.
+(`engine.who` 2) and only player 2 closes the text box; walls stop both players, and nothing
+else does; each player's taps, and where they let go, are the same on both; `examples/quest`
+plays for two and `examples/sticks` takes turns.
 
 ## Milestone 1 (2026-11-30)
 
