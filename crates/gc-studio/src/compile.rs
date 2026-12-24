@@ -539,7 +539,7 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
             }
             // In a platformer, actors that move themselves fall, and walk across.
             let mut dir = a.dir;
-            if s.kind == SceneKind::Platformer && a.movement.walks() {
+            if s.kind == SceneKind::Platformer && (a.movement.walks() || a.notice.is_some_and(|n| n.movement.walks())) {
                 flags += " | F_GRAVITY";
                 if matches!(dir, Dir::Down | Dir::Up) {
                     dir = Dir::Right;
@@ -1109,6 +1109,25 @@ fn scene_scripts(g: &mut Gen, s: &project::Scene, nglobal: usize, hud_when: Opti
             pro.push(format!("OP_AMOVET, {index}, {}, w:{}, {}", a.movement as u8, hex_word(a.speed as i32), a.width));
         } else if a.speed != 0 {
             pro.push(format!("OP_ASPEED, {index}, w:{}", hex_word(a.speed as i32)));
+        }
+        if let Some(n) = &a.notice {
+            // A static actor that starts to move when it notices the player: its speed.
+            if a.movement == MoveKind::Static && a.speed == 0 && n.movement != MoveKind::Static {
+                pro.push(format!("OP_ASPEED, {index}, w:{}", hex_word(project::DEFAULT_MOVE_SPEED as i32)));
+            }
+            let script = match &a.on_notice {
+                Some(sc) => {
+                    let label = format!("g_notice_{}", a.id);
+                    match g.compile(&cx, &label, &[], Some(sc), End::Stop) {
+                        Ok(b) => bodies.push((label.clone(), b)),
+                        Err(e) => fail(r, e),
+                    }
+                    entries.push((s.file.clone(), label.clone()));
+                    format!("w:{label}")
+                }
+                None => "w:0".to_owned(),
+            };
+            pro.push(format!("OP_ASENSE, {index}, {}, {}, {}, {script}", n.distance, n.flags(), n.movement as u8));
         }
         let hit = match &a.hit {
             Some(h) => {

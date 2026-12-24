@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::history::History;
 use crate::images::{Images, color_image, frame_rect, standing_frame};
-use crate::events::{ACTOR_SLOTS, SCENE_SLOTS, STOMPED_SLOT, TOUCH_SLOTS, TRIGGER_SLOTS};
+use crate::events::{ACTOR_SLOTS, NOTICE_SLOT, SCENE_SLOTS, STOMPED_SLOT, TOUCH_SLOTS, TRIGGER_SLOTS};
 use crate::expr::Place;
 use crate::model::{self, DIRS, Door, Owner, Speech};
 use crate::project::Project;
@@ -53,6 +53,8 @@ enum Drag {
     Touch(i64, i64),
     /// A foot line of scenery in front being moved (phase 30).
     Foot(crate::front::Source),
+    /// The far point of an actor's patrol between two points (phase 33).
+    PatrolEnd(String),
 }
 
 pub struct SceneUi {
@@ -503,14 +505,25 @@ fn wall_legend(ui: &mut Ui, scene: &Value, painting: bool) {
 }
 
 /// Movement types (scene.schema.json, actor movement), as the inspector names them.
-const MOVES: [(&str, &str); 7] = [
+const MOVES: [(&str, &str); 8] = [
     ("static", "Stays put (scripts move it)"),
     ("wander", "Wanders about"),
     ("follow", "Follows the player"),
+    ("flee", "Runs away from the player"),
     ("patrol", "Patrols: walks, turns back at walls"),
     ("fly", "Flies straight on, round the screen"),
     ("zigzag", "Zigzags on, round the screen"),
     ("platform", "Moving platform: back and forth, carrying the player"),
+];
+
+/// What an actor can do once it notices the player (scene.schema.json, actor `notice`).
+const NOTICE_MOVES: [(&str, &str); 6] = [
+    ("follow", "Chases the player"),
+    ("flee", "Runs away from the player"),
+    ("static", "Stops where it is"),
+    ("wander", "Wanders about"),
+    ("patrol", "Patrols the way it faces"),
+    ("fly", "Flies off the way it faces"),
 ];
 
 /// Choose a tool. Props drops a selection that isn't a prop, so its pictures show beside.
@@ -763,6 +776,39 @@ fn canvas(
             painter.rect_filled(rect((x, y, 8, 8)), 0.0, WALL_FILL);
             painter.line_segment([to_screen(x, y), to_screen(x + 8, y + 8)], cross);
             painter.line_segment([to_screen(x + 8, y), to_screen(x, y + 8)], cross);
+        }
+    }
+
+    // The selected actor's patrol between two points, its far point a handle to drag, and the
+    // box where it notices the player (phase 33).
+    let mut patrol_handle: Option<(String, Box4)> = None;
+    if let Some(Sel::Actor(id)) = &st.sel
+        && let Some(a) = scene["actors"].get(id)
+    {
+        let gold = Color32::from_rgb(255, 196, 60);
+        let sprite = a["sprite"].as_str().unwrap_or("");
+        let (ax, ay) = (a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0));
+        if let Some(s) = sprites.iter().find(|s| s["id"] == sprite) {
+            let hb = &s["hitbox"];
+            let hbox = (hb["x"].as_i64().unwrap_or(0), hb["y"].as_i64().unwrap_or(0), hb["w"].as_i64().unwrap_or(0), hb["h"].as_i64().unwrap_or(0));
+            if let Some(nb) = model::notice_box(a, hbox) {
+                painter.rect_filled(rect(nb), 0.0, Color32::from_rgba_unmultiplied(255, 196, 60, 24));
+                painter.rect_stroke(rect(nb), 0.0, Stroke::new(1.0, gold), StrokeKind::Inside);
+            }
+        }
+        if let Some((dx, dy)) = model::patrol_end(a, scene["type"].as_str().unwrap_or("")) {
+            let (dir, anim) = (a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
+            let (b0, _) = place(ui, p, images, sprites, sprite, ax, ay, dir, anim);
+            let (b1, tex) = place(ui, p, images, sprites, sprite, ax + dx, ay + dy, dir, anim);
+            let mid = |b: Box4| to_screen(b.0 + b.2 / 2, b.1 + b.3 / 2);
+            painter.line_segment([mid(b0), mid(b1)], Stroke::new(1.5, gold));
+            if let Some(t) = tex {
+                painter.image(t.id(), rect(b1), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_white_alpha(90));
+            }
+            painter.rect_stroke(rect(b1), 0.0, Stroke::new(1.0, gold), StrokeKind::Inside);
+            let handle = (b1.0 + b1.2 / 2 - 2, b1.1 + b1.3 / 2 - 2, 5, 5);
+            painter.rect_filled(rect(handle), 0.0, gold);
+            patrol_handle = Some((id.clone(), handle));
         }
     }
 
@@ -1155,6 +1201,9 @@ fn canvas(
                 }
                 st.drag = Some(Drag::Foot(src.clone()));
             }
+            Tool::Select if let Some((id, _)) = patrol_handle.as_ref().filter(|(_, b)| inside((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2), x, y)) => {
+                st.drag = Some(Drag::PatrolEnd(id.clone()));
+            }
             Tool::Select => {
                 let corner = match &st.sel {
                     Some(Sel::Trigger(id)) => hits.iter().find(|(s, _)| s == &Sel::Trigger(id.clone())).map(|(_, b)| *b).filter(|b| {
@@ -1203,6 +1252,16 @@ fn canvas(
                 let (c1, r1) = model::touch_cell(x, y);
                 let (ca, cb, ra, rb) = ((*c0).min(c1), (*c0).max(c1), (*r0).min(r1), (*r0).max(r1));
                 st.preview = Some((model::touch_x(ca), ra * 16, model::touch_x(cb + 1) - model::touch_x(ca), (rb - ra + 1) * 16));
+            }
+            Drag::PatrolEnd(id) => {
+                // The far point follows the pointer: the offset from where the actor's drawn
+                // frame starts, centre to centre.
+                let a = &scene["actors"][id];
+                let (ax, ay) = (a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0));
+                let (b0, _) = place(ui, p, images, sprites, a["sprite"].as_str().unwrap_or(""), ax, ay, a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
+                let (dx, dy) = (x - (b0.0 + b0.2 / 2), y - (b0.1 + b0.3 / 2));
+                let kind = scene["type"].as_str().unwrap_or("").to_owned();
+                h.apply(model::update_scene(p, &sid, |s| model::set_patrol_end(&mut s["actors"][id], &kind, dx, dy)), Some(&tag));
             }
             Drag::Foot(src) => {
                 if let Ok(next) = crate::front::set_foot(p, &sid, scene, src, Some(y)) {
@@ -1558,6 +1617,30 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     } else if scene["type"] == "platformer" {
                         ui.weak("In a platformer it walks left and right, and falls.");
                     }
+                    if mv == "patrol" {
+                        let mut between = a["movement"]["range"].is_i64();
+                        if ui
+                            .checkbox(&mut between, "Between two points")
+                            .on_hover_text("It walks from where it stands to a point the way it faces, and back. Without this, only walls (and ledges) turn it back.")
+                            .changed()
+                        {
+                            set(h, "range", &|a| {
+                                if between {
+                                    a["movement"]["range"] = 32.into();
+                                } else if let Some(m) = a["movement"].as_object_mut() {
+                                    m.remove("range");
+                                }
+                            });
+                        }
+                        if between {
+                            let mut w = a["movement"]["range"].as_i64().unwrap_or(32);
+                            let lw = ui.label("Distance (pixels the way it faces)").id;
+                            if ui.add(DragValue::new(&mut w).range(1..=255)).labelled_by(lw).changed() {
+                                set(h, "range", &|a| a["movement"]["range"] = w.into());
+                            }
+                            ui.weak("Drag the far point on the scene to move it. A wall on the way still turns it back.");
+                        }
+                    }
                 }
                 let group = a["collisionGroup"].as_str().map(str::to_owned);
                 crate::theme::row(ui, "Group", |ui| ComboBox::from_id_salt("actor-group").selected_text(group.as_deref().map_or("none".into(), |g| format!("group {g}"))).show_ui(ui, |ui| {
@@ -1577,6 +1660,67 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                 .on_hover_text("Its group, for what it hits: a player or actor whose \"When hit\" lists the group is hit by it");
                 if let Some(v) = script_ui::groups_form(ui, "\"When hit\" runs when it is touched by:", &a["hitBy"], &["player"], &script_ui::GROUP_NAMES) {
                     set(h, "hitBy", &|a| a["hitBy"] = v.clone());
+                }
+            });
+            crate::theme::section(ui, "Noticing the player", a["notice"].is_object(), |ui| {
+                let mut on = a["notice"].is_object();
+                if ui
+                    .checkbox(&mut on, "It notices the player when they come close")
+                    .on_hover_text("Then it moves another way (chases them, runs away...) and runs \"when it notices the player\" (Scripts, below)")
+                    .changed()
+                {
+                    set(h, "notice", &|a| {
+                        if on {
+                            a["notice"] = serde_json::json!({ "distance": 32, "movement": "follow" });
+                        } else if let Some(o) = a.as_object_mut() {
+                            o.remove("notice");
+                            if let Some(s) = o.get_mut("scripts").and_then(|s| s.as_object_mut()) {
+                                s.remove("notice");
+                            }
+                        }
+                    });
+                }
+                if on {
+                    let n = &a["notice"];
+                    let mut d = n["distance"].as_i64().unwrap_or(32);
+                    crate::theme::row(ui, "Within", |ui| {
+                        let r = ui.add(DragValue::new(&mut d).range(1..=255).suffix(" pixels"));
+                        if r.changed() {
+                            set(h, "notice.distance", &|a| a["notice"]["distance"] = d.into());
+                        }
+                        r
+                    })
+                    .on_hover_text("The gap between its hitbox and the player's, across and up or down. The box on the scene shows it.");
+                    let then = n["movement"].as_str().unwrap_or("follow").to_owned();
+                    let shown = NOTICE_MOVES.iter().find(|m| m.0 == then).map_or(then.as_str(), |m| m.1).to_owned();
+                    crate::theme::row(ui, "Then it", |ui| {
+                        ComboBox::from_id_salt("actor-notice-move").width(ui.available_width().min(260.0)).truncate().selected_text(shown).show_ui(ui, |ui| {
+                            for (ty, label) in NOTICE_MOVES {
+                                if ui.selectable_label(ty == then, label).clicked() && ty != then {
+                                    set(h, "notice.movement", &|a| a["notice"]["movement"] = ty.into());
+                                }
+                            }
+                        }).response
+                    });
+                    for (key, label, default, tip) in [
+                        ("ahead", "Only sees what's in front of it", false, "It notices the player only the way it faces: walk up behind it unseen."),
+                        ("faster", "Twice as fast once it has seen them", false, "Its speed doubles while it has noticed the player."),
+                        ("returns", "Gives up when they get away, and goes back", true, "Once the player is 16 pixels further away than it notices, it walks back to where it saw them and moves as before. Off: once it has seen them, for good."),
+                    ] {
+                        let mut v = n[key].as_bool().unwrap_or(default);
+                        if ui.checkbox(&mut v, label).on_hover_text(tip).changed() {
+                            set(h, &format!("notice.{key}"), &|a| {
+                                if v == default {
+                                    if let Some(o) = a["notice"].as_object_mut() {
+                                        o.remove(key);
+                                    }
+                                } else {
+                                    a["notice"][key] = v.into();
+                                }
+                            });
+                        }
+                    }
+                    ui.weak("\"When it notices the player\" (Scripts, below) runs each time it does: a sound, a word, anything.");
                 }
             });
             crate::theme::section(ui, "Talking", true, |ui| {
@@ -1628,6 +1772,9 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             let mut slots = ACTOR_SLOTS.to_vec();
             if a["stompable"] == true {
                 slots.push(STOMPED_SLOT);
+            }
+            if a["notice"].is_object() {
+                slots.push(NOTICE_SLOT);
             }
             crate::theme::section(ui, "Scripts", true, |ui| script_ui::slots(ui, h, su, path, &format!("/actors/{id}"), &slots, &at(Some(&id))));
         }

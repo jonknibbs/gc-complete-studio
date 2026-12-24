@@ -1,5 +1,6 @@
 //! Actors that move themselves and hit things (phase 7, milestone 2): the wander, follow and
-//! patrol movement types, speeds, hit scripts and collision groups, projectiles launched and
+//! patrol movement types (and phase 33's flee, patrols between two points and noticing the
+//! player), speeds, hit scripts and collision groups, projectiles launched and
 //! removed, removing actors, and patrolling enemies with gravity in a platformer. Runs under
 //! the console's BIOS when its dumps are found,
 //! otherwise the open BIOS (common::launch).
@@ -540,4 +541,138 @@ fn scripted_moves_stop_at_walls_and_solid_actors() {
     let at = c.pos(1);
     c.frames(30);
     assert_eq!(c.pos(1), at, "and it stays");
+}
+
+// ---------------------------------------------------------------- phase 33: behaviour
+
+const MOVE: u16 = EXT + 12;
+const SPEED: u16 = EXT + 13;
+/// MOVE_LOOKS: A_MOVE's bit 7, an actor that looks for the player.
+const LOOKS: u8 = 0x80;
+
+impl Console {
+    fn speed(&self, i: u16) -> u16 {
+        u16::from_be_bytes([self.actor(i, SPEED), self.actor(i, SPEED + 1)])
+    }
+}
+
+#[test]
+fn patrol_with_a_range_walks_between_two_points() {
+    // Two guards with a 40-pixel range, one starting at its left end facing right, one at its
+    // right end facing left: each walks between x 60 and 100, never to the screen's edges.
+    let actors = r#"
+      "a_right": { "name": "Right", "sprite": "sp_box", "x": 60, "y": 20, "direction": "right", "solid": false,
+                   "movement": { "type": "patrol", "speed": 1, "range": 40 } },
+      "a_left": { "name": "Left", "sprite": "sp_box", "x": 100, "y": 60, "direction": "left", "solid": false,
+                  "movement": { "type": "patrol", "speed": 1, "range": 40 } },
+      "a_down": { "name": "Down", "sprite": "sp_box", "x": 150, "y": 30, "direction": "down", "solid": false,
+                  "movement": { "type": "patrol", "speed": 2, "range": 24 } }"#;
+    let b = compiled(&project("topdown", &open_rows(), (20, 140), actors, ""));
+    let mut c = Console::launch(&b);
+    let mut seen = [(255u8, 0u8); 3];
+    for _ in 0..400 {
+        c.frames(1);
+        for (i, s) in seen.iter_mut().enumerate() {
+            let v = if i == 2 { c.actor(3, Y) } else { c.actor(i as u16 + 1, X) };
+            *s = (s.0.min(v), s.1.max(v));
+        }
+        assert_eq!((c.actor(1, Y), c.actor(2, Y), c.actor(3, X)), (20, 60, 150), "each along its line");
+    }
+    assert_eq!(seen[0], (60, 100), "from its start, right 40 pixels and back");
+    assert_eq!(seen[1], (60, 100), "from its start, left 40 pixels and back");
+    assert_eq!(seen[2], (30, 54), "from its start, down 24 pixels and back");
+}
+
+#[test]
+fn flee_walks_away_from_the_player() {
+    let actors = r#""a_hen": { "name": "Hen", "sprite": "sp_box", "x": 100, "y": 80, "solid": false,
+                  "movement": { "type": "flee", "speed": 1 } }"#;
+    let b = compiled(&project("topdown", &open_rows(), (80, 70), actors, ""));
+    let mut c = Console::launch(&b);
+    // The player is up and left of it: it has run into the bottom right corner, and stays.
+    assert_eq!(c.pos(1), (192, 152), "in the far corner, against the screen's edges");
+    assert_eq!(c.actor(1, MDIR), 0xFF, "standing, with nowhere further to go");
+    // The player comes closer: it can't get away, and stays in its corner.
+    c.hold(button::RIGHT | button::DOWN, 40);
+    assert_eq!(c.pos(1), (192, 152));
+}
+
+/// A guard at x 160 facing left, standing until it notices the player within 24 pixels, then
+/// following at half a pixel a tick and counting `v_hits`; the player starts 32 pixels away.
+fn guard(notice: &str) -> Console {
+    let actors = format!(
+        r#""a_guard": {{ "name": "Guard", "sprite": "sp_box", "x": 160, "y": 20, "direction": "left", "solid": false,
+                    "notice": {notice},
+                    "scripts": {{ "notice": [{{ "id": "e_n", "type": "var.add", "var": "v_hits", "value": 1 }}] }} }}"#
+    );
+    let b = compiled(&project("topdown", &open_rows(), (120, 20), &actors, ""));
+    Console::launch(&b)
+}
+
+#[test]
+fn an_actor_notices_the_player_chases_them_and_goes_back() {
+    let mut c = guard(r#"{ "distance": 24, "movement": "follow" }"#);
+    assert_eq!((c.var("v_hits"), c.pos(1), c.actor(1, MOVE)), (0, (160, 20), LOOKS), "32 pixels away: not yet (standing, looking)");
+    c.hold(button::RIGHT, 10);
+    c.frames(1);
+    assert_eq!(c.var("v_hits"), 1, "the notice script ran once");
+    assert_eq!(c.actor(1, MOVE), LOOKS | 2, "following");
+    c.frames(60);
+    assert!(c.pos(1).0 < 150, "it came after the player: {:?}", c.pos(1));
+    assert_eq!(c.var("v_hits"), 1, "still once");
+    // The player walks off down, faster than it: it gives up and walks back to its post.
+    c.hold(button::DOWN, 120);
+    c.frames(200);
+    assert_eq!((c.pos(1), c.actor(1, MOVE)), ((160, 20), LOOKS), "back where it noticed the player, standing");
+    assert_eq!(c.speed(1), 0x80, "at its own speed");
+    // And notices them again.
+    c.hold(button::UP, 120);
+    c.frames(30);
+    assert_eq!(c.var("v_hits"), 2, "noticed again");
+}
+
+#[test]
+fn noticing_ahead_only_faster_and_for_good() {
+    // Both face left, 40 pixels' sight ahead only: the player is behind the first (to its
+    // right) and ahead of the second.
+    let notice = r#""notice": { "distance": 40, "movement": "follow", "ahead": true, "faster": true, "returns": false }"#;
+    let actors = format!(
+        r#""a_back": {{ "name": "Back", "sprite": "sp_box", "x": 100, "y": 20, "direction": "left", "solid": false, {notice} }},
+           "a_front": {{ "name": "Front", "sprite": "sp_box", "x": 140, "y": 20, "direction": "left", "solid": false, {notice} }}"#
+    );
+    let b = compiled(&project("topdown", &open_rows(), (118, 20), &actors, ""));
+    let mut c = Console::launch(&b);
+    assert_eq!((c.actor(1, MOVE), c.pos(1), c.speed(1)), (LOOKS, (100, 20), 0x80), "behind it: not noticed");
+    assert_eq!((c.actor(2, MOVE), c.speed(2)), (LOOKS | 2, 0x100), "ahead of it: noticed, following twice as fast");
+    // The player walks off down, out of sight: the second keeps following, for good.
+    c.hold(button::DOWN, 140);
+    c.frames(100);
+    assert_eq!(c.actor(2, MOVE), LOOKS | 2, "it never goes back");
+    assert!(c.pos(2).1 > 60, "it came down after the player: {:?}", c.pos(2));
+    assert_eq!(c.actor(1, MOVE), LOOKS, "the first never saw the player");
+}
+
+#[test]
+fn notice_settings_are_checked_and_set_up() {
+    let rows = open_rows();
+    let one = |actor: &str| errors(&project("topdown", &rows, (20, 100), actor, ""));
+    let e = one(r#""a": { "name": "A", "sprite": "sp_box", "x": 0, "y": 0, "notice": { "distance": 0, "movement": "follow" } }"#);
+    assert!(e.contains("distance"), "{e}");
+    let e = one(r#""a": { "name": "A", "sprite": "sp_box", "x": 0, "y": 0, "notice": { "distance": 8, "movement": "platform" } }"#);
+    assert!(e.contains("can't become a moving platform"), "{e}");
+    let b = compiled(&project(
+        "topdown",
+        &rows,
+        (20, 100),
+        r#""a": { "name": "A", "sprite": "sp_box", "x": 0, "y": 0, "movement": { "type": "patrol", "range": 30 },
+                  "notice": { "distance": 32, "movement": "flee", "ahead": true, "faster": true }, "scripts": { "notice": [] } }"#,
+        "",
+    ));
+    let after = |op: &str, n: usize| {
+        let i = b.source.find(op).unwrap_or_else(|| panic!("no {op}"));
+        let s = b.source[i..].replace(".db", " ").replace(".dw", " ").replace("w:", "");
+        s.split(|c: char| c == ',' || c.is_whitespace()).filter(|t| !t.is_empty()).take(n).collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(after("OP_AMOVET", 5), "OP_AMOVET 1 3 $0080 30", "a patrol with its range");
+    assert_eq!(after("OP_ASENSE", 6), "OP_ASENSE 1 32 7 8 g_notice_a", "ahead, returns and faster; flee; its script");
 }

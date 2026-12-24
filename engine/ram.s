@@ -47,7 +47,8 @@ A_VY = A_EXT + 8                ; F_GRAVITY: speed down (word, 8.8, signed; the 
                                 ; its y is A_Y+1)
 A_GROUND = A_EXT + 10           ; F_GRAVITY: non-zero while it stands on something
 A_CLIMB = A_EXT + 11            ; F_GRAVITY: non-zero while it is on a ladder
-A_MOVE = A_EXT + 12             ; how it moves itself (MOVE_*; 0: only scripts move it)
+A_MOVE = A_EXT + 12             ; how it moves itself (MOVE_*; 0: only scripts move it), and
+                                ; MOVE_LOOKS
 A_SPEED = A_EXT + 13            ; pixels a tick (word, 8.8) for its movement and scripted
                                 ; walks (0: walks go a pixel a tick)
 A_ACC = A_EXT + 15              ; the fraction of a pixel it has yet to move
@@ -78,6 +79,18 @@ MOVE_ZIGZAG = 6                 ; the same, swaying across its way every A_LIFE 
 MOVE_PLATFORM = 7               ; flies its way through everything, turning back every A_LIFE
                                 ; pixels; carries the player standing on it, pushes one in
                                 ; its way
+MOVE_FLEE = 8                   ; walks away from the player
+MOVE_LOOKS = $80                ; A_MOVE's bit 7: it looks for the player (s_dist; phase 33),
+                                ; with its movement type in the other bits
+
+; Noticing the player (phase 33; motion.s, mo_sense): each actor's bits in s_flags
+S_AHEAD = 0                     ; it notices the player only in front of it (its facing)
+S_RETURN = 1                    ; far enough again, it walks back and moves as before
+S_FASTER = 2                    ; twice its speed while it has noticed the player
+S_BACK = 6                      ; walking back to where it noticed the player
+S_NOTICED = 7                   ; it has noticed the player
+S_LOSE = 16                     ; the player gets this many pixels further away than its
+                                ; distance before it loses them (at most 255)
 
 GROUP_PLAYER = 1                ; collision groups (A_GROUP, A_HITBY)
 GROUP_1 = 2
@@ -297,6 +310,17 @@ fr_cx:      .ds 2               ; the camera fr_vis was made for ($FFFF: not yet
 fr_cy:      .ds 2
 fr_n:       .ds 1               ; pieces in fr_vis
 d_cur:      .ds 2               ; render: the key of the actor being drawn
+; Noticing the player (phase 33; motion.s, look; docs/engine.md, Noticing the player): a byte
+; (s_scr a word) per actor slot. Read only for an actor with MOVE_LOOKS in A_MOVE, which only
+; ASENSE sets, writing them, and which the scene's start and launch clear: so they need no
+; clearing of their own.
+s_dist:     .ds MAX_ACTORS      ; pixels between hitboxes at which it notices the player (0:
+                                ;   it doesn't)
+s_flags:    .ds MAX_ACTORS      ; S_* bits
+s_move:     .ds MAX_ACTORS      ; its movement type (MOVE_*) once it has noticed the player
+s_home:     .ds MAX_ACTORS      ; the movement type it had before
+s_scr:      .ds 2 * MAX_ACTORS  ; the script it starts as it notices the player (0: none)
+s_cur:      .ds 1               ; look (phase 33): the slot being looked at
 fr_end:
         .org $E4FE
 cur_level:  .ds 2               ; the level playing (ENGINE_LEVEL): just below vars, so a save

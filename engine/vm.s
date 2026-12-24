@@ -122,7 +122,10 @@ OP_TALK = 80                    ; the actor TAP found starts its talk script, as
 OP_HUDSHOW = 81                 ; element: show the HUD's elements with that id (hud_ids), or
                                 ;   with $FF the whole HUD (hud.s, hud_vis)
 OP_HUDHIDE = 82                 ; element: hide them, or the whole HUD
-VM_OP_COUNT = 83
+OP_ASENSE = 83                  ; actor, distance, flags (S_AHEAD, S_RETURN, S_FASTER), type,
+                                ;   script (word): it notices the player within distance pixels
+                                ;   (0: never), then moves by type and starts the script
+VM_OP_COUNT = 84
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
@@ -351,7 +354,7 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_texttop, op_choiceg, op_number, op_attach, op_detach, op_trans, op_shake
         .dw op_print, op_cleartxt, op_menu, op_level, op_objat, op_objwhere, op_objnear
         .dw op_objreset, op_objdrop, op_invmenu, op_inv, op_invpick, op_useon, op_tap
-        .dw op_talk, op_hudshow, op_hudhide
+        .dw op_talk, op_hudshow, op_hudhide, op_asense
 
 ; rr10 = the actor named by the byte operand at the PC (SELF: the owner, or the player).
 vm_actor:
