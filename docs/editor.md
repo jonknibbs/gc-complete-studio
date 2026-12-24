@@ -174,6 +174,7 @@ crates/gc-editor
 | 46 | Collectables (phase 16, milestone 8, `collectables.rs`): **New collectable** in a scene's tools (the kind last placed there, else the game's first, else a new Coin), collectables drawn with their kind's sprite on the canvas, selected, dragged and deleted there; the inspector (its kind, or a new one from the library's, x and y, then **Every Gem (n in the game)**: name, sprite, **Comes back each time its scene starts** and the **On collect** script); Game settings' **Collectables** (each kind with how many are placed, + Kind, Delete); the scene list's coin and count, and the world view's line under each scene ("3 Gems, 1 Coin"); `free_spot` keeps clear of objects and collectables. The events **If all are collected** and **Put collectables back** in the Objects group; `gem.taken`, `gem.total`, `gem.left` and `gem.here` in expressions and `{$Gem}`, `{$Gem.total}` in text; a kind's On collect is one of the project's script slots, and a problem in it is opened on one placed (`events::locate`). A saved kind gives the game a program id and a new save layout. **+ Coin** places a Coin, a kind that comes back, whose On collect adds to the game's `coins` (what a shop takes from) and prints it (`template::coin_kind`). `src/collectables.rs`'s and `expr.rs`'s tests, `template.rs`'s `coins_count_and_every_hundred_is_a_life` in the emulator; `tests/editor/collectables.rs` | done |
 | 47 | Review follow-ups (2026-12-20): collectables in the sidebar under **Collectables**, a row a kind ("Every Coin", its count: opens its settings in Game settings) and, for the scene open, a row each placed one; Coin left out of Place an actor; a new kind from the library's or any of the game's sprites, named after it (`collectables::new_kind_menu`, `make_kind`), from the sidebar's **+ New kind**, Game settings' **+ Kind** and a collectable's Kind list; a collectable's inspector headed by its kind, with "This coin only" and "Every Coin (all N of them)" and where they are placed (`collectables::where_line`, `every_line`). **My library without a game** (`app/my_library.rs`): + New and **Edit in My library** in the library open a window of its own (`--my-library=`) on a scratch game showing only sprites, backgrounds, music and sounds, whose Save puts each into My library. **In a box** on Print text and Menu, the inventory in Game settings (on by default) and a scene's name (on): the text on a panel with rounded corners, drawn on the canvas as the engine draws it (`gc_studio::engine::panel_cell`). `tests/editor/collectables.rs`, `my_library.rs`, `ui.rs`, `objects.rs`; `crates/gc-studio/tests/cards.rs` | done |
 | 49 | Drawing walls faster (phase 28, `walls.rs`): the Walls tool's shapes (Brush in 1, 2 and 4 cells, Line, Rectangle filled or its edge, Fill of the area enclosed), each one undo step, in the kind picked or **Rub out**, on the pixel editor's keys; **Select walls**, then copy, cut, paste (into any scene: the cells on the clipboard as text, kept in the editor too), Delete, drag to move, flip across or down, and **With what's on them** to take the actors, doors and triggers, animated areas and collectables standing on the cells along; wall stamps (`walls/<name>.json`, `gcs-walls`): **Make a wall stamp** from a selection, presets (a room's outline, doorway gaps, a platform, stairs, and in platformers a one-way ledge and a ladder), the picture stamps' walls and My library's, put down until Esc, renamed, saved to My library or deleted from their menu; in the background view, **Wall grid** (the 8-pixel cells or the 13x10 touch grid), each kind drawn its own way with **See-through**, **Draw walls** (the Walls tool over the picture, its toolbar and stamps above it), and **Walls from the picture** previewed while the pointer is on it. `walls.rs`'s tests and `tests/editor/walls.rs` (each shape, copy and paste between scenes, a cut that carries the old man, wall stamps, the background view, and walls drawn stopping the player in the built cart) | Done (2026-12-20) |
+| 52 | Guessing the walls (phase 31, `guess_ui.rs`, `gc_project::guess`): **Guess the walls** in the Walls tool, over a scene or a background's picture: the guess shown before anything changes, with its eagerness, the clues it uses, the walls painted kept or replaced, and only the cells selected if any are; cells clicked or dragged over to fix them; applied as one undo step. A layer's **Guessing walls**; walls kept with a background for the scenes that use it next. `tests/editor/guess_walls.rs` scores it | Done (2026-12-24) |
 | 48 | Depth (phase 30, milestone 3; `depth.rs`, `front.rs`): the scene's canvas draws the player, actors, collectables, objects and animated areas in the engine's order, and the scenery standing in front of characters again over the part of each actor behind it (as the engine's `fr_over`); **Show depth** (the stack button) tints that scenery and shows every foot line, and a foot line is dragged with Select (the selected prop's shows anyway); a prop's **Stands in front of characters** with its **Foot line y** and **Its bottom**; a background layer's **Stands** (Background only, In front of characters, Always in front); an actor's and an area's **Depth** (by its feet, behind everything, in front of everything); foot lines moving with their prop, stamp or layer; the walking preview over a scene with its props and the scenery in front of the sprite; the **Depth** meter (the most pictures on the screen at once of 17, and the share of a frame drawing them may take) and the build's warning past 30%. `tests/editor/depth.rs` (the editor's pieces against the engine's `fr_vis`, foot lines moving, the window) and `tests/editor/depth_play.rs` (the adventure played under both BIOSes, every frame the canvas's picture, milestone 5) | Done (2026-12-20) |
 | 45 | Objects (phase 16, milestone 6, `objects.rs`): **Objects** in the sidebar (each row opens its scene, the object selected; + puts one in the scene open), **New object** in a scene's tools, objects drawn and named on their home scene's canvas, selected, dragged and deleted there; the object's inspector (name, sprite, the scene it starts in, which follows it there, x and y, picked up, solid, kept in the save) and its **Using it** table (what each entry is used on, among every scene's actors and triggers or anywhere, its script, then kept, used up or swapped, in order); a saved object gives the game a program id and a new save layout, as a saved variable does. The object events in an **Objects** group with forms and summaries, and `key.carried`, `key.here`, `key.gone`, `key.used`, `key.near(px)` and `key.in(scene)` in expressions, with `engine.room`, `engine.carried` and `engine.tap`; Game settings' **Inventory** (how many, full hands, its three lines, where its menu is, and the bag on a button in every scene, milestone 7); an object that starts nowhere (milestone 7); the world view's objects, with dashed arrows to what they're used on. A problem in a Use script is found and opened (`events::locate`). The build warns about an object that can never be got, or a use that can never happen, behind the door it opens (gc-studio's `puzzles.rs`). `tests/editor/objects.rs`; `crates/gc-studio/tests/puzzles.rs` | done |
 | 44 | The genre's platforming (phase 16, milestone 4): **Jump** in Game settings (Steered or Fixed, `player.platform.jump`), and the walking preview's fixed jump, compared with the engine tick by tick (`walk.rs`, `a_fixed_jump_keeps_its_way_as_the_engine_does`); in **Add to the scene**, **Hazard** (a 16x8 trigger to size over spikes or fire: put back where the scene began or at the last checkpoint, and a life or energy lost, as a pit does; `template::add_hazard`, `put_back`) and **Energy** (`template::add_energy`: the game's `energy`, 100, and the custom script Lose energy, 25 a hit, at none the Game over card, which puts it back; the other choice to lives, so each greys the other); **Show its name at the bottom** in a scene's inspector (`showName`). `template.rs`'s `a_hazard_puts_the_player_back_and_takes_energy` plays it in the emulator; `tests/editor/ui.rs`, `an_adventure_room_gets_hazards_energy_and_its_name` | done |
@@ -952,6 +953,61 @@ touch grid on every screen, whether or not a scene uses the picture), **Show the
 **Draw walls** (the same tool over the picture: its toolbar and stamps above it, its keys in
 place of the pixel editor's, whatever layer is chosen; **Done** to draw again) and **Walls
 from the picture**, previewed outlined while the pointer is on the button.
+
+### Guessing the walls (phase 31)
+
+**Guess the walls** (in the Walls tool's bar, over a scene or a background's picture)
+proposes a scene's walls from its picture. The guess is `gc_project::guess`, plain rules with
+no window in it; `guess_ui.rs` shows it over the canvas (`WallTool::guess`), takes the clicks
+that fix it and applies it as one undo step. `gcs project` and MCP have it as `guess-walls`.
+
+What a cell is, in order:
+1. A wall if enough of its 64 pixels are of the two dark shades or in a small light shape
+   (400 pixels or fewer) shut in by black. **Eagerness** is how many: 45 at 0, 26 at 50 (the
+   default), 7 at 100.
+2. From above: rugs are open (a rectangle of six cells or more of the second-darkest shade,
+   with no black in it, and floor past its border on the long sides), then open cells that can't be
+   reached from the largest open space are walls, then the top of anything up to five cells
+   each way is open but for a foot of one or two rows.
+3. From the side: a run of three cells or more with nothing above or below is one-way, and
+   two rails with rungs, three cells or more, a ladder. In a shoot-'em-up nothing is a wall
+   unless marked.
+4. A layer's `walls` (`solid` or `open`, **Guessing walls** in its panel) decides its pixels,
+   and stamps on stamp layers bring their own walls.
+5. Triggers and the player's start are open.
+
+A background can keep walls (`walls`, rows of cells): a new scene on it, or one with no
+walls given it, begins with them. The compiler reads neither.
+
+**The yardstick** is the walls painted by hand for the library's and the examples' scenes, 26
+different pictures (`tests/editor/guess_walls.rs`; `--no-capture` prints every picture). The
+test fails if the default drops below 96.0% of cells right, or its worst picture below 81.5%.
+
+| What it goes by | Cells right | Worst picture | Walls missed | Walls added |
+|---|---|---|---|---|
+| Dark cells alone | 92.4% | 63.4% | 546 | 556 |
+| and outlined shapes, shut-in spaces | 93.3% | 67.0% | 231 | 735 |
+| or rugs and tops | 94.2% | 78.2% | 570 | 269 |
+| both | 95.5% | 81.8% | 266 | 381 |
+| and the layers' marks (the default) | 96.4% | 81.8% | 281 | 235 |
+
+An earlier trial in a script, on almost the same pictures and scoring solid cells only, gave
+the rest of milestone 0's answers:
+- A scene with no walls at all scores 71.5%. The shade rule (**Walls from the picture**) gets 81%
+  with one shade for every picture, and 89% with the best shade picked for each by
+  looking at the answer.
+- Cells unlike the picture's commonest cell: 85%. Shapes shut in by any dark line, not only
+  black, are fooled by plank floors (32% on the house).
+- A small learned model (a logistic one, on 11 measures of a cell and its neighbours), scored
+  on families of pictures it hadn't seen: 90 to 92%. The rules do as well or better and can be
+  explained and switched off, so there is no learned model.
+
+The rules were chosen by looking at these same pictures, so expect less on a new one. What
+still fools them: light walls without an outline (the castle hall's back wall, 81.8%), the
+pier and palms of the beach, bars and tables in the cells, tree tops wider than five cells.
+Marks don't always help: a library layer holds only what differs from the ground under it, so
+a light wall over a ground marked **Not walls** has holes. The library's ground layers are
+marked where it helped or made no difference (not in the castle hall, forest path, village or snowy wood).
 
 ### Depth (phase 30)
 

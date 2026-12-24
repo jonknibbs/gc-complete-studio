@@ -23,6 +23,7 @@ mod depth_play;
 mod events;
 mod feedback;
 mod first_time;
+mod guess_walls;
 mod headless;
 mod hud;
 mod import;

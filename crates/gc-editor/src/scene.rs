@@ -140,7 +140,7 @@ impl SceneUi {
 
     /// Whether something that Delete removes is selected.
     pub fn can_remove(&self) -> bool {
-        (self.tool == Tool::Walls && self.walls.sel.is_some())
+        (self.tool == Tool::Walls && self.walls.sel.is_some() && self.walls.guess.is_none())
             || matches!(self.sel, Some(Sel::Actor(_) | Sel::Trigger(_) | Sel::Touch(_) | Sel::Area(_) | Sel::Prop(_) | Sel::Object(_) | Sel::Collectable(_)))
     }
 }
@@ -386,8 +386,14 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
         if st.tool == Tool::PlayHere {
             starting_values(ui, &pj, &scene, st);
         }
-        if st.show_walls {
+        if st.show_walls || st.walls.guess.is_some() {
             wall_legend(ui, &scene, st.tool == Tool::Walls);
+        }
+        // The guess's choices, and Apply (phase 31).
+        if st.tool == Tool::Walls {
+            crate::guess_ui::bar(ui, &mut st.walls, h, &sid, &scene);
+        } else {
+            st.walls.guess = None;
         }
         // The wall stamps to pick from.
         if st.tool == Tool::Walls && st.walls.shape == crate::walls::Shape::Stamp {
@@ -736,7 +742,7 @@ fn canvas(
             area_hits.push((Sel::Area(a.id.clone()), b));
         }
     }
-    if st.show_walls {
+    if st.show_walls && st.walls.guess.is_none() {
         let ladder = Stroke::new(z.max(1.0), LADDER_LINE);
         for cy in 0..rows {
             for cx in 0..cols {
@@ -2202,14 +2208,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                             for b in &bgs {
                                 let id = b["id"].as_str().unwrap_or("").to_owned();
                                 if ui.selectable_label(id == cur, b["name"].as_str().unwrap_or(&id)).clicked() {
-                                    let (w, h2) = model::background_size(p, &id);
-                                    h.apply(
-                                        model::update_scene(p, &sid, |s| {
-                                            s["background"] = id.clone().into();
-                                            model::fit_collision(s, w / 8, h2 / 8);
-                                        }),
-                                        None,
-                                    );
+                                    h.apply(crate::guess::set_background(p, &sid, &id), None);
                                 }
                             }
                         })

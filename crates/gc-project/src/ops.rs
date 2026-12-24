@@ -76,6 +76,7 @@ const DIRECTIONS: &[&str] = &["down", "up", "left", "right"];
 const SLOTS: &[&str] = &["init", "update", "touch", "release", "playerHit", "interact", "hit", "touchPlayer", "stomped", "notice", "enter", "leave", "tap"];
 const WALL_KINDS: &[&str] = &["wall", "open", "one-way", "ladder"];
 const SHAPES: &[&str] = &["cell", "line", "rect", "outline", "fill"];
+const OVER: &[&str] = &["keep", "replace"];
 const HUD_KINDS: &[&str] = &["text", "number", "bar", "icons", "picture"];
 const VAR_KINDS: &[&str] = &["number", "flag", "constant"];
 /// The kits `template::apply_kit` puts in a scene.
@@ -248,6 +249,18 @@ pub const OPS: &[Op] = &[
         about: "Set a scene's walls as rows of cells, one string a row of 8-pixel cells: . open, # wall, - one-way, H ladder",
         args: &[req("scene", "string", "The scene (id or name)"), req("rows", "array", "The rows, as many as the scene is tall in cells, each as long as it is wide")],
         run: set_walls,
+    },
+    Op {
+        name: "guess-walls",
+        about: "Guess a scene's walls from its background's picture, about 19 cells in 20 right on the library's; look at the rows it answers with and fix the rest with paint-walls",
+        args: &[
+            req("scene", "string", "The scene (id or name)"),
+            opt("eagerness", "integer", "0 to 100: how little of a cell needs to be dark for a wall (default 50)"),
+            one_of("over", false, "Cells already painted: keep them (default) or replace them", OVER),
+            opt("from", "array", "Guess only a rectangle of cells: one corner, [column, row]"),
+            opt("to", "array", "The rectangle's other corner, [column, row]"),
+        ],
+        run: guess_walls,
     },
     Op {
         name: "import-sprite",
@@ -582,11 +595,7 @@ fn set_scene(p: &Project, a: &Args) -> Done {
     let mut q = p.clone();
     if let Some(r) = a.opt_s("background") {
         let (q2, bg) = background(&q, r)?;
-        let (w, h) = model::background_size(&q2, &bg);
-        q = model::update_scene(&q2, &id, |s| {
-            s["background"] = bg.into();
-            model::fit_collision(s, w / 8, h / 8);
-        });
+        q = crate::guess::set_background(&q2, &id, &bg);
     }
     q = model::update_scene(&q, &id, |s| {
         if let Some(n) = a.opt_s("name") {
@@ -880,6 +889,34 @@ fn paint_walls(p: &Project, a: &Args) -> Done {
     Ok((q, json!({ "cells": n })))
 }
 
+fn guess_walls(p: &Project, a: &Args) -> Done {
+    use crate::{guess, walls};
+    let s = scene(p, a.s("scene"))?;
+    let eager = match a.v("eagerness").and_then(Value::as_i64) {
+        None => guess::Clues::default().eager,
+        Some(n) if (0..=100).contains(&n) => n as u8,
+        Some(n) => return Err(format!("eagerness is 0 to 100, not {n}")),
+    };
+    let g = guess::guess(p, &s.scene, &guess::Clues { eager, ..Default::default() })?;
+    let area = match (a.v("from"), a.v("to")) {
+        (None, None) => None,
+        (f, t) => {
+            let (f, t) = (cell_of(f, "from")?, cell_of(t, "to")?);
+            if !g.inside(f.0, f.1) || !g.inside(t.0, t.1) {
+                return Err(format!("{} is {} cells across and {} down (from [0, 0] to [{}, {}])", s.name(), g.w, g.h, g.w - 1, g.h - 1));
+            }
+            Some(walls::rect_of(f, t))
+        }
+    };
+    let keep = a.opt_s("over") != Some("replace");
+    let before = walls::Cells::of_scene(&s.scene, g.w, g.h);
+    let after = guess::over(&before, &g, area, keep);
+    let changed = before.c.iter().zip(&after.c).filter(|(a, b)| a != b).count();
+    let rows = after.rows();
+    let q = walls::update(p, s.id(), g.w, g.h, |c| *c = after);
+    Ok((q, json!({ "changed": changed, "rows": rows })))
+}
+
 fn set_walls(p: &Project, a: &Args) -> Done {
     let s = scene(p, a.s("scene"))?;
     let (w, h) = model::scene_size(p, &s.scene);
@@ -1127,6 +1164,26 @@ mod tests {
         built(&p);
         let (p, _) = run(&p, "remove-scene", json!({ "scene": "Meadow" }));
         assert!(scene(&p, "Meadow").is_err());
+    }
+
+    #[test]
+    fn walls_are_guessed() {
+        let p = blank_project("T");
+        let (p, made) = run(&p, "add-scene", json!({ "name": "House", "template": "scenes/house_inside" }));
+        let id = made["scene"].as_str().unwrap().to_owned();
+        let open: Vec<String> = vec![".".repeat(25); 20];
+        let (p, _) = run(&p, "set-walls", json!({ "scene": id, "rows": open }));
+        let (q, made) = run(&p, "guess-walls", json!({ "scene": id }));
+        assert_eq!(made["rows"].as_array().unwrap().len(), 20);
+        assert_eq!(made["rows"][0], "#".repeat(25), "the back wall");
+        assert!(made["changed"].as_i64().unwrap() > 100);
+        // Again: nothing changes. Only a rectangle: nothing outside it.
+        assert_eq!(run(&q, "guess-walls", json!({ "scene": id })).1["changed"], 0);
+        let (_, made) = run(&p, "guess-walls", json!({ "scene": id, "from": [0, 0], "to": [4, 1] }));
+        assert_eq!(made["changed"], 10);
+        assert!(apply(&p, "guess-walls", &json!({ "scene": id, "eagerness": 101 })).unwrap_err().contains("0 to 100"));
+        assert!(apply(&p, "guess-walls", &json!({ "scene": id, "from": [0, 0], "to": [40, 1] })).unwrap_err().contains("25 cells across"));
+        built(&q);
     }
 
     #[test]
