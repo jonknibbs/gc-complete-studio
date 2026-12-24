@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/characters/farmer",
+  "name": "Farmer",
+  "kind": "sprite",
+  "category": "character",
+  "tags": [
+    "top-down"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "farmer.png": "sprites/farmer.png",
+    "farmer.json": "sprites/farmer.json"
+  }
+}

@@ -10,11 +10,14 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 3,
+  "revision": 4,
   "files": {
     "stone_floor.png": "stamps/stone_floor.png",
     "brick.png": "stamps/brick.png",
     "wall_top__stone.png": "stamps/wall_top__stone.png",
+    "stairs.png": "stamps/stairs.png",
+    "bars.png": "stamps/bars.png",
+    "straw.png": "stamps/straw.png",
     "pit.png": "stamps/pit.png"
   },
   "stamps": {

@@ -1,6 +1,7 @@
 //! The studio's library (library/, phase 23): its scene templates build into games with its
-//! sprites, and their walls stop the player where the pictures show walls. Runs under the
-//! console's BIOS when its dumps are found, otherwise the open BIOS (common::launch).
+//! sprites, and their walls stop the player where the pictures show walls; the dungeon's rooms
+//! join up, door to door. Runs under the console's BIOS when its dumps are found, otherwise
+//! the open BIOS (common::launch).
 
 mod common;
 
@@ -43,11 +44,40 @@ fn add(f: &mut MemFiles, asset: &str) {
     }
 }
 
-/// A game of one library scene template, its player the library's hero (the platformer's
-/// in a platformer), arriving at x, y.
+fn template(name: &str) -> serde_json::Value {
+    serde_json::from_slice(&read(&library().join(format!("scenes/{name}/{name}.json")))).unwrap()
+}
+
+/// The scene changes in a scene's triggers: (trigger id, its rectangle, the scene, x, y).
+fn doors(scene: &serde_json::Value) -> Vec<(String, [i64; 4], String, i64, i64)> {
+    let mut out = vec![];
+    for (id, t) in scene["triggers"].as_object().into_iter().flatten() {
+        let r = &t["rect"];
+        let rect = ["x", "y", "w", "h"].map(|k| r[k].as_i64().unwrap());
+        for e in t["scripts"]["enter"].as_array().into_iter().flatten() {
+            if e["type"] == "scene.change" {
+                let to = e["scene"].as_str().unwrap().to_owned();
+                out.push((id.clone(), rect, to, e["x"].as_i64().unwrap(), e["y"].as_i64().unwrap()));
+            }
+        }
+    }
+    out
+}
+
+/// A game of one library scene template and the templates its doors go to, its player the
+/// library's hero (the platformer's in a platformer), arriving at x, y.
 fn game(name: &str, x: i32, y: i32) -> MemFiles {
     let mut f = MemFiles::default();
-    add(&mut f, &format!("scenes/{name}"));
+    let mut todo = vec![name.to_owned()];
+    let mut seen = vec![];
+    while let Some(n) = todo.pop() {
+        if seen.contains(&n) {
+            continue;
+        }
+        add(&mut f, &format!("scenes/{n}"));
+        todo.extend(doors(&template(&n)).into_iter().map(|d| d.2.trim_start_matches("sc_").to_owned()));
+        seen.push(n);
+    }
     let scene: serde_json::Value = serde_json::from_slice(&f.0[&format!("scenes/{name}.json")]).unwrap();
     let hero = match scene["type"].as_str().unwrap() {
         "platformer" => "hero__platformer",
@@ -147,4 +177,83 @@ fn the_cave_hero_lands_on_the_rock() {
         sys.run_frame();
     }
     assert_eq!(sys.peek(Y), 82, "and stays there");
+}
+
+/// The hero's hitbox (10 wide, 6 tall, its feet at y) at x, y: on open cells of `scene`?
+fn stands_clear(scene: &serde_json::Value, x: i64, y: i64) -> bool {
+    let rows: Vec<&str> = scene["collision"].as_array().unwrap().iter().map(|r| r.as_str().unwrap()).collect();
+    [(x - 5, y - 6), (x + 4, y - 6), (x - 5, y - 1), (x + 4, y - 1)]
+        .iter()
+        .all(|&(px, py)| rows.get((py / 8) as usize).and_then(|r| r.as_bytes().get((px / 8) as usize)) == Some(&b'.'))
+}
+
+fn inside(r: [i64; 4], x: i64, y: i64) -> bool {
+    // The hitbox overlapping the rectangle.
+    x + 5 > r[0] && x - 5 < r[0] + r[2] && y > r[1] && y - 6 < r[1] + r[3]
+}
+
+#[test]
+fn the_dungeon_doors_meet() {
+    // Every door of every template goes to a library template, lands the hero on open floor
+    // clear of that room's doors, and that room has a door back, landing just inside the one gone through.
+    let mut rooms = 0;
+    for name in templates() {
+        let scene = template(&name);
+        for (id, rect, to, x, y) in doors(&scene) {
+            let there = template(to.trim_start_matches("sc_"));
+            assert!(stands_clear(&there, x, y), "{name} {id}: lands on a wall in {to} at {x}, {y}");
+            for (back, r, ..) in doors(&there) {
+                assert!(!inside(r, x, y), "{name} {id}: lands in {to}'s door {back}");
+            }
+            let returns: Vec<_> = doors(&there).into_iter().filter(|d| d.2 == scene["id"]).collect();
+            assert_eq!(returns.len(), 1, "{name} {id}: {to} has one door back");
+            let (_, _, _, bx, by) = &returns[0];
+            let (cx, cy) = (rect[0] + rect[2] / 2, rect[1] + rect[3] / 2);
+            assert!((bx - cx).abs() <= 40 && (by - cy).abs() <= 40, "{name} {id}: coming back lands at {bx}, {by}, not by the door at {cx}, {cy}");
+            assert!(stands_clear(&scene, *bx, *by), "{name} {id}: coming back lands on a wall");
+            rooms += 1;
+        }
+    }
+    assert!(rooms >= 10, "found only {rooms} doors");
+}
+
+#[test]
+fn the_hero_walks_through_the_dungeon() {
+    // From the entrance north into the hall, west into the cells, and back east to the hall.
+    let b = compiled(&game("dungeon_entrance", 100, 100));
+    let mut sys = common::launch(&b.rom, |_| {});
+    let cur = b.label("cur_scene").unwrap();
+    let scene = |sys: &gc_core::System| u16::from_be_bytes([sys.peek(cur), sys.peek(cur + 1)]);
+    let id = |name: &str| b.label(&format!("g_sc_sc_{name}")).unwrap();
+    // Hold `buttons` for up to `frames`, letting go as the scene changes; then settle.
+    let walk = |sys: &mut gc_core::System, buttons: u16, frames: u32| {
+        let was = scene(sys);
+        sys.input_mut().buttons = buttons;
+        for _ in 0..frames {
+            sys.run_frame();
+            if scene(sys) != was {
+                break;
+            }
+        }
+        sys.input_mut().buttons = 0;
+        for _ in 0..40 {
+            sys.run_frame();
+        }
+    };
+    for _ in 0..30 {
+        sys.run_frame();
+    }
+    assert_eq!(scene(&sys), id("dungeon_entrance"));
+    walk(&mut sys, button::UP, 150);
+    assert_eq!(scene(&sys), id("dungeon_hall"), "up through the entrance's north door to the hall");
+    // Into the hall at its south door; up to the west door's row, then west.
+    let feet = sys.peek(Y) as i32 + 6;
+    assert!((140..=150).contains(&feet), "the hero arrives at the hall's south door (feet at {feet})");
+    walk(&mut sys, button::UP, (feet - 84) as u32);
+    walk(&mut sys, button::LEFT, 150);
+    assert_eq!(scene(&sys), id("dungeon_cells"), "west through the hall's door to the cells");
+    assert!(sys.peek(X) > 170, "arriving at the cells' east door");
+    walk(&mut sys, button::RIGHT, 60);
+    assert_eq!(scene(&sys), id("dungeon_hall"), "and back east to the hall");
+    assert!(sys.peek(X) < 20, "arriving at the hall's west door");
 }

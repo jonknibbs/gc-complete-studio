@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "scenes/dungeon_crypt",
+  "name": "Dungeon crypt",
+  "kind": "scene",
+  "tags": [
+    "top-down",
+    "dungeon"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "dungeon_crypt.json": "scenes/dungeon_crypt.json"
+  },
+  "needs": [
+    "backgrounds/dungeon_crypt"
+  ]
+}

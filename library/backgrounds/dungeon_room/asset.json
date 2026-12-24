@@ -10,7 +10,7 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 3,
+  "revision": 4,
   "files": {
     "dungeon_room.flat.png": "backgrounds/dungeon_room.flat.png",
     "dungeon_room.ly_floor.png": "backgrounds/dungeon_room.layers/ly_floor.png",

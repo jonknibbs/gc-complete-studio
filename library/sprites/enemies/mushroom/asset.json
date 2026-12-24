@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/enemies/mushroom",
+  "name": "Mushroom",
+  "kind": "sprite",
+  "category": "enemy",
+  "tags": [
+    "top-down",
+    "platformer",
+    "forest"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "mushroom.png": "sprites/mushroom.png",
+    "mushroom.json": "sprites/mushroom.json"
+  }
+}

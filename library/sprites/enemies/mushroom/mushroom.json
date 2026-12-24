@@ -1,0 +1,80 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_mushroom",
+  "name": "Mushroom",
+  "source": "sprites/mushroom.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -6,
+    "y": -7,
+    "w": 12,
+    "h": 7
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 10
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 10
+          }
+        ]
+      }
+    },
+    "walk": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 10
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 10
+          }
+        ]
+      }
+    }
+  }
+}

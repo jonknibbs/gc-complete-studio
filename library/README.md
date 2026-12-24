@@ -15,10 +15,26 @@ Each `asset.json` lists its files and where they go in a project.
 | `sprites/<category>/<name>/` | a sprite: its PNG, its `gcs-sprite` JSON and `asset.json` |
 | `backgrounds/<name>/` | a background: its PNG, its `gcs-background` JSON and `asset.json` |
 | `stamps/<set>/` | a set of 8x8 stamps (some with variants side by side) and terrains (a sheet of 5x3 cells, drawn from a shape in `tools/bg_art.py`), a PNG each, and `asset.json` |
-| `scenes/<name>/` | a scene template for a background, its walls painted, and `asset.json` |
+| `scenes/<name>/` | a scene template for a background, its walls painted, and `asset.json`; the `dungeon_*` rooms are a set, their doors joined (below) |
 | `actors/<name>/` | an actor to place in a scene: its `gcs-actor` JSON (written by hand, not by `build.py`) and `asset.json`, which `needs` its sprite and lists the game variables it uses |
 | `sheet/` | the whole library on review sheets, in the LCD's colours; `walls.png` the templates' walls |
 | `tools/` | the text art and the script that builds everything above from it |
+
+## The dungeon
+
+Six rooms whose doors meet: add them all and they join up, each door going to the room
+beyond. Doors sit in the same cells in every room (west and east in rows 9-10, north and
+south in columns 11-13), so a room of your own drawn the same way fits in.
+
+```
+            Vault
+              |
+ Cells ---- Hall ---- Pool
+              |         |
+          Entrance    Crypt
+```
+
+The entrance's south door (the stairs out) has no script: lead it where your game goes.
 
 ## Changing it
 

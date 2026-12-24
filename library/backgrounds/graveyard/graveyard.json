@@ -1,0 +1,25 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_graveyard",
+  "name": "Graveyard",
+  "source": "backgrounds/graveyard.flat.png",
+  "layers": [
+    {
+      "id": "ly_grass",
+      "name": "Grass",
+      "picture": "backgrounds/graveyard.layers/ly_grass.png"
+    },
+    {
+      "id": "ly_path_and_fence",
+      "name": "Path and fence",
+      "picture": "backgrounds/graveyard.layers/ly_path_and_fence.png"
+    },
+    {
+      "id": "ly_stones_and_trees",
+      "name": "Stones and trees",
+      "picture": "backgrounds/graveyard.layers/ly_stones_and_trees.png",
+      "front": true
+    }
+  ]
+}

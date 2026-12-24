@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/objects/candle",
+  "name": "Candle",
+  "kind": "sprite",
+  "category": "object",
+  "tags": [
+    "indoors",
+    "dungeon",
+    "castle"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "candle.png": "sprites/candle.png",
+    "candle.json": "sprites/candle.json"
+  }
+}

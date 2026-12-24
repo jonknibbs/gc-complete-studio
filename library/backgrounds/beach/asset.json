@@ -1,0 +1,22 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "backgrounds/beach",
+  "name": "Beach",
+  "kind": "background",
+  "tags": [
+    "top-down",
+    "outdoors",
+    "beach"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "beach.flat.png": "backgrounds/beach.flat.png",
+    "beach.ly_sand.png": "backgrounds/beach.layers/ly_sand.png",
+    "beach.ly_sea_and_pier.png": "backgrounds/beach.layers/ly_sea_and_pier.png",
+    "beach.ly_palms_and_rocks.png": "backgrounds/beach.layers/ly_palms_and_rocks.png",
+    "beach.json": "backgrounds/beach.json"
+  }
+}

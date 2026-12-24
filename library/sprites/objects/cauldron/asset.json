@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/objects/cauldron",
+  "name": "Cauldron",
+  "kind": "sprite",
+  "category": "object",
+  "tags": [
+    "dungeon",
+    "indoors",
+    "magic"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "cauldron.png": "sprites/cauldron.png",
+    "cauldron.json": "sprites/cauldron.json"
+  }
+}

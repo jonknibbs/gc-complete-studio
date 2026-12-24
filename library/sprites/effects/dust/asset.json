@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/effects/dust",
+  "name": "Dust",
+  "kind": "sprite",
+  "category": "effect",
+  "tags": [
+    "platformer",
+    "top-down"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "dust.png": "sprites/dust.png",
+    "dust.json": "sprites/dust.json"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/objects/palm_tree",
+  "name": "Palm tree",
+  "kind": "sprite",
+  "category": "object",
+  "tags": [
+    "top-down",
+    "beach",
+    "desert"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "palm_tree.png": "sprites/palm_tree.png",
+    "palm_tree.json": "sprites/palm_tree.json"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/hud/hud_shield",
+  "name": "HUD shield",
+  "kind": "sprite",
+  "category": "hud",
+  "tags": [
+    "top-down",
+    "rpg"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "hud_shield.png": "sprites/hud_shield.png",
+    "hud_shield.json": "sprites/hud_shield.json"
+  }
+}

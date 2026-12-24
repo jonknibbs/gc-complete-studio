@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/objects/stump",
+  "name": "Stump",
+  "kind": "sprite",
+  "category": "object",
+  "tags": [
+    "top-down",
+    "forest"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "stump.png": "sprites/stump.png",
+    "stump.json": "sprites/stump.json"
+  }
+}

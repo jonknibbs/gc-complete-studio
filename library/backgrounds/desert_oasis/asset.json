@@ -1,0 +1,22 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "backgrounds/desert_oasis",
+  "name": "Desert oasis",
+  "kind": "background",
+  "tags": [
+    "top-down",
+    "outdoors",
+    "desert"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "desert_oasis.flat.png": "backgrounds/desert_oasis.flat.png",
+    "desert_oasis.ly_sand.png": "backgrounds/desert_oasis.layers/ly_sand.png",
+    "desert_oasis.ly_pool_and_path.png": "backgrounds/desert_oasis.layers/ly_pool_and_path.png",
+    "desert_oasis.ly_palms_and_cacti.png": "backgrounds/desert_oasis.layers/ly_palms_and_cacti.png",
+    "desert_oasis.json": "backgrounds/desert_oasis.json"
+  }
+}

@@ -256,6 +256,9 @@ fn the_pattern_brush_paints_the_pattern_lined_up() {
     h.run();
     assert_eq!(h.state().background_ui().unwrap().paint.tool, gc_editor::paint::Tool::PatternBrush);
     assert!(h.query_by_label("Search the stamps").is_some(), "the palette is beside the picture");
+    // The library's grass, below the sets before it: scrolled to first.
+    h.get_by_label("Grass, in the library").scroll_to_me();
+    h.run();
     h.get_by_label("Grass, in the library").click();
     h.run();
     h.get_by_label("Brush size 16").click();

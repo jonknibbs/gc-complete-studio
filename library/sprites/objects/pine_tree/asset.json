@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/objects/pine_tree",
+  "name": "Pine tree",
+  "kind": "sprite",
+  "category": "object",
+  "tags": [
+    "top-down",
+    "forest"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "pine_tree.png": "sprites/pine_tree.png",
+    "pine_tree.json": "sprites/pine_tree.json"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/objects/crystal",
+  "name": "Crystal",
+  "kind": "sprite",
+  "category": "object",
+  "tags": [
+    "cave",
+    "magic",
+    "dungeon"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "crystal.png": "sprites/crystal.png",
+    "crystal.json": "sprites/crystal.json"
+  }
+}

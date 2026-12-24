@@ -523,7 +523,10 @@ fn tutorial_4_a_game_from_the_library() {
     drag(&mut h, (192.0, 64.0), (199.0, 95.0));
     h.get_by_label("Leads to").click();
     h.run();
-    h.get_all_by_label("Village").last().unwrap().click(); // the menu's
+    // The menu's, last of the game's many scenes: scrolled to first.
+    h.get_all_by_label("Village").last().unwrap().scroll_to_me();
+    h.run();
+    h.get_all_by_label("Village").last().unwrap().click();
     h.run();
     // Said before the shot: a passing notice lasts seconds, and a shot can take a while.
     assert!(h.state().notices().iter().any(|(_, t)| *t == "Village came off the shelf: it's in the game now."), "and says so: {:?}", h.state().notices());
