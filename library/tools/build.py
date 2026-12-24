@@ -71,7 +71,7 @@ CREDIT = 'Drawn for GC COMplete Studio'
 LICENCE = 'CC0-1.0'
 # An asset's revision, raised whenever it changes (by its id); 1 unless listed. The
 # backgrounds' 2: drawn in layers; 3 (the walk-around ones): their scenery stands in front.
-REVISIONS = {'sprites/characters/hero': 2, 'sprites/characters/hero__platformer': 2, # 2: a swing; hurt and dying (the enemies too)
+REVISIONS = {'sprites/characters/hero': 2, 'sprites/characters/hero__platformer': 2, 'sprites/characters/ship': 2, # 2: a swing; hurt and dying (the enemies too)
              **{f'sprites/enemies/{e}': 2 for e in ('bat', 'beetle', 'crab', 'floating_eye', 'frog', 'ghost', 'knight', 'mushroom', 'raider', 'skeleton', 'slime', 'snake', 'snapper', 'spider', 'stone_golem', 'wisp')},
              'sprites/effects/slash': 2,  # 2: a sweep drawn each way
              **{f'backgrounds/{b}': 2 for b in ('cave', 'starfield')}, **{f'backgrounds/{b}': 3 for b in ('grass_field', 'forest_path', 'village', 'house_inside', 'dungeon_room', 'castle_hall')}, 'stamps/outdoors': 7, 'stamps/indoors': 3, 'stamps/dungeon': 4, 'stamps/cave': 5, 'stamps/castle': 3,
