@@ -3,6 +3,58 @@
 The editor's Help, What's new shows the section for its version, once after an update. Each
 version is a `## VERSION (date)` heading; keep the newest first.
 
+## 0.5.0 (2026-12-24)
+
+Games for two players, characters that notice the player, sword fights, a much bigger
+library, and games made with an AI agent.
+
+### Two players
+- Two consoles on a link cable play the same game together: Wait for player 2, then a second
+  player with their own buttons and stylus. Text, choices and menus answer to the player
+  whose script it is, and Whose turn hands a script to the other. Samples are silent while
+  two consoles are linked.
+- Play two (Ctrl+F5) runs both consoles side by side in the editor. The keys play the console
+  clicked last, and two game controllers play one each.
+- A tutorial, "A game for two players", a two-player game in the quest example, and Sticks,
+  an example that takes turns.
+
+### Characters
+- Patrols between two points and paths of up to 16, dragged on the canvas, and a movement
+  that runs away from the player.
+- Noticing the player: within a distance, or only in front, a character chases, flees,
+  stands or moves another way, and runs a script. It gives up when the player gets away, or
+  after a time.
+- A Set movement event, and conditions for being near the player or having noticed them.
+- Sword combat: an attack pose, a slash each way, a wait between swings, and enemies knocked
+  back. The library's heroes and enemies have hurt and death animations, and the Lives,
+  Energy and Enemy kits play them.
+- New events: Stop hits, Hold the player still and Let the player move.
+
+### The library
+- 62 more sprites: characters, enemies, objects, collectables, effects and HUD pictures.
+- New places: a beach, a desert oasis, a graveyard, a snowy wood, a shop and grassy hills,
+  and a six-room dungeon whose doors join up as you add its rooms.
+
+### AI agents and the command line
+- An AI agent can make and change a game with you: gcs mcp connects one, and gcs project,
+  library, check, play and guide do the same from the command line. It can play the game with
+  no window to check its work.
+- The editor shows an agent's changes as they arrive, each one undo step. The book has a page
+  on it, "Making games with an AI agent".
+
+### Play and the editor
+- With no BIOS dumps, Play runs the full COMplete open BIOS.
+- Actors, objects, collectables, views and files have a right-click menu in the sidebar.
+- Long events are cut short on their cards, so they don't stretch the panel.
+
+### Fixes
+- A crash while saving no longer leaves a file cut short, and a file that can't be deleted is
+  reported.
+- Undo in the status bar works while a build finishes.
+- A game with more than 254 scenes says so, instead of reporting a compiler bug.
+- The assembler no longer stops on wide spaces in an expression, or takes an escaped quote
+  for the end of a string.
+
 ## 0.4.0 (2026-12-20)
 
 Walking behind things, and walls drawn in shapes, copied and stamped.
