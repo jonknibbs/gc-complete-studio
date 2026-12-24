@@ -11,7 +11,7 @@ use common::{Run, compiled, errors_of, project};
 use gc_core::button;
 use gc_studio::MemFiles;
 use gc_studio::image::{Pens, encode_png};
-use gc_studio::particles::{self, Effect, P_SIZE, PA_MAX, POOL, Pool};
+use gc_studio::particles::{self, EM_MAX, EM_SIZE, Effect, P_SIZE, PA_MAX, POOL, Place, Pool};
 use gc_studio::project::N;
 
 /// A spark: 8 particles in every direction, slowing, falling, shrinking.
@@ -23,6 +23,9 @@ const SPARK: &str = r#"{ "format": "gcs-particles", "version": 1, "id": "fx_spar
 const DOT: &str = r#"{ "format": "gcs-particles", "version": 1, "id": "fx_dot", "name": "Dot",
   "shape": { "frames": [{ "shade": 3, "size": 2 }] }, "from": { "dx": 0, "dy": -4 },
   "speed": 0, "life": 255 }"#;
+
+/// The one-screen scene of `common::project`, with no walls.
+const OPEN: Place = Place { w: 200, h: 160, grid: &[], view_x: 0, view_y: 0, view_h: 160 };
 
 fn effect(json: &str) -> Effect {
     let v = gc_studio::json::parse(json).unwrap();
@@ -76,7 +79,7 @@ fn a_burst_moves_as_the_preview_says() {
     }
     let burst_tick = r.var("v_a") as u16;
     let mut model = Pool::default();
-    model.burst(&fx, 0, 100, 80);
+    model.burst(&fx, 0, 100, 80, &OPEN);
     let mut at = burst_tick;
     let mut seen = false;
     let mut live_frames = 0;
@@ -85,13 +88,13 @@ fn a_burst_moves_as_the_preview_says() {
         // The frame may have ended between the particles' tick and the script's: one tick
         // ahead of v_b is right too.
         while at < now {
-            model.tick(&fx, 200, 160, false);
+            model.tick(&fx, &OPEN, false);
             at += 1;
         }
         let ram = live(pool(&r));
         if ram != model_bytes(&model) {
             let mut ahead = model.clone();
-            ahead.tick(&fx, 200, 160, false);
+            ahead.tick(&fx, &OPEN, false);
             assert_eq!(ram, model_bytes(&ahead), "frame {frame}, tick {now}: the pool is the preview's");
         } else {
             assert_eq!(r.var("v_c") as usize, model.alive(), "engine.particles");
@@ -170,9 +173,8 @@ fn an_unknown_effect_is_an_error() {
 }
 
 /// A top-down scene 400 pixels wide on a striped background (so a rectangle restored wrong
-/// shows), the player walking right with the camera, a burst at it every 20 ticks with
-/// `burst` on, then none: the screen ends the same as without them, pixel for pixel.
-fn scroller(burst: bool) -> (Vec<u8>, u8) {
+/// shows), with these start events.
+fn wide(events: &str) -> MemFiles {
     let mut f = MemFiles::default();
     f.0.insert(
         "project.json".into(),
@@ -181,14 +183,6 @@ fn scroller(burst: bool) -> (Vec<u8>, u8) {
   "player": { "sprite": "sp_box", "speed": 2 } }"#
             .to_vec(),
     );
-    let events = if burst {
-        r#"{ "id": "d", "type": "control.wait", "ticks": 160 },
-           { "id": "l", "type": "control.loop", "count": 6, "body": [
-             { "id": "b", "type": "particles.burst", "effect": "fx_spark", "actor": "$player" },
-             { "id": "w", "type": "control.wait", "ticks": 20 } ] }"#
-    } else {
-        ""
-    };
     f.0.insert(
         "scenes/wide.json".into(),
         format!(
@@ -212,6 +206,21 @@ fn scroller(burst: bool) -> (Vec<u8>, u8) {
                 { "rect": { "x": 0, "y": 0, "w": 8, "h": 8 }, "origin": { "x": 0, "y": 0 }, "duration": 255 } ] } } } }"#
             .to_vec(),
     );
+    f
+}
+
+/// `wide`, the player walking right with the camera, a burst at it every 20 ticks with
+/// `burst` on, then none: the screen ends the same as without them, pixel for pixel.
+fn scroller(burst: bool) -> (Vec<u8>, u8) {
+    let events = if burst {
+        r#"{ "id": "d", "type": "control.wait", "ticks": 160 },
+           { "id": "l", "type": "control.loop", "count": 6, "body": [
+             { "id": "b", "type": "particles.burst", "effect": "fx_spark", "actor": "$player" },
+             { "id": "w", "type": "control.wait", "ticks": 20 } ] }"#
+    } else {
+        ""
+    };
+    let mut f = wide(events);
     f.0.insert("particles/spark.json".into(), SPARK.as_bytes().to_vec());
     let mut sys = common::launch(&compiled(&f).rom, |_| {});
     for _ in 0..150 {
@@ -240,6 +249,307 @@ fn the_screen_is_whole_again_after_a_scroll_full_of_particles() {
     assert!(most >= 8, "particles flew while the camera moved: {most} at most");
     let differ = with.iter().zip(&without).filter(|(a, b)| a != b).count();
     assert_eq!(differ, 0, "pixels left by particles");
+}
+
+/// The emitters in RAM: (effect + 1, x, y, ticks to the next burst, bursts left), 0 a free one.
+fn emitters(b: &gc_studio::Build, sys: &gc_core::System) -> Vec<(u8, u16, u16, u8, u16)> {
+    let at = b.label("pa_em").unwrap();
+    let word = |a: u16| u16::from_be_bytes([sys.peek(a), sys.peek(a + 1)]);
+    (0..EM_MAX as u16).map(|i| at + i * EM_SIZE).map(|a| (sys.peek(a), word(a + 3), word(a + 5), sys.peek(a + 7), word(a + 8))).collect()
+}
+
+/// Play a game whose start script waits, starts something and sets v_a to the tick, then
+/// watches (WATCH); `start` does the same to the model. Every frame for `frames`, the pool in
+/// RAM is the model's, at the script's tick or one ahead of it. The most alive at once.
+fn as_the_preview(b: &gc_studio::Build, fx: &[Effect], at: &Place, frames: u32, start: impl Fn(&mut Pool)) -> usize {
+    let mut r = Run::start(b);
+    while r.var("v_a") == -1 {
+        r.frames(1);
+    }
+    let mut tick = r.var("v_a") as u16;
+    let mut model = Pool::default();
+    start(&mut model);
+    let mut most = 0;
+    for frame in 0..frames {
+        let now = r.var("v_b") as u16;
+        while tick < now {
+            model.tick(fx, at, false);
+            tick += 1;
+        }
+        let ram = live(pool(&r));
+        if ram != model_bytes(&model) {
+            let mut ahead = model.clone();
+            ahead.tick(fx, at, false);
+            assert_eq!(ram, model_bytes(&ahead), "frame {frame}, tick {now}: the pool is the preview's");
+        }
+        most = most.max(model.alive());
+        if frame == 20 {
+            // Drawn too, not only moved.
+            r.shot(&format!("particles-{}", fx[0].id));
+            let bg = r.sys.framebuffer()[0];
+            assert!(r.sys.framebuffer().iter().any(|&p| p != bg), "{}: particles on the screen", fx[0].id);
+        }
+        r.frames(1);
+    }
+    most
+}
+
+/// `events` once a while has passed, then v_a = the tick, then the watch.
+fn later(events: &str) -> String {
+    format!(r#"{{ "id": "d", "type": "control.wait", "ticks": 120 }}, {events},
+        {{ "id": "t", "type": "var.set", "var": "v_a", "value": {{ "engine": "tick" }} }}, {WATCH}"#)
+}
+
+/// Smoke: 2 puffs every 7 ticks from a 20x6 box, rising; 6 bursts in all.
+const SMOKE: &str = r#"{ "format": "gcs-particles", "version": 1, "id": "fx_smoke", "name": "Smoke",
+  "shape": { "frames": [{ "shade": 1, "size": 4 }, { "shade": 2, "size": 2 }], "ticks": 9 }, "burst": 2, "every": 7, "count": 6,
+  "from": { "kind": "box", "w": 20, "h": 6, "dy": -3 }, "spread": 3, "speed": [0.25, 0.75], "gravity": -0.0078125, "life": [15, 35] }"#;
+
+#[test]
+fn an_emitter_makes_its_bursts_as_the_preview_says() {
+    let fx = [effect(SMOKE)];
+    let b = compiled(&with_effects(&later(r#"{ "id": "e", "type": "particles.emit", "effect": "fx_smoke", "x": 100, "y": 90 }"#), &[SMOKE]));
+    let most = as_the_preview(&b, &fx, &OPEN, 100, |m| m.emit(&fx, 0, 100, 90));
+    assert!(most >= 6, "puffs from several bursts at once: {most}");
+    // Its 6 bursts made, it is free again and the screen is clean.
+    let mut r = Run::start(&b);
+    r.frames(260);
+    assert!(emitters(&b, &r.sys).iter().all(|e| e.0 == 0));
+    let bg = r.sys.framebuffer()[0];
+    assert!(r.sys.framebuffer().iter().all(|&p| p == bg), "the background again");
+}
+
+/// `common::project`'s scene with these fields too.
+fn with_fields(mut f: MemFiles, fields: &str) -> MemFiles {
+    let s = String::from_utf8(f.0["scenes/sc_main.json"].clone()).unwrap().replace(r#""scripts""#, &format!(r#"{fields}, "scripts""#));
+    f.0.insert("scenes/sc_main.json".into(), s.into_bytes());
+    f
+}
+
+/// A room 10 cells by 8 in the middle of the screen: its rows, and the grid of them.
+fn room() -> (String, Vec<u8>) {
+    let solid = |x: usize, y: usize| (7..18).contains(&x) && (6..15).contains(&y) && (x == 7 || x == 17 || y == 6 || y == 14);
+    let rows: Vec<String> = (0..20).map(|y| (0..25).map(|x| if solid(x, y) { '#' } else { '.' }).collect()).collect();
+    let grid = (0..500).map(|i| solid(i % 25, i / 25) as u8).collect();
+    (format!(r#""collision": {}"#, rows.iter().map(|r| format!("\"{r}\"")).collect::<Vec<_>>().join(", ").replacen('"', "[\"", 1) + "]"), grid)
+}
+
+#[test]
+fn walls_stop_particles_or_turn_them_back() {
+    let (rows, grid) = room();
+    let at = Place { grid: &grid, ..OPEN };
+    for walls in ["bounce", "stop"] {
+        let json = format!(
+            r#"{{ "format": "gcs-particles", "version": 1, "id": "fx_{walls}", "name": "W", "shape": {{ "frames": [{{ "shade": 3, "size": 2 }}] }},
+  "burst": 12, "spread": 32, "speed": [1.0, 3.0], "gravity": 0.03125, "life": [60, 90], "walls": "{walls}" }}"#
+        );
+        let fx = [effect(&json)];
+        let events = later(&format!(r#"{{ "id": "b", "type": "particles.burst", "effect": "fx_{walls}", "x": 100, "y": 80 }}"#));
+        let b = compiled(&with_fields(with_effects(&events, &[&json]), &rows));
+        as_the_preview(&b, &fx, &at, 100, |m| m.burst(&fx, 0, 100, 80, &at));
+        // And the model does what the words say.
+        let mut m = Pool::default();
+        m.burst(&fx, 0, 100, 80, &at);
+        for _ in 0..50 {
+            m.tick(&fx, &at, false);
+            for p in m.p.iter().filter(|p| p.life != 0) {
+                let (x, y) = p.pos();
+                assert!((64..136).contains(&x) && (56..112).contains(&y), "{walls}: inside the room, not at {x}, {y}");
+            }
+        }
+        assert_eq!(m.alive(), if walls == "bounce" { 12 } else { 0 }, "{walls}");
+    }
+}
+
+/// Snow: one flake every 6 ticks along the top, drifting down.
+const SNOW: &str = r#"{ "format": "gcs-particles", "version": 1, "id": "fx_snow", "name": "Snow",
+  "shape": { "frames": [{ "shade": 3, "size": 2 }] }, "every": 6, "from": { "kind": "top" },
+  "direction": 16, "spread": 3, "speed": [1.0, 2.0], "life": 255 }"#;
+
+#[test]
+fn weather_falls_from_the_scenes_start_as_the_preview_says() {
+    let fx = [effect(SNOW)];
+    // The scene's start is the model's: its first burst at the tick after its script ran.
+    let events = format!(r#"{{ "id": "t", "type": "var.set", "var": "v_a", "value": {{ "engine": "tick" }} }}, {WATCH}"#);
+    let b = compiled(&with_fields(with_effects(&events, &[SNOW]), r#""weather": "fx_snow""#));
+    let mut r = Run::start(&b);
+    let mut model = Pool::default();
+    model.emit(&fx, 0, 0, 0);
+    let mut tick = r.var("v_a") as u16;
+    for frame in 0..250 {
+        let now = r.var("v_b") as u16;
+        while tick < now {
+            model.tick(&fx, &OPEN, false);
+            tick += 1;
+        }
+        let ram = live(pool(&r));
+        if ram != model_bytes(&model) {
+            let mut ahead = model.clone();
+            ahead.tick(&fx, &OPEN, false);
+            assert_eq!(ram, model_bytes(&ahead), "frame {frame}, tick {now}");
+        }
+        r.frames(1);
+    }
+    r.shot("particles-snow");
+    assert!(model.alive() >= 12, "it goes on: {} flakes", model.alive());
+    let across: Vec<u16> = model.p.iter().filter(|p| p.life != 0).map(|p| p.pos().0).collect();
+    assert!(across.iter().any(|&x| x < 60) && across.iter().any(|&x| x > 140), "all along the top: {across:?}");
+}
+
+#[test]
+fn weather_stays_in_view_while_the_camera_scrolls() {
+    let snow = |on: bool| {
+        let mut f = wide(if on { r#"{ "id": "w", "type": "control.wait", "ticks": 500 }, { "id": "s", "type": "particles.stop", "effect": "fx_snow" }"# } else { "" });
+        f.0.insert("particles/snow.json".into(), SNOW.as_bytes().to_vec());
+        if on {
+            let s = String::from_utf8(f.0["scenes/wide.json"].clone()).unwrap().replace(r#""scripts""#, r#""weather": "fx_snow", "scripts""#);
+            f.0.insert("scenes/wide.json".into(), s.into_bytes());
+        }
+        let b = compiled(&f);
+        let mut sys = common::launch(&b.rom, |_| {});
+        for _ in 0..150 {
+            sys.run_frame();
+        }
+        let cam = b.label("cam_x").unwrap();
+        let word = |sys: &gc_core::System, a: u16| u16::from_be_bytes([sys.peek(a), sys.peek(a + 1)]) as i32;
+        let (from, mut fewest) = (word(&sys, cam), 16);
+        sys.input_mut().buttons = button::RIGHT;
+        // To the scene's far end, so both runs stop with the camera at the same place.
+        for i in 0..220 {
+            sys.run_frame();
+            let c = word(&sys, cam);
+            let xs: Vec<i32> = (0..PA_MAX as u16).map(|i| POOL + i * P_SIZE).filter(|&a| on && sys.peek(a) != 0).map(|a| word(&sys, a + 2)).collect();
+            // The camera moves after the particles' tick, 2 pixels at most (4 if it catches up).
+            assert!(xs.iter().all(|x| (-4..204).contains(&(x - c))), "frame {i}: camera {c}, {xs:?}");
+            fewest = fewest.min(xs.len());
+        }
+        sys.input_mut().buttons = 0;
+        assert_eq!((from, word(&sys, cam)), (0, 200), "the camera crossed the scene");
+        for _ in 0..500 {
+            sys.run_frame();
+        }
+        (sys.framebuffer().to_vec(), fewest)
+    };
+    let ((with, fewest), (without, _)) = (snow(true), snow(false));
+    assert!(fewest >= 8, "it doesn't thin out as the camera moves: {fewest} at least");
+    assert_eq!(with.iter().zip(&without).filter(|(a, b)| a != b).count(), 0, "pixels left by the snow once it stopped");
+}
+
+/// A trail: a still dot every 10 ticks.
+const TRAIL: &str = r#"{ "format": "gcs-particles", "version": 1, "id": "fx_trail", "name": "Trail",
+  "shape": { "frames": [{ "shade": 3, "size": 1 }] }, "speed": 0, "every": 10, "life": 60 }"#;
+const BOX: &str = r#""actors": { "a_box": { "name": "box", "sprite": "sp_box", "x": 50, "y": 60 } }"#;
+
+#[test]
+fn an_emitter_follows_its_actor_until_its_gone() {
+    let events = r#"{ "id": "d0", "type": "control.wait", "ticks": 120 },
+        { "id": "e", "type": "particles.emit", "effect": "fx_trail", "actor": "a_box" },
+        { "id": "m", "type": "actor.move_to", "actor": "a_box", "x": 110, "y": 60 },
+        { "id": "a", "type": "var.set", "var": "v_a", "value": 1 },
+        { "id": "w", "type": "control.wait", "ticks": 30 },
+        { "id": "h", "type": "actor.hide", "actor": "a_box" },
+        { "id": "h2", "type": "control.wait", "ticks": 80 },
+        { "id": "b", "type": "var.set", "var": "v_b", "value": { "engine": "particles" } },
+        { "id": "s", "type": "actor.show", "actor": "a_box" },
+        { "id": "s2", "type": "control.wait", "ticks": 30 },
+        { "id": "c", "type": "var.set", "var": "v_c", "value": { "engine": "particles" } },
+        { "id": "r", "type": "actor.remove", "actor": "a_box" },
+        { "id": "d", "type": "var.set", "var": "v_d", "value": 1 },
+        { "id": "r2", "type": "control.wait", "ticks": 80 },
+        { "id": "z", "type": "var.set", "var": "v_done", "value": 1 }"#;
+    let b = compiled(&with_fields(with_effects(events, &[TRAIL]), BOX));
+    let mut r = Run::start(&b);
+    let mut seen = std::collections::BTreeSet::new();
+    while r.var("v_a") != 1 {
+        for p in pool(&r).iter().filter(|p| p[0] != 0) {
+            seen.insert((u16::from_be_bytes([p[2], p[3]]), u16::from_be_bytes([p[5], p[6]])));
+        }
+        r.frames(1);
+    }
+    let xs: Vec<u16> = seen.iter().map(|p| p.0).collect();
+    assert!(seen.iter().all(|p| p.1 == 58), "at its hitbox's middle: {seen:?}");
+    assert!(xs.len() >= 3 && xs.windows(2).all(|w| w[1] - w[0] == 10), "a dot each 10 ticks of its walk: {xs:?}");
+    while r.var("v_d") != 1 {
+        r.frames(1);
+    }
+    assert_eq!(r.var("v_b"), 0, "none while it was hidden");
+    assert!(r.var("v_c") >= 2, "and again once it showed");
+    r.frames(1);
+    assert!(emitters(&b, &r.sys).iter().all(|e| e.0 == 0), "gone with its actor");
+    while r.var("v_done") != 1 {
+        r.frames(1);
+    }
+    assert!(pool(&r).iter().all(|p| p[0] == 0));
+}
+
+#[test]
+fn emitters_start_over_stop_and_run_out() {
+    let emit = |id: &str, fx: &str, x: u32| format!(r#"{{ "id": "{id}", "type": "particles.emit", "effect": "{fx}", "x": {x}, "y": 40 }}"#);
+    let running = |events: &str| {
+        let b = compiled(&with_fields(with_effects(events, &[TRAIL, DOT]), BOX));
+        let r = Run::start(&b);
+        emitters(&b, &r.sys).iter().filter(|e| e.0 != 0).map(|e| (e.0, e.1)).collect::<Vec<_>>()
+    };
+    let four = [emit("a", "fx_trail", 10), emit("b", "fx_dot", 20), emit("c", "fx_trail", 30), emit("d", "fx_dot", 40)].join(", ");
+    assert_eq!(running(&four), [(1, 10), (2, 20), (1, 30), (2, 40)]);
+    assert_eq!(running(&format!("{four}, {}", emit("e", "fx_dot", 50))).len(), 4, "a fifth doesn't start");
+    assert_eq!(running(&format!("{}, {}", emit("a", "fx_trail", 10), emit("b", "fx_trail", 10))), [(1, 10)], "the same one starts over");
+    assert_eq!(running(&format!(r#"{four}, {{ "id": "s", "type": "particles.stop", "effect": "fx_trail" }}"#)), [(2, 20), (2, 40)]);
+    assert_eq!(running(&format!(r#"{four}, {{ "id": "s", "type": "particles.stop" }}"#)), []);
+    let on = |fx: &str| format!(r#"{{ "id": "on_{fx}", "type": "particles.emit", "effect": "{fx}", "actor": "a_box" }}"#);
+    let mixed = format!("{}, {}, {}", emit("a", "fx_dot", 10), on("fx_dot"), on("fx_trail"));
+    assert_eq!(running(&format!(r#"{mixed}, {{ "id": "s", "type": "particles.stop", "actor": "a_box" }}"#)), [(2, 10)], "the actor's");
+    assert_eq!(running(&format!(r#"{mixed}, {{ "id": "s", "type": "particles.stop", "effect": "fx_dot", "actor": "a_box" }}"#)).len(), 2, "that one on the actor");
+}
+
+#[test]
+fn an_emitter_holds_with_the_text_box_unless_its_effect_runs() {
+    for (run, moves) in [("freeze", false), ("run", true)] {
+        let fx = TRAIL.replace(r#""every""#, &format!(r#""paused": "{run}", "every""#));
+        let events = r#"{ "id": "e", "type": "particles.emit", "effect": "fx_trail", "x": 100, "y": 40 },
+            { "id": "t", "type": "text.show", "pages": ["Hold on"] }"#;
+        let mut r = Run::start(&compiled(&with_effects(events, &[&fx])));
+        let before = pool(&r);
+        r.frames(25);
+        assert_eq!(pool(&r) != before, moves, "{run}");
+    }
+}
+
+#[test]
+fn a_scene_change_ends_the_emitters() {
+    let mut f = common::project_scenes(&[
+        ("sc_main", r#"{ "id": "e", "type": "particles.emit", "effect": "fx_trail", "x": 100, "y": 40 }, { "id": "w", "type": "control.wait", "ticks": 30 },
+            { "id": "c", "type": "scene.change", "scene": "sc_next", "x": 0, "y": 0 }"#),
+        ("sc_next", r#"{ "id": "n", "type": "var.set", "var": "v_done", "value": 1 }"#),
+    ]);
+    f.0.insert("particles/t.json".into(), TRAIL.as_bytes().to_vec());
+    let b = compiled(&f);
+    let mut r = Run::start(&b);
+    r.frames(120);
+    assert_eq!(r.var("v_done"), 1);
+    assert!(emitters(&b, &r.sys).iter().all(|e| e.0 == 0) && pool(&r).iter().all(|p| p[0] == 0));
+}
+
+#[test]
+fn a_burst_where_the_screen_is_touched() {
+    let touch = r#"[ { "id": "b", "type": "particles.burst", "effect": "fx_dot", "at": "touch" } ]"#;
+    let mut f = with_effects("", &[DOT]);
+    let s = String::from_utf8(f.0["scenes/sc_main.json"].clone()).unwrap().replace(r#""init": [  ]"#, &format!(r#""touch": {touch}"#));
+    f.0.insert("scenes/sc_main.json".into(), s.into_bytes());
+    let mut r = Run::start(&compiled(&f));
+    r.tap(6, 4);
+    let p: Vec<_> = pool(&r).into_iter().filter(|p| p[0] != 0).collect();
+    assert_eq!(p.len(), 1);
+    // Column 6 is 93-107, row 4 64-79; the dot is 4 up.
+    assert_eq!((u16::from_be_bytes([p[0][2], p[0][3]]), u16::from_be_bytes([p[0][5], p[0][6]])), (100, 72 - 4));
+}
+
+#[test]
+fn weather_that_cannot_fall_is_an_error() {
+    let e = errors_of(&with_fields(with_effects("", &[DOT]), r#""weather": "fx_dot""#));
+    assert!(e.contains("doesn't start along the top"), "{e}");
+    let e = errors_of(&with_fields(with_effects("", &[DOT]), r#""weather": "fx_nope""#));
+    assert!(e.contains("there is no particle effect \"fx_nope\""), "{e}");
 }
 
 /// What 16 particles cost the CPU, measured with the emulator's DMA timing model on (a blit

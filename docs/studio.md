@@ -792,10 +792,10 @@ and 2 (2026-12-22):
 
 ## Particles (phase 24)
 
-Milestone 0, the design, and milestone 1, bursts (2026-12-22); the engine's side is
-`docs/engine.md`, Particles. The plan is `docs/plan.md`, phase 24. Milestone 1 has squares
-for shapes, points for `from`, and Particles burst; pictures, `box` and `top`, emitters,
-weather and walls come with milestones 2 and 3.
+Milestones 0, the design, 1, bursts (2026-12-22), and 2, emitters, weather and walls
+(2026-12-24); the engine's side is
+`docs/engine.md`, Particles. The plan is `docs/plan.md`, phase 24. Shapes are
+squares so far; pictures, and the budget's counts, come with milestone 3.
 
 **The files.** An effect is `particles/<name>.json`, checked by
 `schemas/particles.schema.json`:
@@ -822,9 +822,10 @@ weather and walls come with milestones 2 and 3.
 - `speed` and `life` are a number or a range `[least, most]`; left out, 1 pixel a tick and 20
   ticks. `gravity` is -4 to 4, `speed` 0 to 16.
 - `burst`: how many particles a burst makes (1-16). An emitter adds `every` (ticks between
-  bursts, 1-255) and `count` (bursts in all, 0 for ever, the default).
+  bursts, 1-255, 10 left out) and `count` (bursts in all, 0 for ever, the default).
 - `from`: `point` (the place or the actor's middle, moved by `dx`, `dy`), `box` (`w`, `h`
-  around it) or `top` (a line across the top of the camera's view: rain and snow).
+  around it, 16 each left out) or `top` (a line across the top of the camera's view: rain and
+  snow, which stay in the view as it scrolls and end below it).
 - `direction` (0-31, 0 is up, 8 right: the engine's table of 32), `spread` (0-32, the
   directions either side picked from), `speed` (pixels a tick, a range picked from, steps of
   1/256), `gravity` (added to the speed down each tick), `drag` (0: none, else the speed
@@ -841,12 +842,12 @@ weather and walls come with milestones 2 and 3.
 | Event | Fields | Compiled to |
 |---|---|---|
 | `particles.burst` (Particles burst) | `effect`, and `actor`, or `x` and `y`, or `at: "touch"` | `PART 1`, `PART 0` or `PART 2` |
-| `particles.emit` (Start emitter) | `effect`, and `actor` (it follows), or `x` and `y` | `PART 3` |
-| `particles.stop` (Stop emitter) | `effect` or `actor`, or neither for all | `PART 4` |
+| `particles.emit` (Start emitter) | `effect`, and `actor` (it follows), or `x` and `y` | `PART 4` or `PART 3` |
+| `particles.stop` (Stop emitter) | `effect`, `actor`, or both (that effect on that actor), or neither for all | `PART 5` or `PART 6` |
 
 `engine.particles` is the particles alive (`ENGINE 10`). A scene's **weather**,
-`"weather": "snow"`, starts an emitter of that effect with the scene; its `from` is usually
-`top`.
+`"weather": "fx_snow"` (the effect's id), starts an emitter of that effect with the scene
+(`PART 7`); its `from` must be `top`. At most 4 emitters run at once, the weather among them.
 
 **The build.** Any of these sets `Gen::particles`, and the game is built with `PARTICLES =
 1`: the particle bank, the effects' table and their pictures, and the engine's hooks. The

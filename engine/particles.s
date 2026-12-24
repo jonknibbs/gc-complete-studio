@@ -4,38 +4,48 @@
 ; Assembled on its own at 6000 in a memory bank of its own (the particle bank), which the
 ; engine maps at MMU3 to run it: through the farcalls of pa_boot (boot), pa_scene (a scene's
 ; start), pa_tick (update, each tick), pa_forget, pa_restore and pa_draw (draw_page) and pa_op
-; (op_part). From here, call only engine routines below $6000 (bank $20), and name no engine
+; (op_part) and pa_gone (remove_actor). From here, call only engine routines below $6000 (bank $20), and name no engine
 ; table: the effects (pa_fx) and their frames (pa_frames) follow this file in the bank, made
 ; by the compiler. crates/gc-studio/tests/layout.rs checks it.
 ;
 ; A particle is a record in the pool (ram.s, P_*): where it is (8.8 on a 16-bit world), its
 ; speed, its life and frame. Each tick (pa_tick) it loses a tick of life, its speed loses a
 ; share to drag, gravity is added to its speed down, and it moves; it ends when its life does
-; or it leaves the scene. It is drawn as the actors are (pa_draw): a blit onto the back page,
+; or it leaves the scene, or at a wall if its effect says so, or it turns back there. An
+; emitter (ram.s, EM_*) makes a burst every so many ticks, where it is or where its actor is.
+; A particle is drawn as the actors are (pa_draw): a blit onto the back page,
 ; its rectangle kept for that page and restored from the background (pa_restore) before
 ; anything is drawn there again. The arithmetic is gc_studio::particles' too, step for step,
 ; so the editor's preview shows what the console does.
 
 ; An effect (pa_fx, PE_SIZE bytes):
 PE_COUNT = 0                    ; particles a burst makes
-PE_DX = 1                       ; where they start, from the point or the actor's middle (signed)
-PE_DY = 2
-PE_DIR = 3                      ; the direction (0-31: 0 up, 8 right, 16 down, 24 left)
-PE_SPREAD = 4                   ; directions either side picked from (0-32)
-PE_SPEED = 5                    ; the slowest speed, 8.8 pixels a tick (word)
-PE_SPAN = 7                     ; the fastest less the slowest (word)
-PE_GRAV = 9                     ; added to the speed down each tick, 8.8 signed (word)
-PE_DRAG = 11                    ; 0: none, else the speed loses itself >> this each tick
-PE_LIFE = 12                    ; the shortest life in ticks (1-255)
-PE_LSPAN = 13                   ; the longest less the shortest (0-254)
-PE_FLAGS = 14                   ; PF_*
-PE_NFR = 15                     ; its frames (1-255)
-PE_FT = 16                      ; ticks each frame shows (1-255)
-PE_FR = 17                      ; its first frame in pa_frames
-PE_SIZE = 18
-PF_WALLS = $03                  ; at walls: 0 pass, 1 stop, 2 bounce (milestone 2)
+PE_DIR = 1                      ; the direction (0-31: 0 up, 8 right, 16 down, 24 left)
+PE_SPREAD = 2                   ; directions either side picked from (0-32)
+PE_SPEED = 3                    ; the slowest speed, 8.8 pixels a tick (word)
+PE_SPAN = 5                     ; the fastest less the slowest (word)
+PE_GRAV = 7                     ; added to the speed down each tick, 8.8 signed (word)
+PE_DRAG = 9                     ; 0: none, else the speed loses itself >> this each tick
+PE_LIFE = 10                    ; the shortest life in ticks (1-255)
+PE_LSPAN = 11                   ; the longest less the shortest (0-254)
+PE_FLAGS = 12                   ; PF_*
+PE_NFR = 13                     ; its frames (1-255)
+PE_FT = 14                      ; ticks each frame shows (1-255)
+PE_FR = 15                      ; its first frame in pa_frames
+PE_DX = 16                      ; where they start: the top-left (signed words, from the point,
+PE_DY = 18                      ;   the actor's middle or the view's) of a box PE_W by PE_H
+PE_W = 20                       ;   (both 0: all of them right there)
+PE_H = 21
+PE_EVERY = 22                   ; an emitter's: ticks from a burst to the next (1-255)
+PE_TOTAL = 23                   ;   and its bursts in all (word, 0: for ever)
+PE_SIZE = 25
+PF_STOP = $01                   ; it ends in a wall
+PF_BOUNCE = $02                 ; it turns back at a wall
 PF_BEHIND = $04                 ; drawn behind the actors, not above them
 PF_RUN = $08                    ; moves while the game is paused or the text box is open
+PF_TOP = $10                    ; weather: they start along the view's top, stay in the view
+                                ;   across (round from one side to the other as the camera
+                                ;   moves) and end below it
 ; A frame (pa_frames, 8 bytes): its image bank, or 0 for a square, then x and y in the sheet
 ; (a square's: its pen map, then 0), w, h (1-8), and the offset from the particle's place to
 ; its top-left (signed), and a byte of padding.
@@ -49,7 +59,8 @@ pa_boot:
         br nz, .clr
         ret
 
-; At a scene's start (the screen is drawn afresh): no particles, and the generator from its seed.
+; At a scene's start (the screen is drawn afresh): no particles or emitters, and the generator
+; from its seed.
 ; Keeps every register (scene_start goes on with its own).
 pa_scene:
         pushw rr0
@@ -60,19 +71,154 @@ pa_scene:
         cmpw rr0, #pa_pool + P_SIZE * PA_MAX
         br nz, .clr
         mov pa_alive, r2
+        movw rr0, #pa_em
+.clre:  mov (rr0)+, r2
+        cmpw rr0, #pa_em + EM_SIZE * EM_MAX
+        br nz, .clre
         movw rr0, #PA_SEED
         movw pa_rng, rr0
         pop r2
         popw rr0
         ret
 
-; PART (op_part, engine.s): r7 = which, r9 = the effect, rr0 and rr2 = the place in the world
-; (0 and 1: a burst there). Keeps r5, r6, rr12 and rr14.
+; PART (op_part, engine.s; vm.s, OP_PART): r7 = which, r9 = the effect, rr0 and rr2 = the
+; place in the world (0, 1, 3 and 4), rr10 = the actor (1, 4 and 6). Keeps r5, r6, rr12, rr14.
 pa_op:
         cmp r7, #2
-        br nc, .out
-        call pa_burst
-.out:   ret
+        jmp c, pa_burst
+        br z, .touch
+        cmp r7, #5
+        br z, pa_stop
+        cmp r7, #6
+        br z, pa_stop
+        cmp r7, #7
+        jmp nz, pa_emit
+        movw rr0, #0            ; weather: its effect starts at the view's top, wherever it is
+        movw rr2, #0
+        jmp pa_emit
+.touch: movw rr2, #pa_tx        ; the middle of the cell last touched, moved by the camera
+        mov r0, touch_col
+        add r3, r0
+        adc r2, #0
+        mov r1, @rr2
+        clr r0
+        movw rr2, cam_x
+        addw rr0, rr2
+        pushw rr0
+        mov r1, touch_row       ; rows of 16
+        swap r1
+        add r1, #8
+        clr r0
+        movw rr2, cam_y
+        addw rr0, rr2
+        movw rr2, rr0
+        popw rr0
+        jmp pa_burst
+
+; Stop the emitters of effect r9 ($FF: of any), all of them or (r7 = 6) those following the
+; actor at rr10. Uses rr0-rr2, r4, r9 and rr10.
+pa_stop:
+        movw rr2, rr10
+        inc r9                  ; as EM_FX; 0: any
+        movw rr10, #pa_em
+        mov r4, #EM_MAX
+.e:     cmp r9, #0
+        br z, .any
+        mov r0, EM_FX(rr10)
+        cmp r0, r9
+        br nz, .next
+.any:   cmp r7, #6
+        br nz, .stop
+        movw rr0, EM_ACT(rr10)
+        cmpw rr0, rr2
+        br nz, .next
+.stop:  clr r0
+        mov EM_FX(rr10), r0
+.next:  addw rr10, #EM_SIZE
+        dbnz r4, .e
+        ret
+
+; remove_actor: the emitters following the actor at rr10 stop. Uses r4, r7 and r9.
+pa_gone:
+        pushw rr0
+        pushw rr2
+        pushw rr10
+        mov r9, #$FF
+        mov r7, #6
+        call pa_stop
+        popw rr10
+        popw rr2
+        popw rr0
+        ret
+
+; Start an emitter of effect r9 at world rr0, rr2; following the actor at rr10 if r7 is 4. One
+; already there (the same effect, actor and place) starts again; with none free, nothing.
+pa_emit:
+        push r6
+        movw pa_y, rr2
+        movw pa_x, rr0
+        movw rr2, #0
+        cmp r7, #4
+        br nz, .act
+        mov r2, A_XH(rr10)      ; its place from the actor's
+        mov r3, A_X(rr10)
+        subw rr0, rr2
+        movw pa_x, rr0
+        movw rr0, pa_y
+        mov r2, A_YH(rr10)
+        mov r3, A_Y(rr10)
+        subw rr0, rr2
+        movw pa_y, rr0
+        movw rr2, rr10
+.act:   movw pa_dr, rr2
+        inc r9
+        movw rr6, #0            ; a free one, if there is
+        movw rr10, #pa_em
+        mov r4, #EM_MAX
+.s:     mov r0, EM_FX(rr10)
+        cmp r0, #0
+        br z, .free
+        cmp r0, r9
+        br nz, .n
+        movw rr0, EM_ACT(rr10)
+        movw rr2, pa_dr
+        cmpw rr0, rr2
+        br nz, .n
+        movw rr0, EM_X(rr10)
+        movw rr2, pa_x
+        cmpw rr0, rr2
+        br nz, .n
+        movw rr0, EM_Y(rr10)
+        movw rr2, pa_y
+        cmpw rr0, rr2
+        br z, .have
+        br .n
+.free:  cmpw rr6, #0
+        br nz, .n
+        movw rr6, rr10
+.n:     addw rr10, #EM_SIZE
+        dbnz r4, .s
+        movw rr10, rr6
+        cmpw rr10, #0
+        br z, .out
+.have:  mov r0, r9
+        mov EM_FX(rr10), r0
+        movw rr0, pa_dr
+        movw EM_ACT(rr10), rr0
+        movw rr0, pa_x
+        movw EM_X(rr10), rr0
+        movw rr0, pa_y
+        movw EM_Y(rr10), rr0
+        mov r0, #1              ; its first burst at the next tick
+        mov EM_T(rr10), r0
+        pushw rr12
+        dec r9
+        call fx_ptr
+        movw rr0, PE_TOTAL(rr12)
+        movw EM_LEFT(rr10), rr0
+        popw rr12
+.out:   pop r6
+        ret
 
 ; A burst of effect r9 at world rr0, rr2: its PE_COUNT particles, each in a free record; with
 ; none free, the rest are dropped (pa_drop).
@@ -82,13 +228,18 @@ pa_burst:
         mov r4, r9
         mov pa_fxn, r4
         call fx_ptr
-        movw pa_y, rr2          ; (add_signed uses r3)
-        mov r4, PE_DX(rr12)
-        call add_signed
+        mov r4, PE_FLAGS(rr12)
+        bbc r4, #4, .at         ; PF_TOP: from the view's top-left
+        call pa_top
+        movw rr2, rr0
+        movw rr0, cam_x
+.at:    movw pa_y, rr2
+        movw rr2, PE_DX(rr12)
+        addw rr0, rr2
         movw pa_x, rr0
         movw rr0, pa_y
-        mov r4, PE_DY(rr12)
-        call add_signed
+        movw rr2, PE_DY(rr12)
+        addw rr0, rr2
         movw pa_y, rr0
         mov r0, PE_COUNT(rr12)
         mov pa_n, r0
@@ -112,6 +263,12 @@ pa_burst:
         popw rr10
         ret
 
+; rr0 = the world row at the view's top. Uses nothing else.
+pa_top: movw rr0, cam_y
+        add r1, view_y0
+        adc r0, #0
+        ret
+
 ; rr10 = a free record, carry clear; or carry set if there is none.
 pa_free:
         movw rr10, #pa_pool
@@ -127,10 +284,39 @@ pa_free:
         ret
 
 ; A particle of the effect at rr12 (pa_fxn) at pa_x, pa_y, in the record at rr10 (its
-; rectangles are left for pa_restore). Three random bytes, in this order: its life, its
-; direction, its speed.
+; rectangles are left for pa_restore). Its random bytes, in this order: where in the box, across
+; and down, if the effect has one; then its life, its direction, its speed.
 pa_make:
-        call pa_rand            ; life = PE_LIFE + (rnd * (PE_LSPAN + 1)) >> 8
+        movw rr0, pa_x
+        mov P_XH(rr10), r0
+        mov P_XL(rr10), r1
+        movw rr0, pa_y
+        mov P_YH(rr10), r0
+        mov P_YL(rr10), r1
+        movw rr2, PE_W(rr12)    ; r2 = the box's w, r3 = its h
+        cmpw rr2, #0
+        br z, .life
+        call pa_rand            ; x += (rnd * w) >> 8
+        clr r8
+        mov r9, r1
+        mult rr8, r2
+        mov r0, P_XL(rr10)
+        add r0, r8
+        mov P_XL(rr10), r0
+        mov r0, P_XH(rr10)
+        adc r0, #0
+        mov P_XH(rr10), r0
+        call pa_rand            ; y += (rnd * h) >> 8
+        clr r8
+        mov r9, r1
+        mult rr8, r3
+        mov r0, P_YL(rr10)
+        add r0, r8
+        mov P_YL(rr10), r0
+        mov r0, P_YH(rr10)
+        adc r0, #0
+        mov P_YH(rr10), r0
+.life:  call pa_rand            ; life = PE_LIFE + (rnd * (PE_LSPAN + 1)) >> 8
         mov r0, PE_LSPAN(rr12)
         inc r0
         clr r8
@@ -147,12 +333,6 @@ pa_make:
         mov P_YF(rr10), r0
         mov r0, PE_FT(rr12)
         mov P_FT(rr10), r0
-        movw rr0, pa_x
-        mov P_XH(rr10), r0
-        mov P_XL(rr10), r1
-        movw rr0, pa_y
-        mov P_YH(rr10), r0
-        mov P_YL(rr10), r1
         call pa_rand            ; direction = PE_DIR + (rnd * (2 * PE_SPREAD + 1)) >> 8 - PE_SPREAD
         mov r0, PE_SPREAD(rr12)
         mov r2, r0
@@ -236,12 +416,21 @@ fx_ptr: clr r12
         ret
 
 ; One tick (update): every particle alive moves, unless the game is paused or the text box is
-; open and its effect doesn't run through them. pa_alive counts them again.
+; open and its effect doesn't run through them. pa_alive counts them again. Then the emitters,
+; held the same way. The collision grid is at MMU4 (update).
 pa_tick:
         push r5
         push r6
         pushw rr10
         pushw rr12
+        clr r1
+        mov r0, menu_open
+        cmp r0, #2
+        br nz, .text
+        inc r1
+.text:  mov r0, text_open
+        or r1, r0
+        mov pa_held, r1
         clr r6
         movw rr10, #pa_pool
         mov r5, #PA_MAX
@@ -251,14 +440,11 @@ pa_tick:
         mov r0, P_FX(rr10)
         mov r9, r0
         call fx_ptr
-        mov r0, PE_FLAGS(rr12)
-        bbs r0, #3, .run        ; PF_RUN
-        mov r0, menu_open
-        cmp r0, #2
-        br z, .alive
-        mov r0, text_open
+        mov r0, pa_held
         cmp r0, #0
-        br nz, .alive
+        br z, .run
+        mov r0, PE_FLAGS(rr12)
+        bbc r0, #3, .alive      ; PF_RUN
 .run:   mov r0, P_LIFE(rr10)
         dec r0
         mov P_LIFE(rr10), r0
@@ -272,13 +458,75 @@ pa_tick:
         dec r5
         br nz, .p
         mov pa_alive, r6
+        movw rr10, #pa_em
+        mov r5, #EM_MAX
+.e:     mov r0, EM_FX(rr10)
+        cmp r0, #0
+        br z, .enext
+        call pa_emitter
+.enext: addw rr10, #EM_SIZE
+        dbnz r5, .e
         popw rr12
         popw rr10
         pop r6
         pop r5
         ret
 
-; Move the particle at rr10 (its effect at rr12) a tick: drag, gravity, the move, its frame.
+; A tick of the emitter at rr10: a burst when its time comes. It stops when its bursts run out
+; or its actor is gone, and waits while its actor is hidden. Keeps r5 and rr10.
+pa_emitter:
+        mov r0, EM_FX(rr10)
+        dec r0
+        mov r9, r0
+        call fx_ptr
+        mov r0, pa_held
+        cmp r0, #0
+        br z, .run
+        mov r0, PE_FLAGS(rr12)
+        bbc r0, #3, .out        ; PF_RUN
+.run:   movw rr8, EM_ACT(rr10)
+        cmpw rr8, #0
+        br z, .time
+        mov r0, A_FLAGS(rr8)
+        bbc r0, #0, .end        ; F_ACTIVE
+        bbc r0, #1, .out        ; F_VISIBLE
+.time:  mov r0, EM_T(rr10)
+        dec r0
+        mov EM_T(rr10), r0
+        br nz, .out
+        mov r0, PE_EVERY(rr12)
+        mov EM_T(rr10), r0
+        movw rr2, EM_X(rr10)
+        cmpw rr8, #0
+        br z, .x
+        mov r0, A_XH(rr8)
+        mov r1, A_X(rr8)
+        addw rr2, rr0
+.x:     pushw rr2
+        movw rr2, EM_Y(rr10)
+        cmpw rr8, #0
+        br z, .y
+        mov r0, A_YH(rr8)
+        mov r1, A_Y(rr8)
+        addw rr2, rr0
+.y:     popw rr0
+        mov r4, EM_FX(rr10)
+        dec r4
+        mov r9, r4
+        call pa_burst
+        movw rr0, EM_LEFT(rr10)
+        cmpw rr0, #0            ; for ever
+        br z, .out
+        decw rr0
+        movw EM_LEFT(rr10), rr0
+        cmpw rr0, #0
+        br nz, .out
+.end:   clr r0
+        mov EM_FX(rr10), r0
+.out:   ret
+
+; Move the particle at rr10 (its effect at rr12) a tick: drag, gravity, the move across, then
+; down (turning back at a wall, each way of its own), and its frame.
 pa_move:
         mov r4, PE_DRAG(rr12)
         cmp r4, #0
@@ -293,42 +541,78 @@ pa_move:
         movw rr2, PE_GRAV(rr12)
         addw rr0, rr2
         movw P_VY(rr10), rr0
-        movw rr0, P_VX(rr10)    ; across: x (24 bits) + vx
-        clr r2
-        bbc r0, #7, .xs
-        com r2
-.xs:    mov r3, P_XF(rr10)
-        add r3, r1
-        mov P_XF(rr10), r3
-        mov r3, P_XL(rr10)
-        adc r3, r0
-        mov P_XL(rr10), r3
-        mov r3, P_XH(rr10)
-        adc r3, r2
-        mov P_XH(rr10), r3
-        movw rr0, P_VY(rr10)    ; down
-        clr r2
-        bbc r0, #7, .ys
-        com r2
-.ys:    mov r3, P_YF(rr10)
-        add r3, r1
-        mov P_YF(rr10), r3
-        mov r3, P_YL(rr10)
-        adc r3, r0
-        mov P_YL(rr10), r3
-        mov r3, P_YH(rr10)
-        adc r3, r2
-        mov P_YH(rr10), r3
-        mov r0, P_XH(rr10)      ; out of the scene (left or above it too: unsigned): it ends
+        movw rr8, rr10          ; across
+        addw rr8, #P_XH
+        movw rr0, P_VX(rr10)
+        call pa_add
+        mov r4, PE_FLAGS(rr12)
+        bbc r4, #1, .top        ; PF_BOUNCE
+        call pa_solid
+        br nz, .top
+        movw rr0, P_VX(rr10)
+        call pa_neg
+        movw P_VX(rr10), rr0
+        movw rr8, rr10
+        addw rr8, #P_XH
+        call pa_add             ; back where it was
+.top:   mov r4, PE_FLAGS(rr12)
+        bbc r4, #4, .down       ; PF_TOP: round the view's sides
+        mov r0, P_XH(rr10)
+        mov r1, P_XL(rr10)
+        movw rr2, cam_x
+        subw rr0, rr2
+        movw rr2, #SCREEN_W
+        bbs r0, #7, .round
+        cmpw rr0, #SCREEN_W
+        br c, .down
+        movw rr2, #0 - SCREEN_W
+.round: mov r0, P_XH(rr10)
+        mov r1, P_XL(rr10)
+        addw rr0, rr2
+        mov P_XH(rr10), r0
+        mov P_XL(rr10), r1
+.down:  movw rr8, rr10
+        addw rr8, #P_YH
+        movw rr0, P_VY(rr10)
+        call pa_add
+        mov r4, PE_FLAGS(rr12)
+        and r4, #PF_STOP | PF_BOUNCE
+        br z, .low
+        call pa_solid
+        br nz, .low
+        mov r4, PE_FLAGS(rr12)
+        bbc r4, #0, .back
+        jmp .gone               ; PF_STOP
+.back:
+        movw rr0, P_VY(rr10)
+        call pa_neg
+        movw P_VY(rr10), rr0
+        movw rr8, rr10
+        addw rr8, #P_YH
+        call pa_add
+.low:   mov r4, PE_FLAGS(rr12)
+        bbc r4, #4, .in         ; PF_TOP: below the view it ends
+        call pa_top
+        movw rr2, rr0
+        mov r0, P_YH(rr10)
+        mov r1, P_YL(rr10)
+        subw rr0, rr2
+        bbs r0, #7, .in
+        cmp r0, #0
+        jmp nz, .gone
+        mov r2, view_h
+        cmp r1, r2
+        jmp nc, .gone
+.in:    mov r0, P_XH(rr10)      ; out of the scene (left or above it too: unsigned): it ends
         mov r1, P_XL(rr10)
         movw rr2, scene_w
         cmpw rr0, rr2
-        br nc, .out
+        jmp nc, .gone
         mov r0, P_YH(rr10)
         mov r1, P_YL(rr10)
         movw rr2, scene_h
         cmpw rr0, rr2
-        br nc, .out
+        jmp nc, .gone
         mov r0, P_FT(rr10)      ; its frame: the next after PE_FT ticks, the last kept
         dec r0
         br nz, .ft
@@ -341,8 +625,56 @@ pa_move:
 .last:  mov r0, PE_FT(rr12)
 .ft:    mov P_FT(rr10), r0
         ret
-.out:   clr r0
+.gone:  clr r0
         mov P_LIFE(rr10), r0
+        ret
+
+; The 24 bits at rr8 += rr0, signed. Uses r2 and r3.
+pa_add: clr r2
+        bbc r0, #7, .p
+        com r2
+.p:     mov r3, 2(rr8)
+        add r3, r1
+        mov 2(rr8), r3
+        mov r3, 1(rr8)
+        adc r3, r0
+        mov 1(rr8), r3
+        mov r3, 0(rr8)
+        adc r3, r2
+        mov 0(rr8), r3
+        ret
+
+; rr0 = -rr0.
+pa_neg: com r0
+        com r1
+        incw rr0
+        ret
+
+; Z set if the particle at rr10 is in a solid cell of the scene. Uses rr0-rr2 and rr8.
+pa_solid:
+        mov r0, P_YH(rr10)
+        mov r1, P_YL(rr10)
+        movw rr2, scene_h
+        cmpw rr0, rr2
+        br nc, .no
+        call div8
+        push r1
+        mov r0, P_XH(rr10)
+        mov r1, P_XL(rr10)
+        movw rr2, scene_w
+        cmpw rr0, rr2
+        br nc, .nox
+        call div8
+        mov r2, r1              ; the column
+        pop r1                  ; and the row
+        pushw rr12
+        call cell_at
+        popw rr12
+        cmp r0, #CELL_SOLID
+        ret
+.nox:   pop r1
+.no:    mov r0, #CELL_SOLID + 1
+        cmp r0, #CELL_SOLID
         ret
 
 ; rr0 -= rr0 >> r4 (arithmetic). Uses rr2 and r7.
@@ -555,5 +887,8 @@ pa_vx:  .db 0, 25, 49, 71, 90, 106, 117, 125, 127, 125, 117, 106, 90, 71, 49, 25
         .db 0, -25, -49, -71, -90, -106, -117, -125, -127, -125, -117, -106, -90, -71, -49, -25
 pa_vy:  .db -127, -125, -117, -106, -90, -71, -49, -25, 0, 25, 49, 71, 90, 106, 117, 125
         .db 127, 125, 117, 106, 90, 71, 49, 25, 0, -25, -49, -71, -90, -106, -117, -125
+
+; The touch columns' middles (menu.s, touch_x, are their left edges).
+pa_tx:  .db 8, 23, 39, 54, 69, 85, 100, 116, 131, 146, 162, 177, 192
 
 particles_end:

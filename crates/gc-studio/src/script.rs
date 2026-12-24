@@ -116,6 +116,8 @@ pub struct Gen<'a> {
     pub particles: bool,
     /// The particle effects' ids, numbered (PART's operand).
     pub effects: HashMap<String, u8>,
+    /// Those that start along the top of the view (a scene's weather).
+    pub falling: HashSet<String>,
     /// Said when using an object fits none of its Use table.
     pub use_text: String,
     /// Each kind of collectable's numbers (project.rs, expand_collectables).
@@ -179,6 +181,7 @@ impl<'a> Gen<'a> {
             link: false,
             particles: false,
             effects: HashMap::new(),
+            falling: HashSet::new(),
             use_text: String::new(),
             collectables: BTreeMap::new(),
             hud_ids: HashMap::new(),
@@ -889,26 +892,29 @@ impl Sc<'_, '_, '_> {
                 self.b((3 + player).to_string());
             }
             "particles.burst" => {
-                // PART 0 (a point: x and y on the stack) or 1 (an actor's middle), then the
-                // effect (engine/particles.s, pa_op).
+                let fx = self.effect(&e.req("effect")?)?;
+                match e.opt_str("at")? {
+                    Some("touch") => self.part(2, &fx, None),
+                    Some(a) => return Err(e.err(format!("at \"{a}\" is touch"))),
+                    None => self.part_at(e, 0, &fx)?,
+                }
+            }
+            "particles.emit" => {
+                let fx = self.effect(&e.req("effect")?)?;
+                self.part_at(e, 3, &fx)?;
+            }
+            "particles.stop" => {
                 self.g.particles = true;
-                let f = e.req("effect")?;
-                let id = f.str()?;
-                let Some(&fx) = self.g.effects.get(id) else {
-                    return Err(f.err(format!("there is no particle effect \"{id}\"")));
+                let fx = match e.get("effect") {
+                    Some(f) => self.effect(&f)?,
+                    None => "$FF".to_owned(),
                 };
-                if let Some(a) = e.get("actor") {
-                    let a = self.actor(&a)?;
-                    self.op("PART", 0);
-                    self.b("1");
-                    self.b(fx.to_string());
-                    self.b(a);
-                } else {
-                    self.expr(&e.req("x")?)?;
-                    self.expr(&e.req("y")?)?;
-                    self.op("PART", -2);
-                    self.b("0");
-                    self.b(fx.to_string());
+                match e.get("actor") {
+                    Some(a) => {
+                        let a = self.actor(&a)?;
+                        self.part(6, &fx, Some(a));
+                    }
+                    None => self.part(5, &fx, None),
                 }
             }
             "hud.show" | "hud.hide" => {
@@ -1451,6 +1457,36 @@ impl Sc<'_, '_, '_> {
                 _ => return Err(n.err(format!("\"{id}\" is not an actor"))),
             },
         })
+    }
+
+    /// A particle effect's number (PART's operand): the game has particles.
+    fn effect(&mut self, n: &N) -> Result<String, String> {
+        self.g.particles = true;
+        let id = n.str()?;
+        self.g.effects.get(id).map(u8::to_string).ok_or_else(|| n.err(format!("there is no particle effect \"{id}\"")))
+    }
+
+    /// PART (engine/vm.s): which, the effect, and an actor for those that take one.
+    fn part(&mut self, which: u8, fx: &str, actor: Option<&str>) {
+        self.op("PART", if which == 0 || which == 3 { -2 } else { 0 });
+        self.b(which.to_string());
+        self.b(fx.to_owned());
+        if let Some(a) = actor {
+            self.b(a.to_owned());
+        }
+    }
+
+    /// PART `which` at the event's x and y, or the one after it at its actor.
+    fn part_at(&mut self, e: &N, which: u8, fx: &str) -> Result<(), String> {
+        if let Some(a) = e.get("actor") {
+            let a = self.actor(&a)?;
+            self.part(which + 1, fx, Some(a));
+        } else {
+            self.expr(&e.req("x")?)?;
+            self.expr(&e.req("y")?)?;
+            self.part(which, fx, None);
+        }
+        Ok(())
     }
 
     /// The speed an actor has before scripts change it (8.8): its scene's, or the player's.

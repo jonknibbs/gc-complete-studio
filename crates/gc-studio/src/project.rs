@@ -329,6 +329,8 @@ pub struct Scene {
     pub init: Option<Script>,
     /// `showName`: printing the scene's name as it starts, before `init` (a text.print).
     pub show_name: Option<Script>,
+    /// `weather`: the particle effect an emitter makes from the scene's start.
+    pub weather: Option<String>,
     pub update: Option<Script>,
     pub kind: SceneKind,
     pub touch_regions: Vec<TouchRegion>,
@@ -1805,6 +1807,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
         areas,
         init: slot("init"),
         show_name,
+        weather: n.opt_str("weather")?.map(str::to_owned),
         update: slot("update"),
         kind,
         touch_regions,

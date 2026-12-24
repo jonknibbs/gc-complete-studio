@@ -12,6 +12,9 @@ pub const PA_SEED: u16 = 0xACE1;
 /// The particle pool's RAM (engine/ram.s pa_pool), a record of P_SIZE bytes a particle.
 pub const POOL: u16 = 0xF400;
 pub const P_SIZE: u16 = 20;
+/// Emitters at once (engine/ram.s EM_MAX), a record of EM_SIZE bytes each at pa_em.
+pub const EM_MAX: usize = 4;
+pub const EM_SIZE: u16 = 10;
 /// The most frames the effects of a game have together (a frame is a byte in pa_fx).
 pub const MAX_FRAMES: usize = 256;
 
@@ -26,7 +29,19 @@ pub const VY: [i8; 32] = [
     25, 0, -25, -49, -71, -90, -106, -117, -125,
 ];
 
-/// What a particle does at a wall.
+/// Where an effect's particles start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum From {
+    /// The point, or the actor's middle.
+    Point,
+    /// Anywhere in a box this wide and high around it.
+    Box(u8, u8),
+    /// Anywhere along the top of the camera's view (weather), which they keep to: round from
+    /// one side to the other as the camera moves, and gone below it.
+    Top,
+}
+
+/// What a particle does at a wall (a solid cell of the scene's collision).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Walls {
     Pass = 0,
@@ -39,6 +54,18 @@ pub enum Walls {
 pub enum Shape {
     /// A square of one shade (0 white to 3 black), 1-8 pixels, drawn by the engine.
     Square { shade: u8, size: u8 },
+}
+
+impl Effect {
+    /// The box they start in: its top-left from the point (or the view's), and its size.
+    pub fn start(&self) -> (i16, i16, u8, u8) {
+        let (dx, dy) = (self.dx as i16, self.dy as i16);
+        match self.from {
+            From::Point => (dx, dy, 0, 0),
+            From::Box(w, h) => (dx - (w / 2) as i16, dy - (h / 2) as i16, w, h),
+            From::Top => (dx, dy, 200, 0),
+        }
+    }
 }
 
 impl Shape {
@@ -56,7 +83,11 @@ pub struct Effect {
     pub id: String,
     /// Particles a burst makes.
     pub burst: u8,
-    /// Where they start, from the point or the actor's middle.
+    /// An emitter's: ticks from a burst to the next, and its bursts in all (0: for ever).
+    pub every: u8,
+    pub count: u16,
+    /// Where they start, moved by dx and dy.
+    pub from: From,
     pub dx: i8,
     pub dy: i8,
     /// 0-31 (0 up, 8 right), and the directions either side picked from (0-32).
@@ -126,16 +157,23 @@ pub fn load(file: &str, n: &N) -> Result<Effect, String> {
     if frames.is_empty() {
         return Err(shape.err("an effect has a frame at least"));
     }
-    let from = n.get("from");
-    let (dx, dy) = match &from {
+    let (from, dx, dy) = match n.get("from") {
         Some(f) => {
+            let side = |k: &str| f.opt_int_in(k, 1, 255);
             let kind = f.opt_str("kind")?.unwrap_or("point");
-            if kind != "point" {
-                return Err(f.err(format!("\"{kind}\": a burst starts at a point (box and top come with emitters)")));
+            let (w, h) = (side("w")?, side("h")?);
+            if kind != "box" && (w.is_some() || h.is_some()) {
+                return Err(f.err("w and h are a box's (\"kind\": \"box\")"));
             }
-            (f.opt_int_in("dx", -128, 127)?.unwrap_or(0) as i8, f.opt_int_in("dy", -128, 127)?.unwrap_or(0) as i8)
+            let from = match kind {
+                "point" => From::Point,
+                "box" => From::Box(w.unwrap_or(16) as u8, h.unwrap_or(16) as u8),
+                "top" => From::Top,
+                k => return Err(f.err(format!("kind \"{k}\" is point, box or top"))),
+            };
+            (from, f.opt_int_in("dx", -128, 127)?.unwrap_or(0) as i8, f.opt_int_in("dy", -128, 127)?.unwrap_or(0) as i8)
         }
-        None => (0, 0),
+        None => (From::Point, 0, 0),
     };
     let speed = match n.get("speed") {
         Some(s) => range(&s, |x| fixed(x, 0.0, 16.0).map(|v| v as u16))?,
@@ -165,6 +203,9 @@ pub fn load(file: &str, n: &N) -> Result<Effect, String> {
         file: file.to_owned(),
         id: n.req("id")?.str()?.to_owned(),
         burst: n.opt_int_in("burst", 1, PA_MAX as i64)?.unwrap_or(1) as u8,
+        every: n.opt_int_in("every", 1, 255)?.unwrap_or(10) as u8,
+        count: n.opt_int_in("count", 0, 65535)?.unwrap_or(0) as u16,
+        from,
         dx,
         dy,
         direction: n.opt_int_in("direction", 0, 31)?.unwrap_or(0) as u8,
@@ -190,12 +231,11 @@ pub fn tables(effects: &[Effect]) -> String {
     let mut s = String::from("pa_fx:\n");
     let mut first = 0usize;
     for e in effects {
-        let flags = e.walls as u8 | if e.behind { 4 } else { 0 } | if e.run { 8 } else { 0 };
+        let flags = e.walls as u8 | if e.behind { 4 } else { 0 } | if e.run { 8 } else { 0 } | if e.from == From::Top { 16 } else { 0 };
+        let (dx, dy, w, h) = e.start();
         s.push_str(&format!(
-            "        .db {}, {}, {}, {}, {}  ; {}\n        .dw ${:04X}, ${:04X}, ${:04X}\n        .db {}, {}, {}, {}, {}, {}, {}\n",
+            "        .db {}, {}, {}  ; {}\n        .dw ${:04X}, ${:04X}, ${:04X}\n        .db {}, {}, {}, {}, {}, {}, {}\n        .dw ${:04X}, ${:04X}\n        .db {w}, {h}, {}\n        .dw {}\n",
             e.burst,
-            e.dx as u8,
-            e.dy as u8,
             e.direction,
             e.spread,
             e.id,
@@ -209,6 +249,10 @@ pub fn tables(effects: &[Effect]) -> String {
             e.frames.len(),
             e.ticks,
             first,
+            dx as u16,
+            dy as u16,
+            e.every,
+            e.count,
         ));
         first += e.frames.len();
     }
@@ -254,17 +298,50 @@ impl Particle {
     }
 }
 
-/// The engine's particles: the pool and its generator.
+/// An emitter, as the engine keeps it (engine/ram.s, EM_*), but for its actor: whoever runs
+/// the model moves it (`x`, `y`) to where the actor's middle is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Emitter {
+    pub fx: u8,
+    pub x: u16,
+    pub y: u16,
+    /// Ticks to its next burst.
+    pub timer: u8,
+    /// Bursts left (0: for ever).
+    pub left: u16,
+}
+
+/// The scene the particles are in: its size in pixels, its collision grid (a cell each 8
+/// pixels, 1 solid), and the camera's view of it (its left, its top and its height).
+#[derive(Debug, Clone, Copy)]
+pub struct Place<'a> {
+    pub w: u16,
+    pub h: u16,
+    pub grid: &'a [u8],
+    pub view_x: u16,
+    pub view_y: u16,
+    pub view_h: u8,
+}
+
+impl Place<'_> {
+    /// Whether the cell at a pixel is solid (pa_solid); outside the scene nothing is.
+    fn solid(&self, (x, y): (u16, u16)) -> bool {
+        x < self.w && y < self.h && self.grid.get((y / 8) as usize * (self.w / 8) as usize + (x / 8) as usize) == Some(&1)
+    }
+}
+
+/// The engine's particles: the pool, the emitters and the generator.
 #[derive(Debug, Clone)]
 pub struct Pool {
     pub p: [Particle; PA_MAX],
+    pub em: [Option<Emitter>; EM_MAX],
     pub rng: u16,
     pub drop: u16,
 }
 
 impl Default for Pool {
     fn default() -> Self {
-        Pool { p: [Particle::default(); PA_MAX], rng: PA_SEED, drop: 0 }
+        Pool { p: [Particle::default(); PA_MAX], em: [None; EM_MAX], rng: PA_SEED, drop: 0 }
     }
 }
 
@@ -292,15 +369,21 @@ impl Pool {
     }
 
     /// A burst of effect `fx` at world (x, y) (pa_burst).
-    pub fn burst(&mut self, effects: &[Effect], fx: usize, x: u16, y: u16) {
+    pub fn burst(&mut self, effects: &[Effect], fx: usize, x: u16, y: u16, at: &Place) {
         let e = &effects[fx];
-        let x = x.wrapping_add(e.dx as i16 as u16);
-        let y = y.wrapping_add(e.dy as i16 as u16);
+        let (x, y) = if e.from == From::Top { (at.view_x, at.view_y) } else { (x, y) };
+        let (dx, dy, w, h) = e.start();
+        let (x0, y0) = (x.wrapping_add(dx as u16), y.wrapping_add(dy as u16));
         for _ in 0..e.burst {
             let Some(i) = self.p.iter().position(|p| p.life == 0) else {
                 self.drop = self.drop.wrapping_add(1);
                 continue;
             };
+            let (mut x, mut y) = (x0, y0);
+            if (w, h) != (0, 0) {
+                x = x.wrapping_add((self.rand() as u16 * w as u16) >> 8);
+                y = y.wrapping_add((self.rand() as u16 * h as u16) >> 8);
+            }
             let r = self.rand() as u16;
             let life = e.life.0.wrapping_add(((r * (e.life.1 - e.life.0) as u16 + r) >> 8) as u8);
             let r = self.rand() as u16;
@@ -322,9 +405,26 @@ impl Pool {
         }
     }
 
-    /// One tick (pa_tick) in a scene `w` by `h` pixels; `held`: the game is paused or the
-    /// text box is open.
-    pub fn tick(&mut self, effects: &[Effect], w: u16, h: u16, held: bool) {
+    /// Start an emitter of effect `fx` at world (x, y) (pa_emit): one already there starts
+    /// again, and with none free nothing does. Its first burst is at the next tick.
+    pub fn emit(&mut self, effects: &[Effect], fx: usize, x: u16, y: u16) {
+        let same = |e: &Option<Emitter>| e.is_some_and(|e| (e.fx as usize, e.x, e.y) == (fx, x, y));
+        if let Some(i) = self.em.iter().position(same).or_else(|| self.em.iter().position(Option::is_none)) {
+            self.em[i] = Some(Emitter { fx: fx as u8, x, y, timer: 1, left: effects[fx].count });
+        }
+    }
+
+    /// Stop the emitters of effect `fx`, or all (pa_stop).
+    pub fn stop(&mut self, fx: Option<usize>) {
+        for e in &mut self.em {
+            if e.is_some_and(|e| fx.is_none_or(|fx| fx == e.fx as usize)) {
+                *e = None;
+            }
+        }
+    }
+
+    /// One tick (pa_tick); `held`: the game is paused or the text box is open.
+    pub fn tick(&mut self, effects: &[Effect], at: &Place, held: bool) {
         for p in &mut self.p {
             if p.life == 0 {
                 continue;
@@ -342,10 +442,32 @@ impl Pool {
                 p.vy = p.vy.wrapping_sub(p.vy >> e.drag);
             }
             p.vy = p.vy.wrapping_add(e.gravity);
-            p.x = (p.x.wrapping_add(p.vx as i32 as u32)) & 0xFF_FFFF;
-            p.y = (p.y.wrapping_add(p.vy as i32 as u32)) & 0xFF_FFFF;
+            let add = |a: u32, v: i16| a.wrapping_add(v as i32 as u32) & 0xFF_FFFF;
+            p.x = add(p.x, p.vx);
+            if e.walls == Walls::Bounce && at.solid(p.pos()) {
+                p.vx = p.vx.wrapping_neg();
+                p.x = add(p.x, p.vx);
+            }
+            if e.from == From::Top {
+                let across = p.pos().0.wrapping_sub(at.view_x) as i16;
+                if across < 0 {
+                    p.x = p.x.wrapping_add(200 << 8) & 0xFF_FFFF;
+                } else if across >= 200 {
+                    p.x = p.x.wrapping_sub(200 << 8) & 0xFF_FFFF;
+                }
+            }
+            p.y = add(p.y, p.vy);
+            if e.walls != Walls::Pass && at.solid(p.pos()) {
+                if e.walls == Walls::Stop {
+                    p.life = 0;
+                    continue;
+                }
+                p.vy = p.vy.wrapping_neg();
+                p.y = add(p.y, p.vy);
+            }
             let (px, py) = p.pos();
-            if px >= w || py >= h {
+            let below = e.from == From::Top && py.wrapping_sub(at.view_y) as i16 >= at.view_h as i16;
+            if below || px >= at.w || py >= at.h {
                 p.life = 0;
                 continue;
             }
@@ -356,6 +478,24 @@ impl Pool {
                 }
                 p.ft = e.ticks;
             }
+        }
+        for i in 0..EM_MAX {
+            let Some(mut em) = self.em[i] else { continue };
+            let e = &effects[em.fx as usize];
+            if held && !e.run {
+                continue;
+            }
+            em.timer -= 1;
+            if em.timer == 0 {
+                em.timer = e.every;
+                self.burst(effects, em.fx as usize, em.x, em.y, at);
+                if em.left == 1 {
+                    self.em[i] = None;
+                    continue;
+                }
+                em.left = em.left.saturating_sub(1);
+            }
+            self.em[i] = Some(em);
         }
     }
 }

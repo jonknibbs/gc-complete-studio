@@ -106,6 +106,8 @@ fn the_compilers_copies_match_the_engine() {
         ("BOX_H", engine::BOX_H as i64),
         ("PA_MAX", gc_studio::particles::PA_MAX as i64),
         ("P_SIZE", gc_studio::particles::P_SIZE as i64),
+        ("EM_MAX", gc_studio::particles::EM_MAX as i64),
+        ("EM_SIZE", gc_studio::particles::EM_SIZE as i64),
         ("PA_SEED", gc_studio::particles::PA_SEED as i64),
         ("TEXT_LINES", engine::TEXT_LINES as i64),
         ("TEXT_COLS", engine::TEXT_COLS as i64),
@@ -438,17 +440,37 @@ fn particle_game() -> Build {
 }
 
 /// Bytes of the particle bank's code (engine/particles.s, run at $6000 through MMU3): a
-/// memory bank of its own (8 KiB), shared with the effects' tables, its code kept to a quarter
-/// so emitters, weather and walls (milestone 2) and many effects have room.
-const PARTICLE_BANK_BUDGET: i64 = 2_048;
+/// memory bank of its own (8 KiB), shared with the effects' tables, its code kept to a
+/// third so many effects have room.
+const PARTICLE_BANK_BUDGET: i64 = 2_560;
 
 /// Bytes particles add to the engine's banks (op_part and the hooks) in a game with them.
-const PARTICLE_ENGINE_EXTRA: i64 = 192;
+const PARTICLE_ENGINE_EXTRA: i64 = 240;
+
+/// Link play and particles in one game: a bank each, and the drawing and logic they call still
+/// below $6000.
+#[test]
+fn link_play_and_particles_fit_together() {
+    let mut f = common::project(
+        r#"{ "id": "b", "type": "particles.burst", "effect": "fx_dot", "x": 10, "y": 10 },
+           { "id": "v", "type": "var.set", "var": "v_a", "value": { "engine": "link" } }"#,
+    );
+    f.0.insert(
+        "particles/dot.json".into(),
+        br#"{ "format": "gcs-particles", "version": 1, "id": "fx_dot", "name": "Dot", "shape": { "frames": [{ "shade": 3, "size": 1 }] } }"#.to_vec(),
+    );
+    let b = common::compiled(&f);
+    assert_ne!(at(&b, "pa_tick").0, at(&b, "lk_next").0);
+    for name in ["bg_blit", "dma_go", "clip", "under_box", "pt_mark", "add_signed", "pal_fx", "div8", "cell_at", "lk_next", "uart_irq"] {
+        let (bank, addr) = at(&b, name);
+        assert!(bank == "20" && addr < 0x6000, "{name} at {bank}:{addr:04X}");
+    }
+}
 
 /// The particle bank runs in place of bank $21 and is entered only through the farcalls of
 /// pa_boot (boot), pa_scene (scene_start), pa_tick (update), pa_forget, pa_restore and
-/// pa_draw (draw_page) and pa_op (op_part). It calls the engine only below $6000, at the
-/// drawing's routines, and names no other label of the engine's banks: an actor's middle,
+/// pa_draw (draw_page), pa_op (op_part) and pa_gone (remove_actor). It calls the engine only below $6000, at the
+/// drawing's and the collision grid's routines, and names no other label of the engine's banks: an actor's middle,
 /// which needs the sprites' table, is found in the engine (op_part). Its RAM is in F400-F57F.
 /// A game without particles has none of it.
 #[test]
@@ -459,11 +481,11 @@ fn the_particle_bank_is_apart_and_reaches_the_engine_only_below_6000() {
     let size = label(&b, "particles_end") - 0x6000;
     assert!(size <= PARTICLE_BANK_BUDGET, "the particle bank's code takes {size} bytes, over its budget of {PARTICLE_BANK_BUDGET}");
     assert_eq!(at(&b, "pa_fx").0, bank, "the effects are in the particle bank, which reads them");
-    for name in ["op_part", "update", "draw_page", "scene_start", "start", "bg_blit", "dma_go", "clip", "under_box", "pt_mark", "add_signed", "pal_fx"] {
+    for name in ["op_part", "update", "draw_page", "scene_start", "start", "bg_blit", "dma_go", "clip", "under_box", "pt_mark", "add_signed", "pal_fx", "div8", "cell_at", "remove_actor"] {
         let (bank, addr) = at(&b, name);
         assert!(bank == "20" && addr < 0x6000, "{name} at {bank}:{addr:04X} is below $6000");
     }
-    let called = names_outside(&b, "particles.s", &["add_signed", "clip", "under_box", "pt_mark", "bg_blit", "dma_go", "pal_fx"], &[]);
+    let called = names_outside(&b, "particles.s", &["add_signed", "clip", "under_box", "pt_mark", "bg_blit", "dma_go", "pal_fx", "div8", "cell_at"], &[]);
     assert!(called.contains(&"bg_blit".to_owned()) && called.contains(&"clip".to_owned()), "the check sees particles.s's names: {called:?}");
     assert!(label(&b, "pa_ram") >= 0xF400 && label(&b, "pa_end") <= 0xF580, "the particles' RAM is in F400-F57F");
     assert_eq!(label(&b, "pa_pool"), gc_studio::particles::POOL as i64, "the pool where gc_studio::particles reads it");

@@ -430,20 +430,32 @@ op_link:
         .endif
 
         .if PARTICLES
-; PART (particles): which, the effect, then 0: pop y, x (a burst there, in the world); 1: an
-; actor (a burst at its hitbox's middle, found here: actor_box reads the sprites' table; none
-; if it's gone). particles.s's pa_op does it.
+; PART (particles): which (vm.s, OP_PART), the effect, then for 0 and 3 pop y, x (in the
+; world), or for 1, 4 and 6 an actor: its hitbox's middle is found here (actor_box reads the
+; sprites' table), and nothing starts at one that's gone. particles.s's pa_op does the rest.
 op_part:
         mov r7, (rr12)+
         mov r0, (rr12)+
         push r0                 ; the effect
-        cmp r7, #1
-        br z, .actor
-        call vm_pop
+        cmp r7, #0
+        br z, .point
+        cmp r7, #3
+        br z, .point
+        cmp r7, #2
+        br z, .go
+        cmp r7, #5
+        br z, .go
+        cmp r7, #7
+        br z, .go
+        call vm_actor
+        cmp r7, #6
+        br z, .go
+        br .actor
+.point: call vm_pop
         movw rr2, rr0
         call vm_pop
         br .go
-.actor: call vm_actor
+.actor: push r7
         mov r0, A_FLAGS(rr10)
         bbc r0, #0, .none       ; F_ACTIVE
         call actor_box
@@ -460,11 +472,12 @@ op_part:
         srl r4
         add r1, r4
         adc r0, #0
-        mov r7, #1
+        pop r7
 .go:    pop r9
         farcall pa_op
         jmp vm_next
-.none:  pop r9
+.none:  pop r7
+        pop r9
         jmp vm_next
         .endif
 
@@ -2038,7 +2051,11 @@ remove_actor:
         cmp r2, #0
         br nz, .go
         ret
-.go:    clr r4
+.go:
+        .if PARTICLES
+        farcall pa_gone         ; the emitters following it stop (particles.s)
+        .endif
+        clr r4
         mov A_FLAGS(rr10), r4
         clr r8                  ; the next actor in its slot is drawn by its feet
         mov r9, r2

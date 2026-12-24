@@ -890,6 +890,7 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
     let mut g = Gen::new(syms);
     g.hud_ids = huds.ids.clone();
     g.effects = p.particles.iter().enumerate().map(|(i, e)| (e.id.clone(), i as u8)).collect();
+    g.falling = p.particles.iter().filter(|e| e.from == crate::particles::From::Top).map(|e| e.id.clone()).collect();
     g.anims = names.anims.clone();
     g.signals = names.signals.clone();
     g.player_sprite = p.player_sprite.clone();
@@ -1209,6 +1210,19 @@ fn scene_scripts(g: &mut Gen, s: &project::Scene, nglobal: usize, hud_when: Opti
         }
     }
     let cx = Ctx { scene: Some(&s.id), actor: None, custom: None };
+    if let Some(w) = &s.weather {
+        // An emitter that isn't at a place: its effect starts along the view's top.
+        match g.effects.get(w) {
+            None => r.error(&s.file, format!("/weather: there is no particle effect \"{w}\"")),
+            Some(_) if !g.falling.contains(w) => {
+                r.error(&s.file, format!("/weather: \"{w}\" doesn't start along the top of the view (its \"from\" is \"top\" for weather)"));
+            }
+            Some(fx) => {
+                g.particles = true;
+                pro.push(format!("OP_PART, 7, {fx}"));
+            }
+        }
+    }
     if let Some(h) = &s.player_hit {
         let label = format!("g_ph_{}", s.id);
         match g.compile(&cx, &label, &[], Some(h), End::Stop) {

@@ -1822,7 +1822,8 @@ plays for two and `examples/sticks` takes turns.
 
 ## Particles (phase 24, `engine/particles.s`)
 
-Milestone 0, the design, below (2026-12-22); milestone 1, bursts, after it.
+Milestone 0, the design, below (2026-12-22); milestones 1, bursts, and 2, emitters, weather and
+walls, after it, with what changed as they were built.
 
 Sparks, smoke, dust and weather, drawn by the engine without spending actors. Decided with
 the user: a pool of **16 particles**, and when it is full a new particle is **dropped** (an
@@ -1891,8 +1892,11 @@ One opcode, **`PART`** (87), and a byte saying which, as `LINK`:
 | 0 | the effect; pops y, x (world) | A burst at a point |
 | 1 | the effect, an actor | A burst at an actor (its hitbox's middle, with the effect's offset) |
 | 2 | the effect | A burst at the last place touched |
-| 3 | the effect, an actor or `$FF` with x and y | Start an emitter (none free: nothing) |
-| 4 | the effect or `$FF`, an actor or `$FF` | Stop the emitters of that effect, or following that actor, or all |
+| 3 | the effect; pops y, x (world) | Start an emitter at a point (none free: nothing) |
+| 4 | the effect, an actor | Start an emitter following an actor |
+| 5 | the effect or `$FF` | Stop the emitters of that effect, or all |
+| 6 | the effect or `$FF`, an actor | Stop those following that actor |
+| 7 | the effect | Start a scene's weather: an emitter with no place |
 
 The op table grows to 88 entries in a game with particles, with a placeholder at 86 when it
 has no link play. **`engine.particles`** (`ENGINE` 10) is the particles alive.
@@ -1946,11 +1950,52 @@ its direction (`direction + rnd * (2 * spread + 1) >> 8 - spread`, of 32) and it
 table's entry (in 1/127ths) >> 7. A tick takes a tick of life (at 0 it ends there), then drag
 (`v -= v >> drag`, arithmetic), gravity, and the move, in 24 bits; leaving the scene (left or
 above it too, unsigned) ends it. `gc_studio::particles::Pool` does the same in Rust, and
-`crates/gc-studio/tests/particles.rs` compares it with the pool in RAM tick by tick.
+`crates/gc-studio/tests/particles.rs` compares it with the pool in RAM tick by tick. (Milestone 2
+puts two more bytes first for an effect with a box, and walls and the view into the move.)
 
 The bank's code is 1,355 bytes (`particles_end`, budgeted 2,048 in `tests/layout.rs`, which
 also holds it to the routines below `$6000` it may call); particles add 184 bytes to the
 engine's banks in a game with them, and none in one without.
+
+### Milestone 2: emitters, weather and walls (2026-12-24)
+
+**Emitters.** 4 records of 10 bytes at `pa_em` (`EM_*`, ram.s): the effect + 1 (0 is a free
+one), the actor followed (its record's address, 0 for none), a place, the ticks to the next
+burst and the bursts left (0: for ever). `pa_tick` runs them after the particles, so a new
+particle moves from the next tick: every `PE_EVERY` ticks a burst (`pa_burst`), the first at
+the tick after it starts. One started again with the same effect, actor and place starts over
+in its own record, so a script that runs twice doesn't make two; a fifth doesn't start. An
+emitter holds, as its particles do, while the game is paused or the text box is open.
+
+One following an actor keeps its place **from the actor's**: the hitbox's middle is found once,
+in the engine (`op_part`, as a burst's), since the particle bank can't read the sprites' table.
+A sprite with another hitbox set later doesn't move it. It waits while its actor is hidden,
+and stops when the actor isn't there any more: `remove_actor` calls `pa_gone`, so an actor put
+in the same slot in the same tick doesn't take it over, and `pa_emitter` checks `F_ACTIVE` for
+one that went another way (an object dropped or taken).
+
+**Where they start.** An effect's entry (now 25 bytes) holds the top-left of a **box**, from the
+point, the actor's middle or the view, and its size; a particle's place in it takes two random
+bytes, across then down, drawn before the other three. A point is a box of 0 by 0 and draws
+none. **`top`** (`PF_TOP`) is a box 200 wide and 0 high at the view's top-left, wherever the
+burst or emitter is. Its particles stay in the view across: one that leaves a side as the camera
+moves comes round to the other (`x` plus or less 200), so weather doesn't thin out in a scene
+that scrolls. One that goes below the view ends, which frees it for the top. The view is
+the camera's at the last frame drawn; in link play both consoles have the same one.
+
+**Weather** is `PART 7`, put before a scene's own start script by the compiler.
+
+**Walls.** The particle's cell of the collision grid (at MMU4 for the whole of `update`), and
+only solid cells: not one-way ones or ladders. `stop` looks after the move and ends it there.
+`bounce` looks after the move across and after the move down, each time undoing the move and
+turning that speed round, so a corner turns both. It loses no speed: that's drag's work. Only
+where a tick ends is looked at, so one faster than 8 pixels a tick can pass a thin wall; and one
+that starts in a wall stays there (bounce) or ends (stop).
+
+The bank's code is 2,246 bytes (budgeted 2,560), its RAM 379 of 384, and particles now add 225
+bytes to the engine's banks. 16 particles cost about 60,400 cycles a frame, 65% of one (63%
+in milestone 1), so weather and bursts share both the pool and the frame: an effect with a long
+life and a short `every` fills the pool by itself, and bursts are then dropped.
 
 ## Milestone 1 (2026-11-30)
 

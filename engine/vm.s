@@ -132,8 +132,12 @@ OP_ANEAR = 85                   ; actor, pixels, flags (S_AHEAD) -> 1 if the pla
                                 ;   pixels of it (in front of it with S_AHEAD), else 0
 OP_LINK = 86                    ; which (0 open, then the scene if lost (word); 1 wait while
                                 ; searching; 2 close): link play (link.s, lk_op), with LINK
-OP_PART = 87                    ; which (0: pop y, x; 1: an actor), the effect: a burst of
-                                ; particles there (particles.s, pa_op), with PARTICLES
+OP_PART = 87                    ; which, an effect, then (1, 4 and 6) an actor: particles
+                                ; (particles.s, pa_op), with PARTICLES. A burst at 0 a point
+                                ; (pop y, x), 1 an actor, 2 the last touch; an emitter at 3 a
+                                ; point (pop y, x), 4 an actor, following it, 7 nowhere (a
+                                ; scene's weather); stop the emitters of the effect ($FF:
+                                ; of any), 5 all or 6 an actor's
         .if PARTICLES
 VM_OP_COUNT = 88                ; PART only with particles (and 86 a placeholder without LINK)
         .else

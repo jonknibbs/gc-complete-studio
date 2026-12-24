@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.gcstudio.invalid/v1/particles.schema.json",
   "title": "GC COMplete Studio particle effect (particles/*.json)",
-  "description": "A particle effect: sparks, smoke, dust or weather, drawn by the engine (not actors) and started by a script's Particles burst. Each particle moves in ticks from its start, slowed by drag and pulled by gravity, showing its frames in turn until its life is over or it leaves the scene. docs/studio.md, Particles.",
+  "description": "A particle effect: sparks, smoke, dust or weather, drawn by the engine (not actors) and started by a script's Particles burst or Start emitter, or as a scene's weather. Each particle moves in ticks from its start, slowed by drag and pulled by gravity, showing its frames in turn until its life is over or it leaves the scene. docs/studio.md, Particles.",
   "type": "object",
   "properties": {
     "$schema": { "type": "string" },
@@ -34,14 +34,20 @@
       "additionalProperties": false
     },
     "burst": { "description": "Particles a burst makes.", "type": "integer", "minimum": 1, "maximum": 16, "default": 1 },
+    "every": { "description": "An emitter's: ticks from one burst to the next.", "type": "integer", "minimum": 1, "maximum": 255, "default": 10 },
+    "count": { "description": "An emitter's: its bursts in all, 0 for ever.", "type": "integer", "minimum": 0, "maximum": 65535, "default": 0 },
     "from": {
-      "description": "Where they start: the point, or the actor's middle, moved by dx and dy pixels.",
+      "description": "Where they start, moved by dx and dy pixels: point (the point, or the actor's middle), box (anywhere in a box w by h around it) or top (weather: anywhere along the top of the camera's view, wherever the burst is; they stay in the view as the camera moves across, and end below it).",
       "type": "object",
       "properties": {
-        "kind": { "enum": ["point"], "default": "point" },
+        "kind": { "enum": ["point", "box", "top"], "default": "point" },
+        "w": { "description": "A box's width.", "type": "integer", "minimum": 1, "maximum": 255, "default": 16 },
+        "h": { "type": "integer", "minimum": 1, "maximum": 255, "default": 16 },
         "dx": { "type": "integer", "minimum": -128, "maximum": 127, "default": 0 },
         "dy": { "type": "integer", "minimum": -128, "maximum": 127, "default": 0 }
       },
+      "if": { "anyOf": [{ "required": ["w"] }, { "required": ["h"] }] },
+      "then": { "properties": { "kind": { "const": "box" } }, "required": ["kind"] },
       "additionalProperties": false
     },
     "direction": { "description": "The way they go: 0 up, 8 right, 16 down, 24 left (32 directions).", "type": "integer", "minimum": 0, "maximum": 31, "default": 0 },
