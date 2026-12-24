@@ -537,7 +537,7 @@ fn profile(what: &str, s: &Scene) {
         }
     }
     let mut v: Vec<_> = spent.into_iter().collect();
-    v.sort_by(|a, b| b.1.cmp(&a.1));
+    v.sort_by_key(|a| std::cmp::Reverse(a.1));
     let total: u64 = v.iter().map(|x| x.1).sum();
     println!("\n{what}: {:.0} a frame", total as f64 / FRAMES as f64);
     for (n, c) in v.iter().take(14) {
