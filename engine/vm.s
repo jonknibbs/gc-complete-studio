@@ -132,7 +132,13 @@ OP_ANEAR = 85                   ; actor, pixels, flags (S_AHEAD) -> 1 if the pla
                                 ;   pixels of it (in front of it with S_AHEAD), else 0
 OP_LINK = 86                    ; which (0 open, then the scene if lost (word); 1 wait while
                                 ; searching; 2 close): link play (link.s, lk_op), with LINK
+OP_ASM = 88                     ; routine (word), arguments: pop them, call the game's own
+                                ; routine with them, push its result (op_asm; user.s), with ASM
+        .if ASM
+VM_OP_COUNT = 89                ; (86 without LINK, and 87: no opcodes)
+        .else
 VM_OP_COUNT = 86 + LINK         ; LINK only with link play
+        .endif
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
@@ -365,6 +371,13 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_talk, op_hudshow, op_hudhide, op_asense, op_apath, op_anear
         .if LINK
         .dw op_link
+        .else
+        .if ASM
+        .dw op_stop
+        .endif
+        .endif
+        .if ASM
+        .dw op_stop, op_asm
         .endif
 
 ; rr10 = the actor named by the byte operand at the PC (SELF: the owner, or the player).

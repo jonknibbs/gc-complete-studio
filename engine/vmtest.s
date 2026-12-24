@@ -6,6 +6,7 @@
         .chip 256K
 
 LINK = 0                        ; no link play (link.s)
+ASM = 0                         ; nor assembly of the game's own (user.s)
         .include "ram.s"
 
         .bank $20

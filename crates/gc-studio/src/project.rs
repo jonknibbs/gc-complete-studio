@@ -307,6 +307,8 @@ pub struct Project {
     pub shelf: Vec<String>,
     /// The game's HUD (`hud`), which every scene of its types shows unless it has its own.
     pub hud: Option<crate::hud::Hud>,
+    /// The game's own routines the engine calls in every scene (`assembly`; asm.rs).
+    pub assembly: crate::asm::Hooks,
 }
 
 pub struct Scene {
@@ -345,6 +347,8 @@ pub struct Scene {
     pub collectables: Vec<Placed>,
     /// Its `hud`: the game's, none or its own.
     pub hud: crate::hud::SceneHud,
+    /// The game's own routines the engine calls in this scene (`assembly`; asm.rs).
+    pub assembly: crate::asm::Hooks,
 }
 
 /// Collision groups (engine/ram.s, GROUP_*): bits of an actor's group and hit-by mask.
@@ -1577,6 +1581,7 @@ fn load_project(n: &N) -> Result<Project, String> {
             None => vec![],
         },
         hud: n.get("hud").map(|h| crate::hud::parse(&h, true)).transpose()?,
+        assembly: hooks(n)?,
     })
 }
 
@@ -1811,7 +1816,21 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                 .collect::<Result<_, String>>()?,
         },
         hud: crate::hud::scene(n)?,
+        assembly: hooks(n)?,
     })
+}
+
+/// `assembly`: the routines of the game's own the engine calls (asm.rs, HOOKS).
+fn hooks(n: &N) -> Result<crate::asm::Hooks, String> {
+    let mut out = crate::asm::Hooks::default();
+    let Some(a) = n.get("assembly") else { return Ok(out) };
+    for (k, v) in a.obj()? {
+        match crate::asm::HOOKS.iter().position(|(h, _)| *h == k) {
+            Some(i) => out[i] = Some(v.str()?.to_owned()).filter(|s| !s.is_empty()),
+            None => return Err(v.err(format!("unknown hook \"{k}\""))),
+        }
+    }
+    Ok(out)
 }
 
 fn load_sprite(file: &str, n: &N) -> Result<Sprite, String> {
