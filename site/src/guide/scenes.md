@@ -24,7 +24,7 @@ as you like:
 | Title card | **Print text** puts the game's name on row 3, PRESS A blinks on row 10, and A goes to level 1 (always the first, even after a game over or Quit to title). Tick **The game starts here** to make it the start. Add events above **Repeat forever**: it never ends, so nothing after it runs |
 | Intermission card | Prints LEVEL and the number of the level coming, waits two seconds, and goes to it. Have each level end by going to this card, so one card serves every level |
 | Menu screen | A **Menu** of New game (level 1), Continue and Options (a message, for you to replace). Continue is there only when the game saves something, and shows only once there's a save; it loads it and goes to the saved level, so tick **The save keeps the level** in Game settings |
-| Game over card | Prints GAME OVER, waits two and a half seconds, puts the lives back to full (in a game with [lives](#lives)) and goes to the start |
+| Game over card | Prints GAME OVER, waits two and a half seconds, puts the lives or energy back to full (in a game with [lives](#lives) or [energy](#energy)) and goes to the start |
 
 The cards use the scene's picture, so draw your title on it. A new card's name follows its
 kind (Title, Intermission, Menu, Game over) until you type one.
@@ -51,10 +51,13 @@ does there:
 
 - **Select** (V): click an actor, trigger or marker to select it, drag to move it. Drag a
   trigger's corner to resize it. **Delete** removes what's selected.
-- **Walls** (W): click or drag to paint walls (red) that the player and other characters can't go
-  through. Clicking a wall rubs it out. Walls are painted in cells of 8 by 8 pixels.
+- **Walls** (W): paint walls (red) that the player and other characters can't go through, in
+  cells of 8 by 8 pixels, with a brush, lines, rectangles and fills; select them to copy,
+  move or flip them; and put down wall stamps (see [Walls](#walls) below).
 - **Door / trigger** (D): drag out a rectangle for a new door or trigger.
 - **Touch** (T): drag over the cells of the touch grid for a new touch region.
+- **Props** (R): pictures on the background, such as trees, rocks and furniture (see
+  [Props](#props) below).
 - **New actor** (the figure, after the tools): adds a character (see [Characters](actors.md)).
 - **New area** (the film strip): plays any sprite's animation in a spot of this scene, over and over (water,
   a flag, a fire): pick the sprite and its animation, and drag it into place. It isn't
@@ -68,6 +71,75 @@ At the right are the view's buttons: the grid shows or hides the walls, and the 
 zoom out and in, with the zoom between them; the last button fits the scene to the space
 again. Ctrl and the mouse wheel zoom too, and holding Space while dragging moves round a
 scene bigger than the space.
+
+## Walls
+
+With **Walls** chosen, its row of buttons picks the kind of cell (**Wall**, and in a
+platformer **One-way** and **Ladder** too; **Rub out** opens cells) and the shape to paint
+with. The keys are the pixel editor's:
+
+| Shape | Key | |
+|---|---|---|
+| **Brush** | B | Click or drag. Clicking a cell of the kind picked opens it again. Sizes of 1, 2 and 4 cells (`[` and `]`) |
+| **Line** | L | Drag from one end to the other |
+| **Rectangle** | U | Drag a corner to the other: filled, or (U again, or **Filled** off) its edge only |
+| **Fill** | G | Click inside an area: every cell like the one clicked, up to the cells round it |
+| **Select walls** | M | Drag a rectangle of cells |
+| **Wall stamps** | K | Pick one, then click to put it down, as often as you like |
+
+E switches between the kind picked and **Rub out**. Each stroke, shape or fill is one step
+for Undo.
+
+**Selecting.** Cells selected can be copied (Ctrl+C), cut (Ctrl+X) and deleted (Delete),
+dragged somewhere else, or flipped across or down with the buttons on the right. Ctrl+V
+pastes cells copied in any scene: they follow the pointer until you click to put them down
+(Esc drops them). Tick **With what's on them** to copy, cut and move the characters, doors,
+triggers, animated areas and collectables standing on the cells too.
+
+**Wall stamps** are shapes of walls kept to put down again: a row of platforms, a staircase,
+a doorway. With cells selected, **Make a wall stamp** keeps them as one of your game's; the
+strip under the buttons then shows them with the ready-made ones (a room's outline, gaps
+for doorways, a platform, stairs, and in a platformer a one-way ledge and a ladder), the
+walls of your picture stamps that have any, and those in My library. Click one, then click
+in the scene: its middle goes where you click, and it stays in hand for the next until you
+press Esc. Right-click one of your game's to rename it, save it to My library or delete it.
+A stamp's open cells open what's under them, so a doorway gap cuts through a wall.
+
+Wall stamps are only for drawing: the game gets the walls they put down, never the stamps.
+They are kept in your game's `walls` folder, and My library's in its own.
+
+## Props
+
+A prop is a picture from your sprites, or the library's, put on a scene's background: a
+tree, a rock, a barrel, a table. Choose **Props** (R): beside the scene are the pictures,
+the game's first and then the library's. Click one, then click the scene where it goes;
+a picture from the library is added to your game as you place it. Dragging a sprite from
+the sidebar onto the scene places it too.
+
+Props are placed on the 8-pixel grid (untick **Snap to 8 pixels**, or hold **Alt** while
+dragging, to place them anywhere). Click one to select it, drag it to move it; **Delete**
+removes it and **Ctrl+D** copies it. Beside, a prop has:
+
+| Setting | What |
+|---|---|
+| Picture | the sprite it shows, and its animation, facing and frame |
+| Still or Animated | still: one frame, drawn into the background, costing nothing while the game runs; animated: its animation plays, as an animated area, taking one of the scene's 16 actor slots |
+| Flip | mirrored left to right |
+| Adds walls | the cells its hitbox covers become walls, shown crossed: move the prop and they move with it |
+| Order | to the back, back one, forward one, to the front: later props are drawn over earlier ones |
+| Shades | **Lighter**, **Darker**, or a shade for each of its own, so a picture drawn for a light floor reads on a dark one |
+
+A prop is part of the background, so actors and the player always walk in front of it. The
+scene's own settings say what its props cost: nothing more when every scene with that
+background has the same props, or an image bank for the picture with them drawn in when
+another scene shows the background without them.
+
+**Make it an actor**, beside a prop's Duplicate, puts an actor in its place showing the
+same picture, so you can give it a script: a sign that says something, a chest that opens.
+It takes one of the scene's 16 actor slots. The other way, an actor with no scripts that
+stays put has **Make it a prop**; when it would be still, the actor says so, as a prop it
+frees its slot. Both keep the picture where it is: a solid actor's prop adds walls, and the
+way it faces and its shades come along.
 
 ## Triggers and doors
 
@@ -108,29 +180,54 @@ scene. The canvas doesn't show it, since it appears only when the game is paused
 In a scene with a player, **Lives** in **Add to the scene** gives the player lives:
 
 - The game gets a **lives** variable, 3 at the start, unless it has one.
-- **On entering the scene** prints LIVES and the number at the top left.
+- The game's **HUD** shows them as hearts, in a band across the top of the screen that the
+  game makes if it has none. **HUD** in the sidebar moves and changes it; a title or another
+  card shows none.
+- **On entering the scene** sets **hurt** to 0, so nothing hurts the player as it arrives.
 - **When the player is hit** calls the custom script **Lose a life** (under Scripts at the
-  left), which takes a life, prints the number again and flashes the player, who can't lose
-  another for a second (the game's **hurt** variable is 1 meanwhile). With none left, the
-  game goes to a **Game over** card, which it makes if the game has none: it puts the lives
-  back to full and goes to the start.
+  left), which takes a life (the HUD loses a heart by itself) and flashes the player, who
+  can't lose another for a second (the game's **hurt** variable is 1 meanwhile). With none
+  left, the game goes to a **Game over** card, which it makes if the game has none: it puts
+  the lives back to full and goes to the start.
 - If the start has no player (a title card or a menu), it puts the lives back too as it
   starts, so a new game always has them all.
 
 What hits the player is set by **The player's "When the player is hit" runs when it is
 touched by**, in the same inspector, and each character's **Group**. Add lives to
 each level's scene; they all share the one variable and the one script. To take a life
-another way, add a **Call a script** event for **Lose a life** to that script. A [pit](action.md#pits-and-checkpoints)
+another way, add a **Call a script** event for **Lose a life** to that script. A [pit or a hazard](action.md#pits-hazards-and-checkpoints)
 does that itself.
+
+## Energy
+
+**Energy**, in **Add to the scene**, is the other choice to lives, as in an arcade adventure.
+A game has one or the other: once it has energy, **Lives** is greyed, and the other way round.
+
+- The game gets an **energy** variable, 100 at the start, unless it has one.
+- The game's **HUD** shows it as a bar, full at 100, in the band across the top of the screen.
+- **When the player is hit** calls the custom script **Lose energy**, which takes 25 and
+  flashes the player, who can't lose more for a second. At none, the
+  game goes to the **Game over** card, which puts the energy back to full.
+
+Change how much a hit takes in **Lose energy** itself. A pit or a hazard calls it too.
+
+## A room's name
+
+**Show its name at the bottom**, in the scene's inspector, prints the scene's name centred on
+the screen's bottom row as the scene starts, before **On entering the scene** runs: the room's
+name in an adventure. It is on a panel with a border, so it reads over any background. It
+changes when you rename the scene, and must fit on one line (31 characters, with the panel's
+edges).
 
 ## Coins
 
-**Coin**, in **Add to the scene**, adds a coin (an 8 by 8 sprite, **Coin**, made the first time) in a free spot.
-Add it again for another, or select one and **Duplicate** it, and drag each where you want
-it. Touching a coin calls the custom script **Collect a coin**, which adds one to the game's
-**coins** variable and prints COINS and the number at the top right; in a game with lives,
-every 100 coins is a life. The scene prints the count as it starts, and a start with no
-player puts it back to 0. Change the sprite and the script as you like.
+**Coin**, in **Add to the scene**, places a coin, a [collectable](collectables.md), in a free
+spot. Add it again for another, and drag each where you want it. The first makes the kind
+**Coin**, which comes back each time its scene starts, and the game's **coins** variable.
+Touching a coin adds one to **coins**, which a coin and the count show at the right of the
+game's **HUD**; in a game with lives, every 100 coins is a life. A start with no player puts
+it back to 0. Change what a coin does in Game settings'
+**Collectables**.
 
 ## Swords, enemies, keys and hearts
 
@@ -142,17 +239,27 @@ arriving by a door there if it has one (pick another scene in the door's inspect
 A walk-around scene has its own pieces, under the same **Add to the scene**:
 
 - **Sword**: B swings a sword. The custom script **Swing the sword** sends a slash (the
-  **Sword** sprite) the way the player faces, fast and for a moment. The player is then hurt
+  **Slash** sprite) the way the player faces, fast and for a moment, then waits a little, so
+  the player can't swing without a pause: change its **Wait** for a quicker or slower sword.
+  If the player's sprite has an **attack** animation that plays once when you add the sword,
+  as the library's **Hero** does, it plays too. The player is then hurt
   by enemies only (group 2 in "When the player is hit" runs when it is touched by), never by
   its own slash.
 - **Enemy**: a **Slime** that wanders, with its own **health** variable (3). Each slash
-  takes one and flashes it, and at none it goes. Its touch takes a life: the scene gets
+  takes one, flashes it and knocks it back the way the player faces (as far as a wall), and
+  at none it dies. Its touch takes a life: the scene gets
   lives if it has none.
-- **Key**: a key to pick up. It adds one to the game's **keys** variable and prints KEYS
-  and the number on the second row.
+- **Key**: a key to pick up. It adds one to the game's **keys** variable, which a key and the
+  count show in the game's **HUD**.
 - **Locked door**: a door that blocks the way. Walking into it with a key uses the key and
   opens it; without one, it says it's locked.
 - **Heart**: gives back a life, up to as many as the game starts with.
+
+The player and their enemies play **hurt** when they're hit, as they flash, and **die** at the
+end, if their sprites have those animations and they play once or hold on their last frame.
+The library's heroes, its ship and all its enemies have both. For a sprite of your own, draw them under those
+names. While an enemy dies it can't hurt anyone, and the player is held still until the
+**Game over** card.
 
 Each is made once (its sprite, its script, its variable) and then reused, so add it again for
 another, or **Duplicate** one, and drag each where you want it. Change the sprites, the
@@ -172,8 +279,10 @@ Drag it to move it; click it to set where it is exactly and which way the player
 
 The Game.com's screen is a touch screen. The console reads it as a grid of 13 by 10 cells,
 each about 15 by 16 pixels, so a **touch region** is a group of whole cells. Its **When
-tapped** script runs when the player taps one of its cells. A tap anywhere else runs the
-scene's **When tapped elsewhere** script.
+tapped** script runs when the player taps one of its cells, and its **When the stylus is let
+go** script when the stylus is lifted after touching one of them. A tap anywhere else runs the
+scene's **When tapped elsewhere** script, and letting go there its **When the stylus is let go
+elsewhere** script.
 
 In Play, click the game's screen to tap it.
 
@@ -187,6 +296,7 @@ its name, kind and background, it has scripts:
 | On entering the scene | once, when the player arrives |
 | Every tick | about 60 times a second, for as long as the player is here |
 | When tapped elsewhere | on a tap outside every touch region |
+| When the stylus is let go elsewhere | when the stylus is lifted outside every touch region |
 | When the player is hit | when something touches the player (see [Characters](actors.md#hitting-things)) |
 
 ## Scenes larger than the screen

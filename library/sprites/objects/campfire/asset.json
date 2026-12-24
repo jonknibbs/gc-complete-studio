@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/objects/campfire",
+  "name": "Campfire",
+  "kind": "sprite",
+  "category": "object",
+  "tags": [
+    "top-down",
+    "forest",
+    "camp"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "campfire.png": "sprites/campfire.png",
+    "campfire.json": "sprites/campfire.json"
+  }
+}

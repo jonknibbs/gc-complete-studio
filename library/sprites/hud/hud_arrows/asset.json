@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/hud/hud_arrows",
+  "name": "HUD arrows",
+  "kind": "sprite",
+  "category": "hud",
+  "tags": [
+    "top-down",
+    "rpg"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "hud_arrows.png": "sprites/hud_arrows.png",
+    "hud_arrows.json": "sprites/hud_arrows.json"
+  }
+}

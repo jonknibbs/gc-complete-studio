@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/enemies/wisp",
+  "name": "Wisp",
+  "kind": "sprite",
+  "category": "enemy",
+  "tags": [
+    "dungeon",
+    "cave",
+    "forest"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 2,
+  "files": {
+    "wisp.png": "sprites/wisp.png",
+    "wisp.json": "sprites/wisp.json"
+  }
+}

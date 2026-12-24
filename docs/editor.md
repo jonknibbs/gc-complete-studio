@@ -29,6 +29,16 @@ signed installers). Phase 8 handles packaging.
 
 ## Architecture
 
+What doesn't draw lives in `crates/gc-project` (phase 32, milestone 1; `docs/headless.md`), so
+`gcs` can run it without a window. That covers the project value, undo and every edit to the
+files: `project`, `history`, `model`, `expr`, `events`, `template` (with the kits),
+`starter`, `library`, `mylib`, `shelf`, `layers`, `stamps`, `props`, `depth`, `duplicate`,
+`assets`, `sprites`, `areas`, `music`, `hud`, `cart_icon`, and the data halves of
+`collectables`, `objects`, `walls` (the cells, shapes and clipboard text), `images` (the
+conversion), `paint` (the drawing), `walk` (the walking) and `play` (the console). The editor
+re-exports them, so `crate::model::...` reads the same in both crates. Its own files of those
+names hold only the window's half: panels, textures, the tools' keys and icons.
+
 ```
 crates/gc-editor
   project.rs   path -> bytes, values shared between versions; read and save folders
@@ -87,6 +97,9 @@ crates/gc-editor
   config.rs    kept between runs in %APPDATA%\gcstudio\config.json: the BIOS folder, the
                Recent list, the theme and size, the window; written only once the binary
                calls `enable_preferences` (tests give theirs with `use_config`)
+  hud.rs       the HUD (phase 27): the game's and a scene's own, their elements, the preview
+               laid out and drawn by the build's own code, the starting points
+  hud_ui.rs    the HUD view
   settings.rs, world.rs, scene.rs   the views
 ```
 
@@ -105,13 +118,14 @@ crates/gc-editor
 - **Events are found by id**, which is unique in the project, and lists by a JSON pointer
   (`/actors/a_old_man/scripts/interact`). Pasted and duplicated events get new ids, nested
   ones too. An emptied script slot is removed, and so is an empty `scripts`.
-- **The BIOS.** Play and Preview use the console's BIOS dumps when they're found, and the
-  studio's open BIOS (`docs/bios.md`) otherwise, so they work with nothing to set up
-  (`play::BiosChoice`). Under the dumps the console boots to its menu and the Cartridge icon is
-  tapped; the open BIOS starts the game at once (counted as running after 30 frames, or when
-  Preview sees the engine's tick move). The toolbar's button says "BIOS: open" or "BIOS:
-  yours". The editor looks for dumps in the emulator's ROM folder, or a folder you choose
-  with that button, and remembers it in `%APPDATA%\gcstudio\config.json`
+- **The BIOS.** Play and Preview use the COMplete open BIOS (a release's images in
+  `bios/complete/`, `docs/bios.md`) unless the user chooses their console's BIOS dumps, so they
+  work with nothing to set up (`play::BiosChoice`). Under the dumps the console boots to its
+  menu and the Cartridge icon is tapped; the open BIOS, set to start slot 1, shows the cart's
+  start screen and runs it after `OPEN_START` (242) frames (counted as running 30 frames later,
+  or when Preview sees the engine's tick move). The toolbar's button says "BIOS: open" or "BIOS:
+  your dumps"; its menu (also Game > BIOS) switches between them. The dumps are the ones found
+  in the emulator's ROM folder, or in a folder you choose there, remembered in `%APPDATA%\gcstudio\config.json`
   (`~/.config/gcstudio` elsewhere), with the last project. Dumps are told apart by size,
   carts skipped.
 
@@ -147,9 +161,9 @@ crates/gc-editor
 | 26 | A MIDI keyboard (phase 10, milestone 14): its keys play the piano and, writing on the score, write at the cursor; the first keyboard found, or one chosen, or none | done |
 | 27 | Cards and levels (phase 11, milestone 4): New scene starts a scene as a Title card, Intermission card or Menu screen (`src/template.rs`, `add_card`: point-and-click scenes with their init script, played in the emulator by its tests); Levels in Game settings (scene, facing, `::` handles dragged or Up and Down, Remove, After the last level, the save and the password keeping the level); each level's start marked on its scene (`Sel::Level`), dragged there; the world view's level badges and gold arrows in level order | done |
 | 28 | Lives and game over (phase 12, milestone 3): **+ Lives** in a scene with a player (`template::add_lives`): the game's `lives` variable (3) if it has none, LIVES n printed at the top left as the scene starts, a player-hit script that takes a life, prints it, flashes the player and holds off further hits for 60 ticks (a scene variable, `hurt`; a custom script and a game variable since milestone 29), and at none goes to a Game over card, made if the game has none; a start with no player puts the lives back. The Game over card in New scene (GAME OVER, a wait, the lives back, the start). The title card's A now goes to level 1 (`level.go`), not the next level, which after Quit to title or a game over skipped levels. `template.rs`'s tests play it in the emulator; `tests/ui.rs`, `lives_are_added_to_a_scene` | done |
-| 29 | The platformer kit (phase 13, milestone 1): an actor's **Stomped on** tick (its **When stomped on** script) and **Moves: Moving platform** with its **Range**; **Duplicate** beside Delete actor (a copy 16 pixels right, fresh event ids, its variables renamed: `template::duplicate_actor`); in a scene's inspector **+ Coin** (the Coin sprite, the game's `coins`, the custom script Collect a coin: COINS n at the top right and a life every 100 with lives), **+ Checkpoint** and, in a platformer, **+ Pit** (triggers that set and use the game's `respawn_x` and `respawn_y`, set as the scene starts; a pit takes a life in a game with lives). **+ Lives** now makes a custom script, Lose a life, which the player-hit script and pits call, and `hurt` became a game variable. `template.rs`'s tests play pits, checkpoints, coins and lives in the emulator; `tests/ui.rs`, `a_platformer_gets_a_pit_checkpoint_coins_and_a_stompable_platform` | done |
+| 29 | The platformer kit (phase 13, milestone 1): an actor's **Stomped on** tick (its **When stomped on** script) and **Moves: Moving platform** with its **Range**; **Duplicate** beside Delete actor (a copy 16 pixels right, fresh event ids, its variables renamed: `template::duplicate_actor`); in a scene's inspector **+ Coin** (the Coin sprite, the game's `coins`, the custom script Collect a coin: COINS n at the top right and a life every 100 with lives; since phase 16, milestone 8, a collectable of the kind Coin, row 46), **+ Checkpoint** and, in a platformer, **+ Pit** (triggers that set and use the game's `respawn_x` and `respawn_y`, set as the scene starts; a pit takes a life in a game with lives). **+ Lives** now makes a custom script, Lose a life, which the player-hit script and pits call, and `hurt` became a game variable. `template.rs`'s tests play pits, checkpoints, coins and lives in the emulator; `tests/ui.rs`, `a_platformer_gets_a_pit_checkpoint_coins_and_a_stompable_platform` | done |
 | 30 | Debugging (phase 13, milestone 2): the live watch shows the scene playing's variables and its actors' (the map gives their addresses and `playing`); Play here's **Start with:** chosen starting values; the **Script trace** of events as they start, through a breakpoint at the VM's fetch. `play.rs`'s tests trace a loop and read scene and actor variables in the emulator; `model.rs` the starting values; `tests/ui.rs`, `makes_a_scene_and_plays` and `the_script_trace_lists_events_as_they_start` | done |
-| 31 | The top-down kit (phase 13, milestone 7): a walk-around scene's **+ Sword** (B calls the custom script Swing the sword: a slash projectile the way the player faces, group 1, 8 ticks; the player hit by group 2 only), **+ Enemy** (a wandering Slime in group 2, hit by group 1, with its own `health` of 3, flashing and removed at none; it brings lives), **+ Key** and **+ Locked door** (`keys`, KEYS n on row 1; a solid door that takes a key, or says it's locked) and **+ Heart** (a life back, up to the starting lives). Sprites drawn in `template.rs` (`pixel_sprite`). `template.rs` plays each in the emulator; `tests/ui.rs` adds them through the buttons | Done (2026-12-07) |
+| 31 | The top-down kit (phase 13, milestone 7): a walk-around scene's **+ Sword** (B calls the custom script Swing the sword: a slash projectile the way the player faces, group 1, 8 ticks; the player hit by group 2 only), **+ Enemy** (a wandering Slime in group 2, hit by group 1, with its own `health` of 3, flashing and removed at none; it brings lives), **+ Key** and **+ Locked door** (`keys`, KEYS n on row 1; a solid door that takes a key, or says it's locked) and **+ Heart** (a life back, up to the starting lives). Sprites drawn in `template.rs` (`pixel_sprite`); since phase 23 they come from the library (`library::sprite`). `template.rs` plays each in the emulator; `tests/ui.rs` adds them through the buttons. Since 2026-12-24 a swing plays the player's `attack` (if their sprite has one that plays once) and is 16 ticks from the next, the slash is drawn each way, and a hit knocks the enemy back 12 pixels; a hit plays `hurt` with a blinking flash and the last one `die` (the player's in Lose a life and Lose energy, held still; an enemy's with its hits stopped), each skipped for a sprite without it | Done (2026-12-07) |
 | 32 | The newcomer's snags (phase 13, milestone 8): text takes variables by name (`{$talks}`, kept as `{$v_1}` in the files: `expr::text_ids`, `text_names`, in Show text, Print text, questions and an actor's "it says"); build problems name their place for people and link there (`events::locate`: the scene, the actor, trigger or touch region, the script, the events in it, opened and scrolled to; problems outside scripts keep the file and path); scroll bars visible at rest; Shades by brightness always shown, greyed out when it is already so | Done (2026-12-07) |
 
 | 33 | Never losing work (phase 14, milestone 1): Save, Don't save or Cancel on close, New and Open, a never-saved game included (New used to do nothing with unsaved changes: its dialog closed the question it opened); recovery copies written while working and offered back, Restore or Discard; the panic hook; the Undo toast for deletions; Save as, into a folder of its own when the one picked isn't empty. `tests/work.rs` | Done (2026-12-07) |
@@ -157,6 +171,12 @@ crates/gc-editor
 | 34 | The design system (phase 14, milestone 2): `theme.rs` with a dark and a light palette (their text pairs AA-contrast, tested), Inter for text, Phosphor for icons in a family of its own, type sizes and spacing; button kinds (primary for Play and each dialog's action, danger for every Delete, quiet and icon buttons with accessible names); shared widgets (folding section, labelled property row, segmented control, empty state, message with its tone); drop-down lists tall enough not to scroll; the gear menu (Like the system, Dark, Light; 80-150%, which Ctrl+plus and minus follow), kept in the config. Chrome colours from the palette (the note, the budget bar, the timeline, the world's arrows). `tests/look.rs`: snapshots in `tests/snapshots` of the world, a scene, a sprite, Game settings and a dialog, and the widgets, in both themes | Done (2026-12-07) |
 | 35 | The shell (phase 14, milestone 3): a menu bar (File, Edit, View, Game, Help, each item with its key) and a slim toolbar (Save, Undo, Redo, Play or Stop, Export, BIOS); the gear's Theme and Size moved to View. A start screen instead of opening the last game: New game, Open, Recent (10, newest first, a lost folder marked "Not found" and removable, Clear the list) and links into the book. Close game (Ctrl+W) asks about unsaved work and goes back to it. The window's size, place and maximised state kept, and the sizes given to the sidebar, the inspectors, the live watch and the problems panel (`panel_sizes.rs`, 2026-12-09); the title "name • — GC COMplete Studio" (• with unsaved work); the program's icon (`assets/make_icon.py` draws it; `build.rs` puts it and the version into the exe with windres or rc, and gives About the commit in release builds); About with the version, the licences and the trademark sentence. `tests/shell.rs`; `tests/look.rs` snapshots of the start screen, the File menu and About | Done (2026-12-07) |
 | 36 | Feedback (phase 14, milestone 4): notices at the bottom right in place of the one-line note (`App::tell`, `say`, `say_done`, `say_error`); the status bar with the build's state, the problems' count, the hint for what's under the pointer (`theme::hint`) and the budget meters; the problems panel; the build on a thread of its own, waking the window when done; `theme::dialog_buttons` for every dialog and the import window (Windows' order, Enter and Escape, a name empty or taken said in the dialog: `theme::check_name`). `tests/feedback.rs`; the problems snapshots in `tests/look.rs` | Done (2026-12-07) |
+| 46 | Collectables (phase 16, milestone 8, `collectables.rs`): **New collectable** in a scene's tools (the kind last placed there, else the game's first, else a new Coin), collectables drawn with their kind's sprite on the canvas, selected, dragged and deleted there; the inspector (its kind, or a new one from the library's, x and y, then **Every Gem (n in the game)**: name, sprite, **Comes back each time its scene starts** and the **On collect** script); Game settings' **Collectables** (each kind with how many are placed, + Kind, Delete); the scene list's coin and count, and the world view's line under each scene ("3 Gems, 1 Coin"); `free_spot` keeps clear of objects and collectables. The events **If all are collected** and **Put collectables back** in the Objects group; `gem.taken`, `gem.total`, `gem.left` and `gem.here` in expressions and `{$Gem}`, `{$Gem.total}` in text; a kind's On collect is one of the project's script slots, and a problem in it is opened on one placed (`events::locate`). A saved kind gives the game a program id and a new save layout. **+ Coin** places a Coin, a kind that comes back, whose On collect adds to the game's `coins` (what a shop takes from) and prints it (`template::coin_kind`). `src/collectables.rs`'s and `expr.rs`'s tests, `template.rs`'s `coins_count_and_every_hundred_is_a_life` in the emulator; `tests/editor/collectables.rs` | done |
+| 47 | Review follow-ups (2026-12-20): collectables in the sidebar under **Collectables**, a row a kind ("Every Coin", its count: opens its settings in Game settings) and, for the scene open, a row each placed one; Coin left out of Place an actor; a new kind from the library's or any of the game's sprites, named after it (`collectables::new_kind_menu`, `make_kind`), from the sidebar's **+ New kind**, Game settings' **+ Kind** and a collectable's Kind list; a collectable's inspector headed by its kind, with "This coin only" and "Every Coin (all N of them)" and where they are placed (`collectables::where_line`, `every_line`). **My library without a game** (`app/my_library.rs`): + New and **Edit in My library** in the library open a window of its own (`--my-library=`) on a scratch game showing only sprites, backgrounds, music and sounds, whose Save puts each into My library. **In a box** on Print text and Menu, the inventory in Game settings (on by default) and a scene's name (on): the text on a panel with rounded corners, drawn on the canvas as the engine draws it (`gc_studio::engine::panel_cell`). `tests/editor/collectables.rs`, `my_library.rs`, `ui.rs`, `objects.rs`; `crates/gc-studio/tests/cards.rs` | done |
+| 49 | Drawing walls faster (phase 28, `walls.rs`): the Walls tool's shapes (Brush in 1, 2 and 4 cells, Line, Rectangle filled or its edge, Fill of the area enclosed), each one undo step, in the kind picked or **Rub out**, on the pixel editor's keys; **Select walls**, then copy, cut, paste (into any scene: the cells on the clipboard as text, kept in the editor too), Delete, drag to move, flip across or down, and **With what's on them** to take the actors, doors and triggers, animated areas and collectables standing on the cells along; wall stamps (`walls/<name>.json`, `gcs-walls`): **Make a wall stamp** from a selection, presets (a room's outline, doorway gaps, a platform, stairs, and in platformers a one-way ledge and a ladder), the picture stamps' walls and My library's, put down until Esc, renamed, saved to My library or deleted from their menu; in the background view, **Wall grid** (the 8-pixel cells or the 13x10 touch grid), each kind drawn its own way with **See-through**, **Draw walls** (the Walls tool over the picture, its toolbar and stamps above it), and **Walls from the picture** previewed while the pointer is on it. `walls.rs`'s tests and `tests/editor/walls.rs` (each shape, copy and paste between scenes, a cut that carries the old man, wall stamps, the background view, and walls drawn stopping the player in the built cart) | Done (2026-12-20) |
+| 48 | Depth (phase 30, milestone 3; `depth.rs`, `front.rs`): the scene's canvas draws the player, actors, collectables, objects and animated areas in the engine's order, and the scenery standing in front of characters again over the part of each actor behind it (as the engine's `fr_over`); **Show depth** (the stack button) tints that scenery and shows every foot line, and a foot line is dragged with Select (the selected prop's shows anyway); a prop's **Stands in front of characters** with its **Foot line y** and **Its bottom**; a background layer's **Stands** (Background only, In front of characters, Always in front); an actor's and an area's **Depth** (by its feet, behind everything, in front of everything); foot lines moving with their prop, stamp or layer; the walking preview over a scene with its props and the scenery in front of the sprite; the **Depth** meter (the most pictures on the screen at once of 17, and the share of a frame drawing them may take) and the build's warning past 30%. `tests/editor/depth.rs` (the editor's pieces against the engine's `fr_vis`, foot lines moving, the window) and `tests/editor/depth_play.rs` (the adventure played under both BIOSes, every frame the canvas's picture, milestone 5) | Done (2026-12-20) |
+| 45 | Objects (phase 16, milestone 6, `objects.rs`): **Objects** in the sidebar (each row opens its scene, the object selected; + puts one in the scene open), **New object** in a scene's tools, objects drawn and named on their home scene's canvas, selected, dragged and deleted there; the object's inspector (name, sprite, the scene it starts in, which follows it there, x and y, picked up, solid, kept in the save) and its **Using it** table (what each entry is used on, among every scene's actors and triggers or anywhere, its script, then kept, used up or swapped, in order); a saved object gives the game a program id and a new save layout, as a saved variable does. The object events in an **Objects** group with forms and summaries, and `key.carried`, `key.here`, `key.gone`, `key.used`, `key.near(px)` and `key.in(scene)` in expressions, with `engine.room`, `engine.carried` and `engine.tap`; Game settings' **Inventory** (how many, full hands, its three lines, where its menu is, and the bag on a button in every scene, milestone 7); an object that starts nowhere (milestone 7); the world view's objects, with dashed arrows to what they're used on. A problem in a Use script is found and opened (`events::locate`). The build warns about an object that can never be got, or a use that can never happen, behind the door it opens (gc-studio's `puzzles.rs`). `tests/editor/objects.rs`; `crates/gc-studio/tests/puzzles.rs` | done |
+| 44 | The genre's platforming (phase 16, milestone 4): **Jump** in Game settings (Steered or Fixed, `player.platform.jump`), and the walking preview's fixed jump, compared with the engine tick by tick (`walk.rs`, `a_fixed_jump_keeps_its_way_as_the_engine_does`); in **Add to the scene**, **Hazard** (a 16x8 trigger to size over spikes or fire: put back where the scene began or at the last checkpoint, and a life or energy lost, as a pit does; `template::add_hazard`, `put_back`) and **Energy** (`template::add_energy`: the game's `energy`, 100, and the custom script Lose energy, 25 a hit, at none the Game over card, which puts it back; the other choice to lives, so each greys the other); **Show its name at the bottom** in a scene's inspector (`showName`). `template.rs`'s `a_hazard_puts_the_player_back_and_takes_energy` plays it in the emulator; `tests/editor/ui.rs`, `an_adventure_room_gets_hazards_energy_and_its_name` | done |
 | 43 | Loose ends of the polish review (2026-12-09): the panels' sizes kept between runs (`panel_sizes.rs`); **Duplicate** in the sidebar's menu for scenes, scripts, music and sounds, sprites, and backgrounds with their animated areas (`duplicate.rs`); a still frame (one frame of 255 ticks) that gains frames lasts 8 ticks, like the others (`assets::update_frames`); **Character** and **Door** first in **Add to the scene** for walk-around scenes and platformers (`template::add_character`, `add_door`); each status bar meter's percentage beside it when the bar has room (900 points); a legend above the scene for the kinds of wall cell it has (`scene::wall_legend`); the program id shown as what it means ("0000: the game doesn't save") with **Change**, and the Levels help without `engine.level`; passing notices (information, done, Undo) in the status bar in place of the hint, so they never cover a button, warnings and errors still at the bottom right (`feedback::status_notice`); the start screen's recent games each with a picture of their start scene (`shell::thumbnail`); a picture's Shades as the file's colour, an arrow and the console's shade, lightest first; the New sprite dialog in property rows, with segmented Size and Kind (a look snapshot, `new-sprite`). `duplicate.rs`'s tests, `tests/shell.rs`, `views.rs`, `ui.rs`, `feedback.rs`; the look snapshots retaken | Done (2026-12-09) |
 | 42 | The polish review (phase 14, milestone 10): what the automated first-time tester found at 1200 by 800, fixed. A label and its control never split across lines (`theme::keep_together`: music's Key, the score's Plays, a sprite's Facing), and the score's toolbar no longer runs under the Instruments panel; the pixel editor's tools and shades two to a row, so every shade and Swap are above the frame strip, and a sprite's preview column has room for the walking view. One tooltip on the top bar's Save, Undo and Redo, the sidebar's + and Restart (`theme::icon_button_tip`). Play's Pause becomes Resume, the status bar says Paused, Step's tooltip says what it does, Mute shows a speaker until it's muted (music's too), Enter is "the console's Pause". Play here a map pin, Show walls an eye. A door is headed Door, with Delete door, and tagged on the canvas with where it leads; the scene's counts say doors. New actors 28 pixels clear of the start and each other, named after their sprite, the name following a new sprite unless typed; New actor skips animated areas' sprites. Preview and Stop one width (`theme::icon_text_wide`), the console's progress at the row's end; Delete music in red. The sprite's and background's inspectors in folding sections like the scene's, Delete beside the heading (its refusal under it). Plurals, the tutorial's one name, **BIOS: your dumps**. `tests/views.rs` (nothing cut off at 1200 by 800, Resume, Preview's width), `tests/first_time.rs`, `model.rs` tests; the look snapshots and the book's screenshots retaken | Done (2026-12-08) |
 | 41 | Release (phase 14, milestone 9, `docs/release.md`): a portable zip, no installer (`cargo run -p xtask -- dist`: the editor and `gcs` built with the `dist` profile, the book, the examples without their builds, the licences and a README, zipped and then checked by building the demo with the zip's own `gcs`). `gcstudio` takes a project folder or its `project.json`, so Windows' Open with works. Files dropped on the window (`app/arrive.rs`): a project opens (asking about unsaved work), a picture opens the import window (a sprite in a sprite's view, a background in a background's, otherwise asked, a background suggested for one about a screen or bigger), a MIDI file its import, anything else says what can be dropped; a cover says what a drop does while files are dragged over. One window a project (`instance.rs`: a lock file each, held while the window runs, and the project it has open; opening that project elsewhere asks it forward and opens nothing; the command line exits at once when the project is open). What's new: the version's section of `CHANGELOG.md`, once after the version changes (the config's `seenVersion`), and in Help. `tests/arrive.rs` | Done (2026-12-08) |
@@ -177,7 +197,7 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
 - **The menus**: File (New game... Ctrl+N, Open... Ctrl+O, Open recent, Save Ctrl+S, Save
   as... Ctrl+Shift+S, Show in Explorer, Export cart Ctrl+E, Close game, Exit), Edit (Undo,
   Redo), View (World, Variables, Game settings, Theme, Size), Game (Play F5 or Stop
-  Shift+F5, Export cart, BIOS...), Help (the book, the first tutorial, About). The toolbar
+  Shift+F5, Export cart, BIOS), Help (the book, the first tutorial, About). The toolbar
   on the right keeps Save, Undo, Redo, Play and Export at hand. The window's title is
   "name • — GC COMplete Studio", the dot while there is unsaved work; its size, place and
   maximised state are kept in the config.
@@ -205,11 +225,13 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   project (`App::age_notices`); one with **Undo** (a deletion) stays 8 s. Warnings and
   errors stay until closed. After Export the done notice has the cart's path, in the
   system's separators, with **Show in folder** (through the launcher); when the emulator
-  can't start, the error has **BIOS...**.
+  can't start because the dumps' folder has gone, the error has **Use the open BIOS**.
 - **The status bar** (along the bottom): what is going on (**Building...** or **Starting
   the console...** with a spinner, **Playing**, **Ready**, or the count of problems or
   warnings, which opens and closes the problems panel), then the hint for what the pointer
-  is on (`theme::hint`: icon buttons set theirs), then the budget meters. The build runs on
+  is on (`theme::hint`: icon buttons set theirs; a hint too long for the room keeps its
+  whole first sentences, `sentences_that_fit`, so the scene tools' hints open with a short
+  one), then the budget meters. The build runs on
   a thread of its own (`App::build_in_background`) 0.4 s after the last edit and wakes the
   window when it's in; Play and Export build at once, as they need the cart. A build that
   stops Play or Export opens the problems panel, with an error notice.
@@ -229,7 +251,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   the Room turned round, its doorway on the left (`model::with_left_room`: the background
   "Room, door on the left", made once and shared), so it has no gap leading nowhere.
 - **A scene**: **Select** moves actors, triggers and the start, and resizes a trigger by its
-  corner; **Walls** paints collision cells (red) and rubs them out; **Door / trigger** draws a
+  corner; **Walls** paints collision cells (red) in shapes, selects, copies and moves them, and
+  puts down wall stamps (Walls, below); **Door / trigger** draws a
   rectangle (one drawn over the outer cells, such as a doorway in an edge wall, reaches a
   cell further in, so the player touches it at the face of the wall even when a pixel or two
   out of line with the gap); **+ Actor**; Delete removes. Each drag or stroke is one undo step. The
@@ -237,7 +260,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   is shown in the scene it leads to, a faint player in a dashed box (white when selected, so it
   never looks selected beside what is) labelled "from <scene>", with a tooltip: click it to see
   which door, drag it to move it. A door's arrival starts 16 pixels inside the other scene's
-  door back, or else inside the opening facing it, or by that wall (`model::default_arrival`),
+  door back, or else inside the opening facing it, else one in another wall that no trigger
+  covers (House inside's doorway is in its bottom wall), or by the facing wall
+  (`model::default_arrival`),
   never in the middle, where doors both ways would send the player round and round. **+ Actor** puts the new actor on the floor near the middle,
   clear of the start, the arrival points and the other actors, in a sprite that isn't the
   player's when there is one. **+ Area** places a sprite's animation as one of the scene's own
@@ -248,12 +273,37 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   the background. The canvas plays each with its animation, facing down (`areas::frame_of`).
 - **Touch** (a scene's tools): drag over the cells of the 13x10 touch grid (drawn in purple
   while touch regions are being worked on, and always in a point-and-click scene) for a touch
-  region; its inspector has its cells and a "when tapped" script. Drag it to move it, cell
+  region; its inspector has its cells and "when tapped" and "when the stylus is let go" scripts. Drag it to move it, cell
   by cell. The scene's **Kind** is "walk around" (a player with the D-pad), "platformer"
-  or "point and click" (no player: the start and arrival markers aren't drawn); every scene has a "when
-  tapped elsewhere" script. In Play, clicking the screen taps it. **Wait for a button** has
-  "a tap on the screen counts too", and expressions can read `engine.touch_col`,
-  `engine.touch_row` and `engine.tick`.
+  or "point and click" (no player: the start and arrival markers aren't drawn); every scene has "when
+  tapped elsewhere" and "when the stylus is let go elsewhere" scripts (phase 16, milestone 5). In Play, clicking the screen taps it. **Wait for a button** has
+  "a tap on the screen counts too" and "letting go of the stylus counts too", and expressions can read `engine.touch_col`,
+  `engine.touch_row`, `engine.touch_held` and `engine.tick`.
+- **Objects** (phase 16): things the player picks up, carries and uses, that stay where
+  they're left in every scene and in the save. **New object** (a scene's tools, or the +
+  of the sidebar's Objects) puts one in the scene open; it's drawn on its home scene's
+  canvas with its name over it, selected and dragged like an actor. Its inspector has its
+  name (15 characters: the inventory's menu shows it), sprite, the scene it starts in
+  (changing it opens that scene; **Nowhere: something gives it** keeps it out of the world,
+  off every canvas and edited from the scene open), whether the player picks it up, whether it's solid and
+  whether its place is kept in the save. **Using it** lists what using it does: each entry
+  is used on an actor or a trigger (of any scene) or anywhere, with its script, then the
+  object kept, used up or swapped for another; ↑ and ↓ order them, the first that fits
+  runs. The sidebar's Objects lists every object with the scene it starts in. The events
+  (Give, Put down, Use, Move, Take away, Put every object back, Open the inventory, the
+  adventure's tap) are in the Objects group of + Event, and expressions ask
+  `key.carried`, `key.here`, `key.gone` (out of the world), `key.used` (picked in the
+  inventory), `key.near` (16 pixels, or `key.near(24)`) and `key.in(cellar)`. Game settings'
+  Inventory shows once there are objects; its **+ Open it with B in every scene** (C when
+  B is taken: a platformer scene, or a sword) attaches the button to the custom script Use
+  something (Open the inventory, then Use the object picked) in every scene with a player,
+  and gives each the adventure's tap (`template::add_bag`). The world view marks where each starts, with
+  dashed arrows to the actors and triggers it's used on. The build warns about an object
+  that can never be got and a use that can never happen, as when the only way to it is a
+  door it opens.
+- **Collectables** (phase 16, milestone 8): kinds of collectable (a name, a sprite, whether
+  it comes back each time its scene starts, and an On collect script) in Game settings'
+  **Collectables**, and the ones placed on the canvas with **New collectable** (row 46).
 - **Platformers**: in a platformer scene **Walls** offers three brushes: Wall, One-way
   (drawn as an orange plank) and Ladder (green rails). Clicking a cell of the brush's kind
   rubs it out, and a stroke that starts that way rubs out only that kind. Changing the kind
@@ -263,8 +313,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   speed once a button is picked.
 - **Inspector**: the scene (name, background, delete; not the start scene), an actor (name,
   sprite, position, facing, solid, visible, its shades (as drawn, a silhouette, other shades,
-  or a flash), how it moves (stays put, wanders, follows the player, patrols, flies or zigzags
-  round the screen) and its speed (and a zigzag's sway),
+  or a flash), how it moves (stays put, wanders, follows the player, runs away from the player,
+  patrols, flies or zigzags round the screen) and its speed (and a zigzag's sway, a patrol's
+  **Between two points**), how it notices the player (Behaviour, below),
   its group and what runs its "when hit" (checkboxes: the player, groups 1-3), and what it says
   when talked to, in boxes split
   at blank lines, each shown under it as the console draws it ("On the console":
@@ -374,8 +425,8 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   updates actors that start in it and animations that go on to it.
 - **Draw** (a sprite's view, by the facing tabs; a background's view is always the editor):
   the pixel editor. Its tools in a column at the left: Pencil, Eraser, Line, Rectangle,
-  Ellipse, Fill, Pick a shade, Select, Stamp and Pattern fill (keys B, E, L, U and U again,
-  G, I, M, T, P), the four shades under them (keys 1-4; shade 0 is see-through in sprites;
+  Ellipse, Fill, Pick a shade, Select, Stamp, Terrain brush, Pattern fill and Pattern brush
+  (keys B, E, L, U and U again, G, I, M, T and T again, P and P again), the four shades under them (keys 1-4; shade 0 is see-through in sprites;
   a right-click sets the second shade, X swaps them). The bar above shows the chosen tool's
   settings: **Brush**: size 1-3 (keys [ and ]; a 2-pixel
   brush reaches right and down), **Pixel-perfect** (a 1-pixel pencil or eraser stroke drops
@@ -417,6 +468,11 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   here: its frames, converted to shades as the build converts them, in a PNG beside it that
   the editor lays out, with the animations, origins, durations and frame events kept; the
   Aseprite file stays in the folder, unused.
+- **Changes from an agent** (`App::follow_journal`, phase 32): the same thread watches the
+  project's `.gcstudio/journal.jsonl`, which `gcs` writes a line to for each change. A new
+  line's files (new and removed ones too) reload as one step Undo takes back, its note said.
+  A window with unsaved work says so (`ID.unsaved` beside its instance files), and `gcs`
+  won't write the project then without `--force` (`docs/headless.md`, milestone 5).
 - **The import window** opens for a PNG or JPEG background, a PNG sprite sheet and a pasted
   picture (Ctrl+V: a sprite in a sprite's view, else a background), before anything is added.
   The picture (left) and how the cart shows it (right) change together. **Size** (one screen,
@@ -441,16 +497,47 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   opens the new picture (a PNG of greys) with the pencil and the darkest shade; **Import a
   picture instead...** goes to the import window. The wheel and the zoom gesture zoom about
   the pointer (the wheel pans when the picture is larger than the view); the middle button or
-  Space-drag pans; **Fit** fits it again, below 1x for a large background. A stroke is drawn
+  Space-drag pans; **Fit** fits it again, below 1x for a large background, beside the stamp
+  palette's room (156 pixels, three cards) whatever the tool, so choosing a stamp tool never
+  zooms the picture out, and the bar's rows are 24 high whatever the tool (milestone 9). A stroke is drawn
   on the canvas and saved once when the button is let go; only the changed 256-pixel blocks
   of the texture are rebuilt. **Make a stamp** turns the selection into `stamps/stamp_N.png`
   (shared by every background and sprite, chosen in the Stamp list, renamed in Stamp name
-  (its file becomes `stamps/<name>.png`, spaces as `_`; a name taken is refused), drawn centred on the
+  (its file becomes `stamps/<name>.png`, spaces as `_`; a name taken is refused; the game's
+  stamps and the library's are named from their files alike, `stamps::name_of`: "Big tree",
+  runs of spaces as one), drawn centred on the
   pointer with a ghost of it); **Pattern fill** fills an area with the stamp, lined up from
-  the picture's top-left. **Screens** draws dashed lines at the screens' edges; **Show the
-  walls of** a scene draws its walls in red on an 8-pixel grid, and **Walls from the
+  the picture's top-left; the **Pattern brush** paints with it as a ground pattern, sizes 1,
+  2, 3, 8 and 16 (keys [ and ], a square outline under the pointer), each pixel the
+  pattern's for its place (`stamps::pattern_at`: tiled from the top-left, a variant a tile
+  by its place, see-through pixels left alone), so strokes meet a fill and each other
+  seamlessly; it paints no walls, and Snap is hidden for both. The **Terrain brush** paints
+  a terrain (a stamp marked `terrain`, `docs/studio.md`) cell by cell, a drag through every
+  cell between (`stamps::terrain_line`), each cell and those round it drawn to fit
+  (`stamps::paint_terrain`), with **Paint** or **Erase** (its ground put back, refused
+  without one) and the cell outlined under the pointer; its palette shows only terrains,
+  the other tools' none. **New terrain...** at the top of the terrain brush's palette makes one
+  from a pattern and a rim (`stamps::make_terrain`, a port of the library's `terrain_sheet`,
+  so the pieces always line up): a dialog with its name, **Middle** (a ground stamp),
+  **Edge** (`stamps::Edge`: the library's looks, Outlined, Soft, Plain, Ragged, Shore, Leafy,
+  Fringe, Trimmed and Deep), **Cells** (8 or 16), **Ground** and **Solid**, previewed painted
+  on its ground; **Make it** adds it, its ground brought in, one undo step
+  (`stamps::add_terrain`). A game's stamp whose picture is a 5x3 sheet has a **Terrain**
+  switch (ticked, the terrain brush takes it up) and, as a terrain, a **Ground** of the
+  stamps that paint every pixel (its own set's first); a library terrain shows its ground,
+  brought in with it by the first stroke. Save to My library takes a terrain's ground too.
+  With the terrain brush, the game's own terrain's name, Save to My library and Delete
+  terrain are in a **...** menu (More for this terrain), off the bar. The second tool on a
+  key says so in its hint: "Terrain brush (T again)", `paint_ui::tool_tip`.
+  A terrain's walls (**Solid**, for the game's own) go into the scene shown as it's painted
+  (**Paint its walls into**, `stamps::terrain_marks`), opened where it's erased. With Pattern
+  fill or the pattern brush on, the palette puts each set's grounds (`stamps::is_ground`:
+  not terrains, every pixel painted) first and the sets without any (the objects) last. **Screens** draws dashed lines at the screens' edges; **Wall
+  grid** draws the 8-pixel cells or the touch grid, used by a scene or not; **Show the walls
+  of** a scene draws its walls by kind (**See-through** sets how strongly), **Draw walls**
+  paints them over the picture with the Walls tool (Walls, below), and **Walls from the
   picture** makes that scene's walls from the cells at least half of the chosen shade (one
-  undo step). A picture of more than four colours, or one cropped or scaled, is shown as the
+  undo step), shown outlined while the pointer is on it. A picture of more than four colours, or one cropped or scaled, is shown as the
   cart shows it and can't be drawn on until **Turn it into shades**, which saves the shades
   as `<name>.png` and keeps the picture as `<name>-original.<ext>`.
 - **Animated areas** (a background's inspector): select part of the picture and **Animate
@@ -703,18 +790,115 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   bank (rr14's record) is that event starting. Closed, the breakpoint goes, and the game
   runs at full speed. Open from the start, it catches the first scene's events.
 
-### The library, the shelf and props (phase 23, planned)
+### The library, the shelf and props (phase 23)
+
+The library is built into the editor (`build.rs` includes `library/`; `src/library.rs` lists
+it and adds an asset to a project as copies, with what it needs, renaming names, ids and
+files that are taken). The kits' sprites come from it. What it has (phase 23, done 2026-12-18):
+
+- **The Library view** (milestone 3, `src/library_ui.rs`, `src/app/library_view.rs`), under
+  Variables in the sidebar, in the View menu and in Go to anything. Cards under their
+  headings (Characters, Enemies, Objects, Collectables, Effects, Actors, Backgrounds, Stamps,
+  Scene templates), narrowed by a heading, a tag and a search of names, headings and tags; a card
+  plays its walk while the pointer is on it. A card clicked opens the asset beside the cards:
+  a sprite's every animation playing in each facing, its size, frames and the bytes it costs
+  once an actor uses it; a background's size and bytes; a stamp set's stamps, with where
+  they're used (a background's Stamp tool, Pattern fill or Terrain brush) in place of Add to
+  game, as painting with one brings it in (milestone 9); a scene
+  template at twice its size with its walls over it. **Add to game** (one undo step; the view
+  stays open, and a scene template opens once added) and, for a sprite, **Add and place in**
+  the scene last open: an actor on free floor (`model::free_spot`: clear across its width,
+  with room in front to talk to it), the scene opened with the actor chosen. Adding what the
+  game has on the shelf takes the shelf's copy off it instead of copying it again. The budget line says adding changes nothing until something uses it, and the
+  image banks the game uses. **Put on the shelf** copies it (and what it needs) into the
+  project, on the shelf.
+- **The shelf** (milestone 3a, `src/shelf.rs`). Shelved things stay in their kinds' lists in
+  the sidebar, marked with a box, with **Add to game** in their menu; **Take out of game**
+  in a row's menu puts one on the shelf, refused while something uses it ("It's used by
+  Room: Old man"). Each move is one undo step and keeps the files. (Strips of cards above
+  the lists came first and were taken out on 2026-12-18: each kind's + offers the
+  libraries' instead, below.) Choosing a shelved asset anywhere (an actor's sprite, a
+  song an event plays) adds it to the game in the same step (`shelf::settle`, run by
+  `History::apply`), so the game never names something shelved unless its files were
+  changed outside; then the problem names it ("Old man is on the shelf") with **Add Old man
+  to game** under it. An imported picture (PNG, JPEG or Aseprite; picked, pasted or
+  dropped) lands on the shelf and its view opens, its row chosen. A shelved scene is dimmed
+  in the World view with "on the shelf" under its name, and its inspector says so with
+  **Add to game**; when a change brings something off the shelf (`History::unshelved`), a
+  notice says "Village came off the shelf" (milestone 9). Stamps are
+  never shelved: the Stamp tool's palette (milestone 5a, `src/stamps.rs`) has the
+  library's stamps the game hasn't got under their sets (Library · Cave), and the first
+  stroke with one copies it into `stamps/` (the same undo step). A stamp's walls
+  (`stamps/<name>.json`, `docs/studio.md`) are painted into the scene shown over the
+  background (**Show the walls of**) as it's stamped, in the same step, unless **Paint its
+  walls into** is unticked; **Stamp walls** shows them and, for the game's stamps, changes
+  a cell with a click. A stamp's variants (side by side in its PNG, `variants` beside it)
+  are painted one a stamp by place (`stamps::variant_at`) unless **Variant** chooses one;
+  **Add as a variant** adds a selection of its size, **Remove this variant** takes one out.
+- **My library** (milestone 3b, `src/mylib.rs`; the registry in `src/library.rs`, whose keys
+  are the studio's ids and `mine:` + My library's). **Save to My library** in a sprite's,
+  background's, song's or sound's menu writes it to the folder (`<kind>/<name>/`, its files
+  and an `asset.json`), or, for a copy from there, replaces it one revision on; a stamp
+  saves from the stamp options, into the My stamps set. Backgrounds with areas are refused
+  for now. The folder is shown in the Library view's header, with **Choose folder...**
+  (kept in the settings) and **Open folder**; its assets have their own heading there and
+  come first under each kind's +, labelled "in My library". A song's or sound's card, and its
+  detail in the Library view, play it from a scratch project before it's added. A copy
+  whose library has a newer revision is marked in the sidebar, and **Update from My
+  library** (or **from the library**) replaces it, keeping its id, name and paths, one
+  undo step. `tests/my_library.rs` drives it in the window.
+- **Scripts, actors and scenes** (milestone 3c, `src/library.rs`, `src/mylib.rs`). **Save
+  to My library** is in a custom script's and a scene's menu, and an actor's inspector has
+  it as a button (books). What it uses is saved beside it (`needs`: the sprites, sounds,
+  music, backgrounds and scripts its file names; one that came from My library unchanged is
+  used as it is there) and the game variables, flags and constants it uses are listed by
+  name in its `asset.json` (`variables`). An actor whose scripts name another of its
+  scene's things (an actor, a trigger, a scene variable) is refused, naming them. Adding
+  one with variables opens the variables dialog first: a row a variable, **Use** one of the
+  game's of the same kind or **Make new** (the default: the game's of the same name, else
+  new); then what it needs comes with it (each once, a need the game already has a copy of
+  reused), every id in the copies is changed to the game's, the ids it defines are kept
+  where free and made fresh where not, its local variables' names made free, its events
+  numbered afresh: one undo step for the whole. A scene with a door to a scene the game
+  hasn't got says so in its notice. Actors are never in a list of their own: the Actors
+  heading's + and the Library view's **Actors** heading place one in the scene open (or
+  last open), at a free spot, chosen. The studio's library has four actors in `library/actors/` (Key, Locked door,
+  Slime that patrols, Shopkeeper), each a `gcs-actor` file and its `asset.json`.
+- **A kind's +** (2026-12-18, `src/picker.rs`, `App::picked_in_new`). New scene, script,
+  music, sound, sprite and background have, under their form, **Or start from the
+  library**: the libraries' cards of that kind in a grid (My library's first), a picture's
+  name under it and walking while pointed at, a song's or sound's with its length and Play,
+  a script's with what it brings; one clicked is added to the game (through the variables dialog when it uses
+  any) and opened, the dialog closed, one undo step; a song's Play is heard there; a card's
+  menu has **Put on the shelf**. The
+  Actors heading lists the scene open's actors (one clicked is selected; with no scene open
+  or none in it, it says so), and its + (**Place an actor**) is the one place to put an actor in the scene open
+  (milestone 9): the scene's ready-made kits (Character, Enemy, Key, Locked door, Heart,
+  Coin: `scene::actor_kits`, the same as Add to the scene), the libraries' actors as rows
+  with their whole names and their `about` line (a library actor named like a kit offered
+  is left out), and the library's characters (sprites of category character, not tagged
+  `player`), placed saying Hello!. `tests/library.rs` drives New sprite, New scene and
+  Place an actor.
+- **New game's starters** (2026-12-18, `src/starter.rs`). New game asks what to start from:
+  **One room** (the first choice: the walled room and the player, as before), or a game
+  from the library that plays at once: **Top-down** (the grass field, the hero, a sword on
+  B, a slime and a coin), **Platformer** (the cave, the platformer hero with the jump
+  settings, a slime to stomp on and a coin), **Shmup** (the scrolling starfield, the ship
+  firing lasers with A, a zigzagging raider and a coin; printing in light ink) and
+  **Point-and-click** (the house inside as a point-and-click scene, a villager to tap and a
+  key that a tap picks up). They are built from the kits (**+ Enemy**, **+ Coin**,
+  **+ Sword**) so they work as those do, and the rest of the library's characters,
+  enemies, collectables and scene templates tagged for that kind of game go on the shelf.
+  `tests/starters.rs` plays each in the emulator; `tests/library.rs` drives the dialog.
 
 Decided on 2026-12-17 (phase 23, milestone 0); the formats are in `docs/studio.md`, The
-library, the shelf and props. What the editor will do with them:
+library, the shelf and props. What the editor does with them:
 
 - **Two libraries.** The studio's (`library/`, beside the editor in the zip) and My library
   (`%APPDATA%\gcstudio\library` unless the settings choose another folder). The Library
   view lists both, each under its own heading; nothing in them is copied until it's added.
 - **The shelf.** Importing anything (from a library, a picture from another program, another
-  project's assets) puts it in the project's files and on the shelf. The carousels show the
-  shelf's assets and the libraries' together, each marked: In the game, On the shelf, or In
-  the library. **Add to game** and **Take out of game** are undo steps that keep the files.
+  project's assets) puts it in the project's files and on the shelf, marked in its list. **Add to game** and **Take out of game** are undo steps that keep the files.
   Taking out something in use is refused with what uses it named; the budget bar never
   counts the shelf.
 - **Adding** copies an asset's files to the paths its `asset.json` gives, renaming files and
@@ -722,15 +906,193 @@ library, the shelf and props. What the editor will do with them:
   the copies. A script, actor or scene brings what it `needs` and opens the variables dialog
   first. The copy remembers its library, asset and revision; **Update from the library**
   appears when the library's revision is higher.
-- **Props.** The Props tool (R) places pictures from the sidebar or the Library view on the
-  scene. A placed library picture adds its sprite to the game. Each prop is selected, moved,
-  flipped, ordered, duplicated and deleted like an actor; its inspector has the picture, the
-  frame (or **Animated**, which says it takes a slot), **Walls**, and **Shades** (Lighter,
-  Darker, or a pen each). The canvas draws still props as the baked background will look,
-  and the scene's inspector gives the props' cost in image banks. **Make it a prop** on an
-  actor with no scripts that doesn't move, and **Make it an actor** on a prop.
+- **Props** (done, milestone 5). The Props tool (R) shows a picker beside the canvas: the
+  game's sprites, then the library's (`src/props_ui.rs`). Choosing it lets go of a selection
+  that isn't a prop, so the picker shows at once; the scene's problems ("Pick a picture
+  beside first") show over the canvas's top, which never moves for them (milestone 9). A click places the one picked, and
+  a library picture is added to the game in the same undo step; a sprite dragged from the
+  sidebar onto the canvas is placed too. A prop snaps to 8 pixels as it's dragged (Alt, or
+  the picker's checkbox, drags freely); its inspector has the picture, the animation and
+  facing, **Still** (a frame) or **Animated** (which takes a slot), x and y, **Flip**,
+  **Adds walls** (the cells crossed in red), the order (To back, Back, Forward, To front) and
+  **Shades** (Lighter, Darker, or a pen each). Ctrl+D copies one, Delete removes it. The
+  canvas draws still props with the compiler's own drawing (`src/props.rs`, `baked`), and
+  the scene's inspector gives what the props cost. **Make it an actor** on a prop and **Make
+  it a prop** on an actor with no scripts that doesn't move (and that no script names) swap
+  one for the other in its place, picture and all (milestone 7, `props::from_actor`,
+  `to_actor`); an actor that would be a still prop says it would free a slot.
+
+### Walls (phase 28)
+
+The Walls tool (`walls.rs`) paints a scene's collision cells in the kind picked (Wall, and
+in platformers One-way and Ladder; **Rub out** opens cells, E switching to it and back) with
+a shape: **Brush** (B; 1, 2 or 4 cells, `[` and `]`; a click on a cell of the kind opens it,
+and a stroke started that way opens only that kind), **Line** (L), **Rectangle** (U, again
+for its edge), **Fill** (G: the cells like the one clicked, 4-connected) and **Select
+walls** (M). Each is one undo step. Cells selected are copied, cut and pasted with the
+usual keys: the clipboard holds a marker line and the rows as text, so they paste into any
+scene of any game, and the editor keeps the cells with what stood on them. Pasted cells
+follow the pointer until a click puts them down, the flip buttons mirroring them first; a
+selection dragged moves (one step), and Delete opens it. **With what's on them** takes the
+actors, triggers and doors, animated areas and collectables whose position is on the cells
+along (a pasted actor through `template::paste_actor`, the others with new ids and fresh
+event ids).
+
+**Wall stamps** (K) are named blocks of cells: the game's in `walls/<name>.json` (`gcs-walls`,
+`schemas/walls.schema.json`), My library's in its own `walls/`, the presets (`walls::presets`)
+and the walls of the game's picture stamps. **Make a wall stamp** keeps the cells selected;
+a stamp picked from the strip under the toolbar is held, its middle under the pointer, and
+put down at each click until Esc. Its open cells open the cells under them. The game's have a
+menu: rename, **Save to My library**, delete. They never reach the cart (the compiler doesn't
+read `walls/`) and so are never on the shelf.
+
+In the background view the Walls section has **Wall grid** (the 8-pixel cells, or the 13x10
+touch grid on every screen, whether or not a scene uses the picture), **Show the walls of**
+(walls red and hatched, one-way cells orange-topped, ladders green rungs; **See-through**),
+**Draw walls** (the same tool over the picture: its toolbar and stamps above it, its keys in
+place of the pixel editor's, whatever layer is chosen; **Done** to draw again) and **Walls
+from the picture**, previewed outlined while the pointer is on the button.
+
+### Depth (phase 30)
+
+In a walk-around or point-and-click scene the canvas draws what stands lower in front, as the
+cart does (`depth.rs` works out the engine's order; `docs/engine.md`, Depth). An actor's or
+animated area's **Depth** in its inspector puts it behind or in front of everything instead.
+
+Scenery stands in front of characters in two ways: a still prop's **Stands in front of
+characters**, and a background layer's **Stands** (in its layer panel): **In front of
+characters**, piece by piece (each stamp, or each patch of pixels touching), or **Always in
+front**. Each piece has a foot line, where it meets the ground: characters whose feet are
+above it walk behind it. It is its bottom until moved. **Show depth** (the stack button by
+Show walls) tints the scenery in front and draws every foot line, dashed; drag one up or down
+with Select to move it (a prop's foot line also shows when it's selected, and its inspector
+has **Foot line y** and **Its bottom**). A prop's or stamp's foot line moves with it; a
+layer's part keeps its own by its top-left (`pieces`), and moving the layer moves those too.
+`front.rs` finds the pieces as the build does, so the canvas and the walking preview draw
+them over the actors behind them as the cart will. The status bar's **Depth** meter shows the
+most pictures of scenery in front any scene shows at once (the engine keeps 17) and about how
+much of a frame drawing them over the actors may take; past 30% the build warns that the
+scene may slow down.
+
+### Behaviour (phase 33)
+
+A patrol's **Between two points** (Moving and hitting) gives it a far point: it walks from
+where it stands to there and back, still turned back early by walls. Selected, the canvas
+draws the route, the actor faint at the far point and a gold handle on it; dragging the handle
+sets the facing (across or up and down, whichever is further; across only in a platformer)
+and the distance, 1-255 pixels (`model::set_patrol_end`, one undo step a drag).
+**Runs away from the player** is the `flee` movement (within 48 pixels; the inspector says so).
+
+**Noticing the player** (its own section, open to start with) turns on `notice`: **Within** pixels (between their
+hitboxes), **Then it** (chases the player, runs away, stops where it is, wanders, patrols or
+flies), **Only sees what's in front of it**, **Twice as fast once it has seen them** and
+**Gives up when they get away, and goes back** (on by default). The canvas shades where it
+looks for the selected actor (`model::notice_box`: its hitbox grown by the distance, or the
+half in front), and its Scripts gain **When it notices the player**; unticking it drops both.
+**Gives up after a while** adds **After** (1-60 seconds, `notice.giveUp`). An actor on a path
+isn't offered wander or patrol there.
+
+**Walks a path: from point to point** (Moves) starts a path with one point 32 pixels the way the
+actor faces; **Add a point** adds one 32 pixels on, square to the last leg so it turns a
+corner, up to 16, and **Remove the last** takes one off (at least one stays). **Round** goes
+from the last point straight back to the start; off, back the way it came. The canvas draws
+the path from the actor through each point, the actor faint and numbered at each, and the
+handles drag them as a patrol's far point drags (`model::set_path_point`). Another movement
+keeps the points but takes them off the canvas, unless a Set movement event in the scene sends
+the actor along them (`model::walks_path`): then they are drawn fainter.
+
+**Set movement** (Actors events): the actor (not the player), **Movement** (any but the moving
+platform), **Change its speed** (off: the speed it has), and a patrol's **Between two points**
+or a zigzag's sway. Expressions gain `guard.near`, `guard.near(40)`, `guard.sees` and
+`guard.sees(40)` (`expr.rs`).
+
+`tests/editor/behaviour.rs` drives it in the window: a patrol's far point dragged to the left,
+noticing set to run away and look ahead, and the build's operands; then a path made, grown
+and its second point dragged, giving up after 5 seconds, a Set movement event in the notice
+script, and the build's operands.
+
+### Link play (phase 26, milestones 1 and 2)
+
+The events' **Link** group: **Wait for player 2** (`link.wait`), whose form picks the scene to
+go to if B gives up or the link is lost (**Stay here**: none), **Back to one player**
+(`link.close`) and **Whose turn** (`link.turn`, player 1 or 2). Expressions take
+`engine.linked`, `engine.link` and `engine.who`, and `player2` (player 2's actor,
+`$player2`) wherever an actor is picked.
+
+**Play two** (Game menu, Ctrl+F5) plays the game on two consoles joined by a cable, side by
+side, player 1's on the left (`play::advance_two`, COMplete's `PairClock` and `Cable`). Each
+starts its cart alone; once both play, player 2's console runs a few frames on its own (so
+the two aren't twins) and the cable goes in. The keyboard plays the console last clicked
+(`play_focus`, player 1's to start with; its screen has a border), as in COMplete, and the mouse
+taps the screen it is on. Game controllers (`pads.rs`, gilrs; opened by `main.rs`, so tests never
+see real ones) play too: the first player 1's console, the second player 2's, and in Play every
+one plays the one console. Player 1's console is the one heard and watched, and there is no script trace. Restart plays two
+again. A game without link play gets a notice that each console plays alone.
+`tests/editor/views.rs` presses keys and pretend controllers for both. `tests/editor/link.rs` makes the events and expressions, builds the project with the link
+bank, and links two consoles as Play two runs them; `keys.rs` runs Ctrl+F5.
+
+### HUD (phase 27, milestone 4)
+
+The format is in `docs/studio.md`, HUD. The editor's side (`src/hud.rs`, `src/hud_ui.rs`):
+
+- **The HUD view**, from the sidebar's **HUD** (the game's HUD), or a scene's **Edit the
+  HUD** (its own, or the game's). The console's screen, as large as fits, with a scene that
+  shows the HUD behind it (**Behind it**: the start scene, or another) from its top left as
+  the player first sees it: in a band's view below or above it, the band's edge marked. Each
+  element has a box; a click selects one, a drag moves it a pixel at a time (one undo step).
+  Every element is drawn, those hidden at the start too.
+- **What it draws is what the engine draws**: the HUD is read and laid out by the
+  compiler's own code (`gc_studio::hud::parse` and `records`) and drawn with
+  `gc_studio::engine::hud_onto`, the function the emulator tests compare the console with.
+  When the HUD has a problem (elements over each other, a variable that isn't there) it
+  shows under the screen in the build's words, and the elements that are right still draw.
+- **Beside it**: where the HUD goes (a band at the top or bottom, or over the scene), the
+  band's height and paper, and for the game's HUD the scene types that show it. Its
+  elements, a line each, with **+ Text**, **+ Number**, **+ Bar**, **+ Icons** and
+  **+ Picture**, and three starting points: **+ Score** (SCORE and the `score` variable,
+  made if the game has none), **+ Lives as hearts** (the `lives` variable as the library's
+  hearts, full and empty) and **+ Health bar** (`energy` if the Energy kit made it, else a
+  new `health`, out of 100). A new element goes at the first free place, 4 pixels clear of
+  the others. The selected element's properties: its id (renamed in the Show the HUD and
+  Hide the HUD events that name it), x and y, a field for each setting of its kind, a
+  picture from the game's sprites or the library's HUD pictures and collectables (added to
+  the game when picked), **Shown at the start**, **Only while** (a condition, typed as an
+  expression), and Up, Down and Delete.
+- **Values to try**: a slider for each variable the HUD shows, from 0 to what it needs (a
+  bar's maximum, the hearts in halves), so a bar and hearts can be seen full and empty. They
+  are the view's own: the game starts each variable at its value.
+- **On the scene canvas**: a scene's HUD (its own, or the game's when its type shows it) is
+  drawn with the scene: a band as a strip above or below the canvas, since the world isn't
+  drawn under it, and a HUD over the scene over the scene's first screen. The scene's
+  inspector has **HUD** (the game's, none or its own: a copy of the game's to start from).
+- **The library's HUD pictures** are a heading of their own in the Library view.
+
+`tests/editor/hud.rs` checks the starting points (their variables, the library's heart
+added once, laid out apart, built), the preview's problems, a scene's choice, a renamed
+element's events, and in the window the view opened from the sidebar and from a scene, a
+starting point added, an element dragged and undone in one step, and the band above the
+scene canvas.
+
+**The kits use it** (milestone 5, 2026-12-20): **Lives**, **Energy**, **Coin**, **Key** and
+**Locked door** in Add to the scene, and so New game's starters, put their value on the
+game's HUD rather than printing it (`template::show`): hearts, a bar, the coin or the key
+with its count. The first to need it makes the game's HUD (`template::game_hud`: a top band
+8 pixels tall, or over the scene in a scene with no player), and a card shows none. A game
+that already prints the value goes on printing it. The shmup starter's band is black, its
+count in light ink. `template.rs`'s tests play the kits and read their variables;
+`tests/starters.rs` compares each starter's HUD on the console with `hud::alone`, pixel
+for pixel.
 
 ## Tests
+
+The editor's integration tests are modules of one test program, `crates/gc-editor/tests/editor/`
+(`main.rs` lists them), so the editor and its libraries are built and stored once rather than
+once a file: `tests/keys.rs` here and in the milestones above means `tests/editor/keys.rs`. A
+new test file goes in that folder with a `mod` line in `main.rs`. Run one file's tests with a
+filter, `cargo nextest run -p gc-editor -E 'test(keys::)'`. nextest runs each test in a process
+of its own; under plain `cargo test` they share one, and tests that render side by side crash
+WARP, so run it with `-- --test-threads=1`. The workspace's `Cargo.toml` builds the libraries
+without debug info (it was nine tenths of each test program).
 
 - `tests/keys.rs`: every key of every command in `keys::TABLE` pressed in an editor set up
   for it, and what the command did (a dialog, a file dialog asked, a save, a cart, undo and
@@ -739,6 +1101,16 @@ library, the shelf and props. What the editor will do with them:
   further back; Go to anything finding by name and by words, running a command, Escape; the
   sheet listing every command and key; Tab through the New game dialog; the canvases' names.
   `tests/site.rs` checks the book's Keys table has every command's keys.
+- `tests/shelf.rs`: the shelf in the window: Put on the shelf and its row added back (and
+  Undo), a library sprite added from New sprite and its row's Take out of game (refused for
+  a sprite in use), an actor
+  given a shelved sprite adding it, and the problem's fix (a library stamp: `tests/stamps.rs`).
+  `tests/import.rs` checks an imported photo lands on the shelf.
+- `tests/library.rs`: the Library view in the window: opened from the sidebar, searched, a
+  card opened and added to the game and undone, a heading narrowing the cards, a scene
+  template added with its background and opened, and a sprite added and placed in the scene
+  last open (and the button waiting while none has been); screenshots in the temp folder.
+  `library_ui`'s unit tests: the filters, the cards' order, a card's pose.
 - `tests/views.rs`: the sidebar renaming a scene by double-click (Enter) and from its menu
   (Escape keeps the name), deleting a scene and Undo, a sprite in use not deleted and said
   why, the filter box once the game has many things; + Event searched with Enter, Escape

@@ -1,7 +1,8 @@
 # Platformers and shoot-'em-ups
 
 A scene's **Kind** can make it a platformer or a shoot-'em-up. A game can mix kinds: a
-walk-around village with a platformer cave.
+walk-around village with a platformer cave. To start one ready to play, choose **Platformer**
+or **Shmup** in **New game** ([Starting a game](editor.md#starting-a-game)).
 
 ## Platformers
 
@@ -25,21 +26,25 @@ In [Game settings](editor.md#game-settings), once the game has a platformer scen
 | Setting | What |
 |---|---|
 | Jump height | how many pixels a full jump (A held) rises |
+| Jump | **Steered**: Left and Right steer a jump in the air, and letting go of A early jumps lower. **Fixed**, as in an arcade adventure: a jump goes the way Left or Right was held as it started (or straight up), always the full height; nothing steers it until it lands, a wall stops it going across, and walking off a ledge falls straight down |
 | Gravity | how much faster the player falls each tick, in pixels a tick |
 | Fastest fall | the most pixels a tick the player falls |
 | Run while holding | a button (B, C or D) the player holds to run, or nothing: no running |
 | Run speed | how fast the player runs, in pixels a tick (shown once a run button is picked) |
 
 The player's sprite can have `jump`, `fall`, `climb` and `run` animations, played by name:
-while rising, while falling, on a ladder, and running. A sprite without `fall` uses `jump`;
-one without `run` uses `walk`; one without the others uses `idle`. A player runs on the
+while rising, while falling, on a ladder, and running. With a fixed jump, it also plays
+`roll` all the way through a jump (up and down); falling off a ledge still plays `fall`. A
+sprite without `fall` or `roll` uses `jump`; one without `run` uses `walk`; one without the
+others uses `idle`. A player runs on the
 ground and in the air, but climbs ladders at its usual speed.
 
 If B is the run button, it still talks: pressing it next to a character starts their
 conversation. Pick C or D to keep the two apart.
 
-Actors that wander, follow or patrol fall too, and walk only left and right. A patrol turns
-back at the edge of a ledge, so it walks a platform end to end.
+Actors that wander, follow, run away or patrol fall too, and walk only left and right. A
+patrol turns back at the edge of a ledge, so it walks a platform end to end, or between two
+points (see [Patrolling between two points](actors.md#patrolling-between-two-points)).
 
 ### Stomping
 
@@ -56,14 +61,17 @@ An actor whose **Moves** is **Moving platform** goes back and forth the way it f
 platform that slides, up or down for a lift. It is always solid. The player standing on it
 rides along; one in its way is pushed out of it.
 
-### Pits and checkpoints
+### Pits, hazards and checkpoints
 
 In a platformer, **Pit** in **Add to the scene** adds a trigger along the bottom of the scene. Falling
 into it puts the player back where they came into the scene, or at the last checkpoint they
-went through, and in a game with [lives](scenes.md#lives) takes one. Leave gaps in the floor
-above it. **Checkpoint** adds a trigger (drag it into place): going into it makes that the
-place the player comes back to. Both use the game's **respawn_x** and **respawn_y**
-variables, which **On entering the scene** sets to where the player starts.
+went through, and in a game with [lives](scenes.md#lives) takes one ([energy](scenes.md#energy)
+in a game with energy). Leave gaps in the floor above it. **Hazard** adds a smaller trigger,
+in a platformer or a walk-around scene, for spikes, fire or water: drag it over them and
+size it to fit. Touching it does what falling into a pit does. Add it again for another.
+**Checkpoint** adds a trigger (drag it into place): going into it makes that the place the
+player comes back to. They all use the game's **respawn_x** and **respawn_y** variables,
+which **On entering the scene** sets to where the player starts.
 
 ## Shoot-'em-ups
 

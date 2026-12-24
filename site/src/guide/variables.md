@@ -54,12 +54,21 @@ gold - price * 2
 | `true false` | 1 and 0 |
 | `min(a, b)`, `max(a, b)`, `abs(a)` | the smaller, the larger, without its minus sign |
 | `rnd(n)` | a random number from 0 to n - 1 |
-| `player.x`, `self.y`, `old_man.direction`, `chest.visible` | an actor's position, facing or whether it's shown. `self` is the actor the script belongs to |
+| `player.x`, `self.y`, `old_man.direction`, `chest.visible` | an actor's position, facing or whether it's shown. `self` is the actor the script belongs to; `player2` is player 2 in link play |
+| `guard.near`, `guard.sees` | 1 if the player is within 16 pixels of the actor called Guard (`guard.near(40)`: 40), counting the gap between their hitboxes; `sees`: and in front of it, the way it faces ([Noticing the player](actors.md#noticing-the-player)) |
 | `engine.touch_col`, `engine.touch_row` | the cell of the last tap on the screen |
+| `engine.touch_held` | 1 while the stylus is on the screen, else 0 |
+| `key.carried`, `key.here`, `key.gone` | 1 if the object called Key is carried, in the scene playing, or out of the world |
+| `key.in(cellar)`, `key.near`, `key.used` | in the scene called Cellar; within 16 pixels of the player (`key.near(24)`: 24); the one picked in the inventory |
+| `gem.taken`, `gem.total`, `gem.left`, `gem.here` | how many of the kind of collectable called Gem have been collected, are placed, are left in the game, and are left in the scene playing ([Collectables](collectables.md)) |
+| `engine.carried`, `engine.room` | how many objects the player carries; the scene playing's number, as objects count them |
 | `engine.tick` | a count that goes up every tick |
 | `engine.scene` | the scene playing: `engine.scene == garden` is true in the scene called Garden |
 | `engine.choice` | the answer last picked in a question or a menu, counting from 0 (the cancel answer if B was pressed) |
 | `engine.saved` | 1 if there's a save, else 0: a menu's Continue shows only if engine.saved. Only in a game where some variable is saved |
+| `engine.linked` | 1 while linked to player 2's console ([Wait for player 2](events.md#link)), else 0 |
+| `engine.link` | the link's state: 0 none, 1 searching, 2 linked, 3 the console that answered has another game, 4 another version of this one, 5 given up or lost, 6 the consoles fell out of step |
+| `engine.who` | in link play, 1 or 2: the player whose script this is (who talked, tapped or pressed the button that started it, or [Whose turn](events.md#link)) |
 | `engine.level` | the level playing: 1 for the first level, 0 before any and after the last. In text, `{$engine.level}` shows it, so one card can print `LEVEL {$engine.level}` between every level. The levels are listed in [Game settings](editor.md#levels) |
 
 For conditions, 0 is false and anything else is true. A flag is 1 when on.

@@ -60,6 +60,9 @@ start:  di
 .clr:   mov (rr0)+, r2
         cmpw rr0, #ram_end
         br nz, .clr
+        .if LINK
+        farcall lk_boot         ; the link closed, its RAM cleared (link.s)
+        .endif
         movw rr0, #STORE        ; the BIOS's store, empty (F0 00 00 FF), and its signature,
         mov r2, #$F0            ; so the console's BIOS keeps battery RAM at the next power-on
         mov (rr0)+, r2          ; (ram.s)
@@ -86,6 +89,7 @@ start:  di
         movw rng, rr0
         movw rr0, #PLAYER_SPEED
         movw player_speed, rr0
+        call obj_reset          ; every object at its home
         movw rr2, #start_scene
         call scene_start
         ei
@@ -104,7 +108,20 @@ main:   mov r0, ticks           ; ticks due = ticks - done_ticks
 .run:   add r1, r2
         mov done_ticks, r1
         mov r6, r2
-.tick:  call update
+.tick:
+        .if LINK
+        farcall lk_gate         ; the link: may this tick run? (link.s)
+        br nc, .go
+        mov r0, done_ticks      ; not yet: the ticks left stay due
+        sub r0, r6
+        mov done_ticks, r0
+        movw rr0, next_scene    ; (joining's start, or the lost scene)
+        cmpw rr0, #0
+        br nz, .change
+        br .draw
+.go:
+        .endif
+        call update
         movw rr0, next_scene
         cmpw rr0, #0
         br nz, .change
@@ -134,6 +151,7 @@ frame:  call render
 ; Make both pages draw everything again.
 redraw_all:
         mov r4, #$FF
+        mov hud_all, r4         ; the HUD's band and elements too
         movw rr0, #page_cam
         mov r7, #8
 .pc:    mov (rr0)+, r4
@@ -181,8 +199,18 @@ fx_in:  mov r0, next_fx
         mov next_fx, r4
         cmp r0, #FX_FADE
         br nz, .cut
+        .if LINK
+.wait:  farcall lk_gate         ; linked: that tick too waits for both players' inputs
+        br nc, .tick
+        movw rr0, next_scene    ; the link lost meanwhile: the main loop goes there
+        cmpw rr0, #0
+        br nz, .in
+        call wait_vblank
+        br .wait
+.tick:
+        .endif
         call update
-        mov r0, #2
+.in:    mov r0, #2
 .f:     push r0
         mov r1, #FADE_FRAMES
         call fx_show
@@ -315,6 +343,89 @@ smp_irq:
         pop r0
         ret                     ; to the stub, which restores MMU2 and returns from the interrupt
 
+        .if LINK
+; The UART (link play, link.s): a byte has arrived, or one has gone out, or both. Received
+; bytes go in the receive ring (one that arrives with it full is lost, counted in lk_over,
+; as the UART's overruns are); the transmitter, idle, takes the next byte of the transmit
+; ring. Entered as smp_irq is (the stub calls it on the running register bank with its bank
+; at MMU2, below $6000), and by dma_go while a blit holds interrupts off.
+uart_irq:
+        pushw rr0
+        pushw rr2
+        mov r0, URTS            ; (reading it clears its error bits)
+        bbc r0, #4, .rx
+        call .lost              ; an overrun: a byte lost
+.rx:    bbc r0, #0, .tx
+        pushw rr4
+        mov r1, URTR
+        mov r2, lk_rxh
+        movw rr4, #lk_rx
+        add r5, r2
+        adc r4, #0
+        mov @rr4, r1
+        inc r2
+        and r2, #LK_BUF - 1
+        mov r3, lk_rxt
+        cmp r2, r3
+        br z, .full
+        mov lk_rxh, r2
+        br .rxd
+.full:  call .lost              ; the ring is full: the byte is lost
+.rxd:   popw rr4
+.tx:    bbc r0, #1, .done
+        call lk_next
+.done:  popw rr2
+        popw rr0
+        ret
+.lost:  pushw rr0
+        movw rr0, lk_over
+        incw rr0
+        movw lk_over, rr0
+        popw rr0
+        ret
+
+; If the transmit ring isn't empty and the transmitter is idle, send the ring's oldest byte.
+; Uses r1-r3.
+lk_next:
+        mov r1, lk_txt
+        mov r2, lk_txh
+        cmp r1, r2
+        br z, .done
+        movw rr2, #lk_tx
+        add r3, r1
+        adc r2, #0
+        mov r2, @rr2
+        mov URTT, r2
+        inc r1
+        and r1, #LK_BUF - 1
+        mov lk_txt, r1
+.done:  ret
+
+; LINK (link play): link.s's lk_op reads the operands and does it; carry set: the same op
+; again next tick (it has put the PC back).
+; Player 2's turn (link.s, lk_p2_in): it moves as the player, and the checks for it, with
+; the engine's tables mapped.
+; r0 = 0: a scene without a player (its taps and buttons only).
+lk_pass:
+        cmp r0, #0
+        br z, .taps
+        mov r0, grid_bank       ; the collision grid (the checks map their own banks)
+        mov MMU4, r0
+        movw rr10, #actors
+        call move_player
+        call check_triggers
+        call check_talk
+.taps:  call check_tap
+        jmp check_keys
+
+op_link:
+        farcall lk_op
+        jmp c, vm_yield
+        cmp r3, #3              ; who: push it
+        jmp z, push_next
+        jmp vm_next
+        .endif
+
 ; Wait for the next vblank (LCDC request), or 2 ticks if none comes.
 wait_vblank:
         mov r1, ticks
@@ -428,15 +539,110 @@ op_pwenter:
 pw_tick:
         farcall sv_pw_tick
         ret
+; Objects (save.s, in the save bank too).
+obj_reset:
+        farcall ob_reset
+        ret
+obj_spawn:
+        farcall ob_spawn
+        ret
+op_objat:
+        farcall ob_at
+        jmp vm_next
+op_objdrop:
+        farcall ob_drop
+        jmp push_next
+op_inv: farcall iv_value
+        jmp push_next
+op_invpick:
+        farcall iv_pick
+        br op_next
+op_useon:
+        farcall ob_useon
+        jmp push_next
+; TAP (save.s, ob_tap), then the player faces the actor tapped.
+op_tap: farcall ob_tap          ; r7: the way to face ($FF: as it is)
+        cmp r7, #$FF
+        br z, .done
+        clr r4
+        call actor_ptr
+        mov r1, r7
+        mov r0, A_ANIM(rr10)
+        call set_anim
+.done:  br op_next
+; TALK: the actor TAP found starts its talk script, owned by it, as the talk button does
+; (not while one of its scripts runs).
+op_talk:
+        mov r4, tap_actor
+        call actor_ptr
+        mov r2, tap_actor
+        call thread_busy
+        cmp r4, #0
+        br nz, .no
+        movw rr0, A_SCRIPT(rr10)
+        cmpw rr0, #0
+        br z, .no
+        mov r2, tap_actor
+        call thread_start
+.no:    br op_next
+; AMOVET, ASENSE, APATH and ANEAR (phase 33): the actor, then the rest in the motion bank
+; (motion.s, mo_op; r3 says which), sharing one far call. ANEAR pushes its answer. The ops
+; around here share op_next's jump, to keep the engine inside its budget (tests/layout.rs).
+op_amovet:
+        clr r3
+        br amo
+op_asense:
+        mov r3, #1
+        br amo
+op_apath:
+        mov r3, #2
+        br amo
+op_anear:
+        mov r3, #3
+amo:    call vm_actor
+        farcall mo_op
+        cmp r3, #3
+        jmp z, push_next
+op_next:
+        jmp vm_next
+; INVMENU: its operands built in RAM (save.s, iv_menu), then shown as MENU's are, the PC
+; back past the real ones.
+op_invmenu:
+        farcall iv_menu
+        call vm_actor
+        farcall mn_show
+        movw rr12, inv_pc
+        mov r0, #TS_MENU
+        jmp text_wait
+op_objwhere:
+        farcall ob_where
+        br objnear_push
+op_objnear:
+        farcall ob_near
+objnear_push:
+        jmp push_next
+op_objreset:
+        farcall ob_resetall
+        br op_next
 
 ; Printed text (text.s): PRINT and CLEARTXT change the cells and wipe the rows that changed;
 ; the renderer draws the text (print_draw, after every frame's actors).
 op_print:
         farcall print_put
-        jmp vm_next
+        br op_next
 op_cleartxt:
         farcall print_clear
-        jmp vm_next
+        br op_next
+; HUDSHOW and HUDHIDE (hud.s, hud_vis): r0 1 to show, 0 to hide, r1 the element's id.
+op_hudshow:
+        mov r0, #1
+        br hud_vis_op
+op_hudhide:
+        clr r0
+hud_vis_op:
+        mov r1, (rr12)+
+        farcall hud_vis
+        br op_next
 ; MENU: its cursor actor here (rr10), then the rest in the text bank; the thread waits.
 op_menu:
         call vm_actor
@@ -448,16 +654,25 @@ tx_menu_tick:
         ret
 tx_print_draw:
         mov r4, pt_used
+        or r4, hud_on
+        br z, .out
+        farcall hud_print_draw  ; the HUD (hud.s), then the printed text
+.out:   ret
+; The HUD (hud.s): a scene's HUD from its far pointer (r4: bank, rr0: address; rr0 0: none),
+; and, before each page is drawn, its values looked at and, over the scene, the background
+; restored under what changed.
+tx_hud_set:
+        farcall hud_set
+        ret
+tx_hud_pre:
+        mov r4, hud_on
         cmp r4, #0
         br z, .out
-        farcall print_draw
+        farcall hud_pre
 .out:   ret
 
 ; The motion bank (motion.s): platformer players and actors that move themselves, run at
 ; 6000-7FFF in place of bank $21 like the text bank. These enter it.
-move_actor:
-        farcall mo_move_actor
-        ret
 move_platform:
         farcall mo_move_platform
         ret
@@ -640,7 +855,24 @@ udiv:   movw rr8, #0
 ; bl_page (DMVP), for the camera at cam_x, cam_y. The background is in 256x256 blocks, an
 ; image bank each (bg_blocks, bg_cols across): a block's column is the world x's high byte,
 ; and the x in it the low byte, the same down. So the rectangle goes in up to four pieces.
-; Uses r0-r4 and r7-r9.
+; bg_view copies only its rows in the view, for a rectangle that may reach a HUD's band
+; (hud.s), which is drawn on its own. Uses r0-r4 and r7-r9.
+bg_view:
+        mov r4, r1
+        add r4, r3              ; the rectangle's end row
+        mov r7, view_y0
+        cmp r1, r7
+        br nc, .top
+        mov r1, r7              ; from the view's first row,
+.top:   add r7, view_h
+        cmp r7, r4
+        br nc, .end
+        mov r4, r7              ; to its end
+.end:   cmp r1, r4
+        br c, .rows
+        ret                     ; no row of it is in the view
+.rows:  mov r3, r4
+        sub r3, r1
 bg_blit:
         mov bl_x, r0
         mov bl_w, r2
@@ -733,14 +965,34 @@ bg_blit:
 
 ; Start a transfer with DMC = r7 and wait for it, as the BIOS blit routine does: only the
 ; DMA request may wake the halt.
+; With LINK, the UART's request wakes it too, and its handler runs here, so a byte that
+; arrives during a long blit isn't overrun by the next (docs/link.md, (a)).
 dma_go: di
+        .if LINK
+        mov IE0, #$80 | IE0_LINK
+        .else
         mov IE0, #$80
+        .endif
         clr IE1
         mov DMC, r7
-        halt
+.h:     halt
+        .if LINK
+        bbc IR0, #3, .d
+        bclr IR0, #3
+        call uart_irq
+        bbc IR0, #7, .h
+.d:
+        .endif
         bclr IR0, #7
         mov IE1, #IE1_RUN
+        .if LINK
+        push r7
+        mov r7, lk_ie0          ; IE0_RUN, or IE0_LINK while the link has Timer0
+        mov IE0, r7
+        pop r7
+        .else
         mov IE0, #IE0_RUN
+        .endif
         ei
         ret
 text_deps_end:
@@ -748,7 +1000,7 @@ text_deps_end:
 ; ---------------------------------------------------------------- scenes
 ; rr2 -> the scene's far pointer. Its data there: its size (word: the bytes after it, at most
 ; SCENE_MAX), its width and height in pixels (words, multiples of 8, at least the screen's),
-; its background's 256x256 blocks across (byte) then their image banks row by row, collision
+; its index (byte: the room objects name), its background's 256x256 blocks across (byte) then their image banks row by row, collision
 ; grid (far pointer: width / 8 cells a row), init script (word, 0: none), triggers (count,
 ; then TRIG_SIZE bytes each), actors (count, then flags, sprite, x and y (words), facing and
 ; talk script word each), then touch, then the far pointers of its own scripts, which those
@@ -757,11 +1009,15 @@ text_deps_end:
 ; the player is unlocked; both pages are drawn afresh.
 scene_start:
         movw cur_scene, rr2     ; engine.scene
-        movw rr0, #actors       ; forget every actor, what it drew, and every thread
-        clr r4
+        movw rr0, #actors       ; forget every actor, what it drew, every thread and
+        clr r4                  ;   every actor's depth
 .clr:   mov (rr0)+, r4
-        cmpw rr0, #threads_end
+        cmpw rr0, #depth_end
         br nz, .clr
+        com r4                  ; no actor drawn yet (d_n is 0): depth_sort makes the list
+        mov d_dead, r4
+        mov d_dead+1, r4
+        clr r4                  ; (the clears below write r4)
         movw rr0, #actor_ext    ; and the actors' other fields
 .clrx:  mov (rr0)+, r4
         cmpw rr0, #actor_ext_end
@@ -777,10 +1033,20 @@ scene_start:
         mov pt_used, r4
         mov pt_live, r4
         mov pt_live+1, r4
+        movw rr0, #pt_box       ; and the panels
+.clrb:  mov (rr0)+, r4
+        cmpw rr0, #pt_bbot + 2
+        br nz, .clrb
+        mov cam_x, r4           ; the camera at the scene's top-left, with no HUD (hud_set
+        mov cam_x+1, r4         ;   sets the view and moves it)
+        mov cam_y, r4
+        mov cam_y+1, r4
+        mov view_y0, r4
         mov lock, r4
         mov text_open, r4
         mov menu_open, r4
         mov shake_t, r4
+        mov plat_jump, r4       ; a jump ends at an exit (the player stands still there)
         call redraw_all         ; no page shows this scene yet
         mov r0, (rr2)+          ; the far pointer
         mov MMU4, r0
@@ -805,6 +1071,8 @@ scene_start:
         movw scene_h, rr0
         call div8
         mov grid_h, r1
+        mov r0, (rr2)+          ; its index: the objects' room (engine.room)
+        mov cur_room, r0
         mov r0, (rr2)+          ; background blocks across, then their banks
         mov bg_cols, r0
         movw bg_blocks, rr2
@@ -825,6 +1093,25 @@ scene_start:
         mov r0, (rr2)+
         mov r1, (rr2)+
         movw scene_init, rr0
+        mov r0, (rr2)+          ; its HUD's far pointer's address (0: none)
+        mov r1, (rr2)+
+        pushw rr2
+        call far_at
+        call tx_hud_set
+        popw rr2
+        mov r0, (rr2)+          ; its scenery in front's far pointer's address (0: none)
+        mov r1, (rr2)+
+        pushw rr2
+        clr r4                  ; (fr_bank 0: none)
+        call far_at             ; r4: the table's bank, rr0: its address
+        popw rr2
+        mov fr_bank, r4
+        movw fr_tab, rr0
+        clr r0                  ; none on the screen until fr_cull looks
+        mov fr_n, r0
+        com r0
+        mov fr_cx, r0
+        mov fr_cx+1, r0
         movw scene_trigs, rr2
         mov r1, (rr2)+          ; skip the triggers
         clr r0
@@ -850,17 +1137,40 @@ scene_start:
         mov A_SCRIPT(rr10), r0
         mov r0, (rr2)+
         mov A_SCRIPT+1(rr10), r0
+        mov r0, (rr2)+          ; its depth (DEPTH_*)
+        pushw rr2
+        call actor_index        ; r2: its slot (keeps r0)
+        clr r8
+        mov r9, r2
+        popw rr2
+        mov d_depth(rr8), r0
         pushw rr2
         call restart_anim       ; idle, step 0
         popw rr2
         addw rr10, #ACTOR_SIZE
         dbnz r5, .a
+        mov r0, actors          ; a platformer's or a shmup's player: the actors are drawn
+        and r0, #F_GRAVITY | F_SHMUP ;   in slot order, else by their feet
+        mov r1, #1
+        cmp r0, #0
+        br z, .feet
+        clr r1
+.feet:  mov d_feet, r1
+        movw rr8, #d_depth      ; sorted by feet, or an actor drawn behind or in front
+        mov r7, #MAX_ACTORS
+.ds:    mov r0, (rr8)+
+        or r1, r0
+        dbnz r7, .ds
+        mov r0, fr_bank         ; or scenery in front
+        or r1, r0
+        mov d_sort, r1
         movw scene_touch, rr2   ; the touch script and regions follow the actors
         movw rr10, #actors      ; the player is in the player's collision group
         mov r0, #GROUP_PLAYER
         mov A_GROUP(rr10), r0
         call trig_mask          ; the triggers the player starts in don't fire
         movw trig_in, rr10
+        call obj_spawn          ; the objects in this room, after its own actors
         movw rr0, scene_init
         cmpw rr0, #0
         br z, .done
@@ -912,9 +1222,13 @@ change_scene:
         jmp fx_in
 
 ; ---------------------------------------------------------------- logic (one tick)
-update: mov r0, grid_bank       ; the collision grid, for the actors' moves
+update:
+        mov r0, grid_bank       ; the collision grid, for the actors' moves
         mov MMU4, r0
         call read_input
+        .if LINK
+        farcall lk_input        ; linked: this tick's inputs, both players' (link.s)
+        .endif
         mov r0, shake_t         ; the shake's countdown
         cmp r0, #0
         br z, .calm
@@ -940,10 +1254,10 @@ update: mov r0, grid_bank       ; the collision grid, for the actors' moves
 .own:   bbc r0, #2, .self       ; F_PLAYER
         call move_player
         br .anim
-.self:  mov r1, A_MOVE(rr10)    ; a movement type: it moves itself
+.self:  mov r1, A_MOVE(rr10)    ; a movement type, or looking for the player: it moves itself
         cmp r1, #0
         br z, .anim
-        call move_actor
+        farcall mo_move_actor   ; (motion.s)
         mov r0, A_FLAGS(rr10)   ; a projectile may be gone
         bbc r0, #0, .next
 .anim:  call animate
@@ -954,6 +1268,12 @@ update: mov r0, grid_bank       ; the collision grid, for the actors' moves
         call check_talk
         call check_tap
         call check_keys
+        .if LINK
+        farcall lk_p2_in        ; linked: player 2's turn, swapped in as the player (link.s)
+        br nc, .held
+        call lk_pass
+        farcall lk_p2_out
+        .endif
 .held:  call sound_tick
         movw rr0, tick_count
         addw rr0, #1
@@ -1130,19 +1450,26 @@ check_talk:
         jmp thread_start
 
 ; A new tap starts the tap script of the touch region it is in or, outside every region,
-; the scene's touch script. Not while the text box is open or the player is locked.
+; the scene's touch script; the stylus let go, the let-go script of the region holding the
+; cell last touched, or the scene's. Not while the text box is open or the player is locked.
 check_tap:
         mov r0, pad2_new
-        bbc r0, #PAD2_TAP, .no
-        mov r0, lock
-        or r0, text_open
-        or r0, menu_open
-        cmp r0, #0
+        and r0, #(1 << PAD2_TAP) | (1 << PAD2_UP)
+        br z, .no               ; neither: nothing to do (the usual tick)
+        mov r1, lock
+        or r1, text_open
+        or r1, menu_open
+        cmp r1, #0
         br nz, .no
-        movw rr12, scene_touch
-        mov r0, (rr12)+         ; the scene's touch script
-        mov r1, (rr12)+
-        movw rr10, rr0
+        clr r5                  ; the script's place in each: the tap's
+        bbs r0, #PAD2_TAP, .go
+        mov r5, #2              ; or the let-go's
+.go:    movw rr12, scene_touch
+        movw rr8, rr12
+        add r9, r5
+        adc r8, #0
+        movw rr10, @rr8         ; the scene's script
+        addw rr12, #4
         mov r7, (rr12)+         ; regions
         cmp r7, #0
         br z, .scene
@@ -1162,9 +1489,12 @@ check_tap:
         add r1, r4
         cmp r3, r1
         br nc, .next
-        movw rr0, 4(rr12)       ; the region's tap script
+        movw rr8, rr12          ; the region's script
+        add r9, r5
+        adc r8, #0
+        movw rr0, 4(rr8)
         br .start
-.next:  addw rr12, #6
+.next:  addw rr12, #8
         dbnz r7, .r
 .scene: movw rr0, rr10
 .start: cmpw rr0, #0
@@ -1661,6 +1991,9 @@ remove_actor:
         ret
 .go:    clr r4
         mov A_FLAGS(rr10), r4
+        clr r8                  ; the next actor in its slot is drawn by its feet
+        mov r9, r2
+        mov d_depth(rr8), r4
 ; End every thread owned by actor r2, closing the text box if one of them has it open and
 ; unlocking the player if one of them locked it.
 end_owned:
@@ -2030,9 +2363,14 @@ read_input:
         br z, .up
         or r1, #1 << PAD2_TAP   ; touching: a button of its own
 .up:    mov r3, pad2
+        mov r4, r1              ; held last tick, not now: let go
+        com r4
+        and r4, r3
         com r3
         and r3, r1
-        mov pad2_new, r3
+        bbc r4, #PAD2_TAP, .held
+        or r3, #1 << PAD2_UP
+.held:  mov pad2_new, r3
         mov pad2, r1
         ret
 
@@ -2103,7 +2441,7 @@ render: call camera_follow
         clr r1
         mov r2, #SCREEN_W
         mov r3, #SCREEN_H
-        call bg_blit
+        call bg_view
         movw rr0, cam_x
         push r0
         push r1
@@ -2167,6 +2505,7 @@ shake_rect:
 draw_page:
         call dest_page
         mov bl_page, r4
+        call tx_hud_pre
         movw rr12, #page_cam    ; this page's camera: (x, y) at page_cam + 4 * page
         mov r4, back_page
         sll r4
@@ -2201,19 +2540,22 @@ draw_page:
         call wipe_ptr
         movw rr2, #0
         movw @rr8, rr2
-        clr r0
-        clr r1
+        clr r0                  ; the view (the screen less the HUD's band)
+        mov r1, view_y0
         mov r2, #SCREEN_W
-        mov r3, #SCREEN_H
+        mov r3, view_h
         mov r4, text_open
         cmp r4, #0
         br z, .all
-        mov r3, #BOX_Y          ; the box stays: below it,
-        mov r4, tb_top
+        mov r4, tb_top          ; the box stays:
         cmp r4, #0
-        br nz, .all
-        mov r1, #BOX_H          ; or above it
-        mov r3, #SCREEN_H - BOX_H
+        br z, .top
+        mov r3, #BOX_Y          ; the view above it,
+        sub r3, r1
+        br .all
+.top:   add r3, r1              ; or below it
+        mov r1, #BOX_H
+        sub r3, r1
 .all:   call shake_rect
         call bg_blit
         jmp .draw
@@ -2239,11 +2581,45 @@ draw_page:
         dbnz r5, .r
         call pt_restore
 
-.draw:  movw rr10, #actors
+.draw:  movw rr0, cam_y          ; the world row at the view's top, for the actors
+        add r1, view_y0
+        adc r0, #0
+        movw view_cy, rr0
+        mov r0, d_sort
+        cmp r0, #0
+        br nz, .sorted
+        movw rr10, #actors      ; in slot order: each slot drawn, active and visible
         mov r5, #MAX_ACTORS
-.d:     mov r0, A_FLAGS(rr10)
-        bbc r0, #0, .dnj        ; F_ACTIVE
-        bbc r0, #1, .dnj        ; F_VISIBLE
+.s:     mov r0, A_FLAGS(rr10)
+        bbc r0, #0, .sn         ; F_ACTIVE
+        bbc r0, #1, .sn         ; F_VISIBLE
+        call draw_actor
+.sn:    addw rr10, #ACTOR_SIZE
+        dbnz r5, .s
+        jmp tx_print_draw       ; the printed text, last
+.sorted:
+        call depth_sort         ; in order of their keys
+        call fr_cull            ; and the scenery in front on the screen
+        clr r5
+.d:     mov r0, d_n             ; the actor whose key is d_key[r5] (draw_actor keeps r5)
+        cmp r5, r0
+        jmp z, tx_print_draw
+        clr r8
+        mov r9, r5
+        sll r9
+        movw rr0, d_key(rr8)
+        movw d_cur, rr0         ; (fr_over compares it)
+        mov r4, r1
+        and r4, #$0F
+        call actor_ptr          ; its record
+        call draw_actor
+        inc r5
+        br .d
+
+; Draw the actor at rr10 (active and visible) on the back page, cut at the screen's edges and
+; the view's, and keep the rectangle drawn; then the scenery in front of it over it (fr_over,
+; with its key in d_cur). Keeps r5 and rr10.
+draw_actor:
         call frame_ptr
         movw rr14, rr2          ; the frame: bank, sheet x, sheet y, w, h, dx, dy
         mov r0, A_XH(rr10)      ; across: x + dx - the camera's x
@@ -2267,20 +2643,21 @@ draw_page:
         dec r4
         sub r4, r1
         br .sx
-.dnj:   jmp .dnext
+.dnj:   ret
 .fwd:   add r4, r1
 .sx:    mov dr_sx, r4
         mov r0, A_YH(rr10)      ; down
         mov r1, A_Y(rr10)
         mov r4, 6(rr14)
         call add_signed
-        sub r1, cam_y+1
-        sbc r0, cam_y
+        sub r1, view_cy+1       ; in the view, cut at its top and bottom
+        sbc r0, view_cy
         mov r2, 4(rr14)
-        mov r3, #SCREEN_H
+        mov r3, view_h
         call clip
         cmp r2, #0
         br z, .dnj
+        add r0, view_y0
         mov dr_y, r0
         mov dr_h, r2
         mov r4, 2(rr14)
@@ -2332,10 +2709,267 @@ draw_page:
         mov r4, bl_page
         mov DMVP, r4
         call dma_go
-.dnext: addw rr10, #ACTOR_SIZE
+        jmp fr_over
+
+; fr_vis: the pieces of the scene's scenery in front that the screen shows (at most FR_VIS),
+; each cut at the screen's edges, made again only when the camera has moved. Uses r0-r5,
+; r7-r13.
+fr_cull:
+        mov r0, fr_bank         ; (never 0 if there's a table)
+        cmp r0, #0
+        br nz, .some
+        ret
+.some:  movw rr0, cam_x
+        movw rr2, cam_y
+        movw rr4, fr_cx
+        cmpw rr0, rr4
+        br nz, .again
+        movw rr4, fr_cy
+        cmpw rr2, rr4
+        br nz, .again
+        ret
+.again: movw fr_cx, rr0
+        movw fr_cy, rr2
+        push MMU4
+        mov r0, fr_bank
+        mov MMU4, r0
+        movw rr12, fr_tab
+        mov r5, (rr12)+         ; pieces in the table
+        movw rr10, #fr_vis
+        clr r7                  ; on the screen
+.p:     cmp r5, #0
+        jmp z, .done
+        movw rr0, 0(rr12)       ; across: its x on the screen, cut at the edges
+        movw rr2, cam_x
+        subw rr0, rr2
+        mov r2, 4(rr12)
+        mov r3, #SCREEN_W
+        call clip
+        cmp r2, #0
+        br z, .next
+        mov 0(rr10), r0
+        add r2, r0
+        mov 1(rr10), r2
+        mov r4, 9(rr12)         ; the source line for screen x 0: sheet x + the cut - x0
+        add r4, r1
+        sub r4, r0
+        mov 4(rr10), r4
+        movw rr0, 2(rr12)       ; down, the same
+        movw rr2, cam_y
+        subw rr0, rr2
+        mov r2, 5(rr12)
+        mov r3, #SCREEN_H
+        call clip
+        cmp r2, #0
+        br z, .next
+        mov 2(rr10), r0
+        add r2, r0
+        mov 3(rr10), r2
+        mov r4, 10(rr12)
+        add r4, r1
+        sub r4, r0
+        mov 5(rr10), r4
+        mov r4, 8(rr12)         ; its image bank, pen map and key
+        mov 6(rr10), r4
+        mov r4, 11(rr12)
+        mov 7(rr10), r4
+        movw rr0, 6(rr12)
+        movw 8(rr10), rr0
+        addw rr10, #FR_SIZE
+        inc r7
+        cmp r7, #FR_VIS
+        br z, .done
+.next:  addw rr12, #FR_ENTRY
         dec r5
-        jmp nz, .d
-        jmp tx_print_draw       ; the printed text, last
+        jmp .p
+.done:  mov fr_n, r7
+        pop MMU4
+        ret
+
+; Draw again, over the actor just drawn (dr_x, dr_y, dr_w, dr_h; its key in d_cur), each piece
+; on the screen standing in front of it (its key higher: its foot line below the actor's
+; feet, or always in front), only where they overlap. Uses r0-r4, r7, r9, rr12.
+fr_over:
+        mov r4, fr_n
+        cmp r4, #0
+        br nz, .go
+        ret
+.go:    mov r9, r4
+        movw rr12, #fr_vis
+.e:     movw rr0, 8(rr12)
+        movw rr2, d_cur
+        cmpw rr2, rr0
+        jmp nc, .next           ; the actor's key is as high: it is in front
+        mov r0, dr_x            ; across: from the later start to the earlier end
+        mov r4, 0(rr12)
+        cmp r0, r4
+        br nc, .x0
+        mov r0, r4
+.x0:    mov r1, dr_x
+        add r1, dr_w
+        mov r4, 1(rr12)
+        cmp r4, r1
+        br nc, .x1
+        mov r1, r4
+.x1:    cmp r0, r1
+        br nc, .next
+        mov r2, dr_y            ; down, the same
+        mov r4, 2(rr12)
+        cmp r2, r4
+        br nc, .y0
+        mov r2, r4
+.y0:    mov r3, dr_y
+        add r3, dr_h
+        mov r4, 3(rr12)
+        cmp r4, r3
+        br nc, .y1
+        mov r3, r4
+.y1:    cmp r2, r3
+        br nc, .next
+        mov r4, 6(rr12)
+        mov DMBR, r4
+        mov r4, 4(rr12)         ; DMA x is screen y, DMA y is screen x
+        add r4, r0
+        mov DMY1, r4
+        mov r4, 5(rr12)
+        add r4, r2
+        mov DMX1, r4
+        sub r1, r0
+        dec r1
+        mov DMDY, r1
+        sub r3, r2
+        dec r3
+        mov DMDX, r3
+        mov DMY2, r0
+        mov DMX2, r2
+        mov r4, 7(rr12)
+        call pal_fx
+        mov DMPL, r4
+        mov r4, bl_page
+        mov DMVP, r4
+        mov r7, #DMC_TRANSPARENT
+        call dma_go
+.next:  addw rr12, #FR_SIZE
+        dec r9
+        jmp nz, .e
+        ret
+
+; d_key: the actors drawn (active and visible), in the order they are drawn, each as its
+; key: a lower key is drawn first. The list is made again, in slot order, only when which
+; slots are drawn changes (d_dead). A key's low 4 bits are its slot, so keys are unique and
+; ties go to the lower slot; the order depends only on where the actors stand (the editor
+; works it out the same way). Above the slot: 0 behind, $FFF in front, else in a by-feet
+; scene (d_feet) its feet, its hitbox's bottom (y + height, 1-4094), else $800, so slot
+; order. Only for d_sort's scenes (render draws the others in slot order without it). One
+; pass, an insertion sort: each
+; entry's key is worked out again where its actor stands now, then it goes among the entries
+; before it, which are in order already. The list is nearly in order from the last frame, so
+; an entry rarely moves. Uses r0-r5, r7-r13.
+depth_sort:
+        movw rr10, #actors      ; rr0: bit n set if slot n isn't drawn
+        mov r5, #MAX_ACTORS
+.m:     mov r4, A_FLAGS(rr10)
+        and r4, #F_ACTIVE | F_VISIBLE
+        cmp r4, #F_ACTIVE | F_VISIBLE ; carry: not both
+        rrc r0
+        rrc r1
+        addw rr10, #ACTOR_SIZE
+        dbnz r5, .m
+        movw rr2, d_dead
+        cmpw rr0, rr2
+        br z, .same
+        movw d_dead, rr0        ; which are drawn changed: the list again, in slot order
+        movw rr12, #d_key
+        movw rr10, #actors
+        clr r5
+        clr r7
+.b:     mov r4, A_FLAGS(rr10)
+        and r4, #F_ACTIVE | F_VISIBLE
+        cmp r4, #F_ACTIVE | F_VISIBLE
+        br nz, .bn
+        clr r4
+        mov (rr12)+, r4
+        mov (rr12)+, r5
+        inc r7
+.bn:    addw rr10, #ACTOR_SIZE
+        inc r5
+        cmp r5, #MAX_ACTORS
+        br nz, .b
+        mov d_n, r7
+.same:  mov r7, d_n
+        cmp r7, #2
+        br nc, .go
+        cmp r7, #0
+        br z, .out              ; none
+        mov r0, fr_bank         ; one: nothing to put in order, but scenery in front
+        cmp r0, #0              ;   compares its key
+        br nz, .go
+.out:   ret
+.go:        movw rr12, #d_key
+.k:     mov r5, 1(rr12)         ; the entry's slot
+        and r5, #$0F
+        mov r11, r5             ; its record: actors + slot * 32
+        swap r11
+        clr r10
+        sll r11
+        rlc r10
+        addw rr10, #actors
+        clr r0                  ; rr0: the key, 0 + slot if it's behind
+        mov r1, r5
+        clr r8
+        mov r9, r5
+        mov r4, d_depth(rr8)
+        cmp r4, #DEPTH_BEHIND
+        br z, .put
+        cmp r4, #DEPTH_FRONT
+        br z, .front
+        mov r4, d_feet
+        cmp r4, #0
+        br z, .mid
+        mov r4, A_SPRITE(rr10)  ; its height: a sprite starts with its hitbox's width and
+        clr r8                  ;   height
+        mov r9, r4
+        sll r9
+        addw rr8, #sprites
+        movw rr8, @rr8
+        mov r4, 1(rr8)
+        mov r2, A_YH(rr10)      ; its feet: y + height
+        mov r3, A_Y(rr10)
+        add r3, r4
+        adc r2, #0
+        cmp r2, #$10
+        br c, .sh
+        mov r2, #$0F            ; (past 4094: 4094)
+        mov r3, #$FE
+.sh:    sll r3                  ; * 16 + the slot
+        rlc r2
+        sll r3
+        rlc r2
+        sll r3
+        rlc r2
+        sll r3
+        rlc r2
+        or r3, r5
+        movw rr0, rr2
+        br .put
+.mid:   mov r0, #$80
+        br .put
+.front: mov r0, #$FF
+        or r1, #$F0
+.put:   movw rr8, rr12          ; where it goes: past each higher key before it
+.j:     cmpw rr8, #d_key
+        br z, .ins
+        movw rr2, -2(rr8)
+        cmpw rr2, rr0
+        br c, .ins              ; a lower key: it goes after it
+        movw @rr8, rr2          ; a higher one moves up
+        subw rr8, #2
+        br .j
+.ins:   movw @rr8, rr0
+        addw rr12, #2
+        dec r7
+        jmp nz, .k
+        ret
 
 ; rr8 = this page's (back_page's) rows to wipe, in pt_wipe. Uses r0.
 wipe_ptr:
@@ -2359,17 +2993,17 @@ pt_restore:
         movw @rr8, rr0
         clr r12                 ; the row's first screen row, 12 n
 .row:   bbc r11, #0, .next
-        mov r1, r12
-        mov r4, #8
+        mov r1, r12             ; (all of its 12 rows: a panel fills them)
+        mov r4, #PT_ROW_H
         call under_box
         cmp r4, #0
         br nz, .next
         clr r0
         mov r1, r12
         mov r2, #SCREEN_W
-        mov r3, #8
+        mov r3, #PT_ROW_H
         call pt_mark
-        call bg_blit
+        call bg_view
 .next:  srl r10
         rrc r11
         add r12, #PT_ROW_H
@@ -2472,8 +3106,10 @@ clip:   bbc r0, #7, .pos
         ret
 
 ; The camera centres the player's hitbox, kept inside the scene: 0 .. scene_w - SCREEN_W
-; across and 0 .. scene_h - SCREEN_H down. It stays put while the text box is open or there
-; is no player.
+; across and 0 .. scene_h - view_h down, in the view (the screen less a HUD's band). cam_y is
+; the world row at the screen's top, view_y0 rows above the view's, so every conversion
+; between the screen and the world stays a subtraction. It stays put while the text box is
+; open or there is no player.
 camera_follow:
         mov r0, text_open
         cmp r0, #0
@@ -2499,10 +3135,16 @@ camera_follow:
         srl r4
         add r1, r4
         adc r0, #0
-        movw rr8, #SCREEN_H / 2
+        clr r8
+        mov r4, view_h
+        srl r4
+        mov r9, r4
         movw rr2, scene_h
-        subw rr2, #SCREEN_H
+        sub r3, view_h
+        sbc r2, #0
         call cam_clamp
+        sub r1, view_y0
+        sbc r0, #0
         movw cam_y, rr0
 .stay:  ret
 

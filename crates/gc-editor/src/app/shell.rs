@@ -160,7 +160,8 @@ impl App {
             self.menus(ui);
             if !self.home {
                 ui.add_space(theme::space::M);
-                let title = format!("{}{}", self.project().name, if self.dirty() { " (unsaved)" } else { "" });
+                let unsaved = if self.is_my_library() { self.unsaved_work() } else { self.dirty() };
+                let title = format!("{}{}", self.project().name, if unsaved { " (unsaved)" } else { "" });
                 ui.weak(title).on_hover_text(format!("The cart's name is {} (in Game settings).", self.project().cart_name()));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -173,15 +174,14 @@ impl App {
 
     fn toolbar(&mut self, ui: &mut Ui) {
         let (label, tip) = match self.bios() {
-            BiosChoice::Dumps(_) => ("BIOS: your dumps", "Play uses your console's BIOS dumps. Click to choose another folder."),
+            BiosChoice::Dumps(_) => ("BIOS: your dumps", "Play uses your console's BIOS dumps. Click to go back to the open BIOS, or to choose another folder."),
             BiosChoice::Open => (
                 "BIOS: open",
-                "Play uses the studio's open BIOS, which starts games at once. Click to choose your console's BIOS dumps, to play as on the console, menu and all.",
+                "Play uses the COMplete open BIOS, which shows the game's start screen and runs it, with no menu. Click to use your console's BIOS dumps, to play as on the console, menu and all.",
             ),
         };
-        if theme::quiet(ui, label).on_hover_text(tip).clicked() {
-            self.choose_bios();
-        }
+        let button = theme::quiet(ui, label).on_hover_text(tip);
+        egui::Popup::menu(&button).show(|ui| self.bios_menu(ui));
         let tip = if self.dir.is_some() { "Make the cart: build/ in the project folder (Ctrl+E)" } else { "Make the cart, asking where to put it (Ctrl+E)" };
         if theme::icon_text(ui, icons::EXPORT, "Export").on_hover_text(tip).clicked() {
             self.export();
@@ -251,7 +251,7 @@ impl App {
             self.command_item(ui, Cmd::Rename);
         });
         ui.menu_button("View", |ui| {
-            for (v, name) in [(View::World, "World"), (View::Variables, "Variables"), (View::Settings, "Game settings")] {
+            for (v, name) in [(View::World, "World"), (View::Variables, "Variables"), (View::Settings, "Game settings"), (View::Hud(None), "HUD"), (View::Library, "Library")] {
                 if theme::menu_item(ui, name, "", open).clicked() {
                     self.go(v);
                 }
@@ -269,12 +269,11 @@ impl App {
                 self.command_item(ui, Cmd::Stop);
             } else {
                 self.command_item(ui, Cmd::Play);
+                self.command_item(ui, Cmd::PlayTwo);
             }
             self.command_item(ui, Cmd::Export);
             ui.separator();
-            if theme::menu_item(ui, "BIOS...", "", true).on_hover_text("Choose the folder with your console's BIOS dumps").clicked() {
-                self.choose_bios();
-            }
+            ui.menu_button("BIOS", |ui| self.bios_menu(ui));
         });
         ui.menu_button("Help", |ui| {
             self.command_item(ui, Cmd::Palette);
@@ -292,10 +291,42 @@ impl App {
             if theme::menu_item(ui, "What's new", "", true).on_hover_text("What changed in this version").clicked() {
                 self.dialog = Some(Dialog::WhatsNew);
             }
+            let checking = self.update.is_some();
+            if theme::menu_item(ui, "Check for updates...", "", !checking).on_hover_text("Ask GitHub whether there's a newer version").clicked() {
+                self.check_for_updates(ui.ctx());
+            }
+            let mut auto = self.config.check_updates;
+            if ui.checkbox(&mut auto, "Check for updates at start").on_hover_text("At most once a day, in the background").changed() {
+                self.set_check_updates(auto);
+            }
             if theme::menu_item(ui, "About GC COMplete Studio", "", true).clicked() {
                 self.dialog = Some(Dialog::About);
             }
         });
+    }
+
+    /// The BIOS button's menu, and Game's: the open BIOS or the user's dumps, in the folder
+    /// they chose or where they're found, or else one they're asked for.
+    fn bios_menu(&mut self, ui: &mut Ui) {
+        let chosen = self.config.bios_dir.clone();
+        if ui.radio(chosen.is_none(), "Open BIOS").on_hover_text("The default: it shows the game's start screen and runs it, with no menu").clicked() && chosen.is_some() {
+            self.use_open_bios();
+        }
+        let dir = chosen.clone().or_else(crate::play::default_bios_dir);
+        let tip = match &dir {
+            Some(d) => format!("Play as on the console, menu and all, with the dumps in {}", d.display()),
+            None => "Play as on the console, menu and all: choose the folder with your console's BIOS dumps".into(),
+        };
+        if ui.radio(chosen.is_some(), "Your dumps").on_hover_text(tip).clicked() && chosen.is_none() {
+            match dir {
+                Some(d) => self.use_dumps(d),
+                None => self.choose_bios(),
+            }
+        }
+        ui.separator();
+        if theme::menu_item(ui, "Choose the dumps' folder...", "", true).clicked() {
+            self.choose_bios();
+        }
     }
 
     /// The View menu's Theme and Size.
@@ -354,7 +385,7 @@ impl App {
                     ui.add_space(theme::space::XL);
                     ui.horizontal(|ui| {
                         if theme::primary_icon(ui, icons::FILE_PLUS, "New game...").clicked() {
-                            self.dialog = Some(Dialog::NewProject("My game".into()));
+                            self.dialog = Some(Dialog::NewProject("My game".into(), crate::starter::Starter::Room));
                         }
                         if theme::icon_text(ui, icons::FOLDER_OPEN, "Open...").on_hover_text("Open a game's folder (Ctrl+O)").clicked() {
                             self.open();

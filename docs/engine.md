@@ -56,11 +56,14 @@ they swap. All drawing is DMA from ROM image banks.
   x in it the low byte, the same down, so a screen takes at most four blits) and what the
   actors drew there is forgotten; else every rectangle an actor covered the last time this
   page was drawn (two frames ago) is restored, with an opaque blit. Then every visible actor
-  is drawn with a transparent blit (pen 0 is transparent), **cut at the screen's edges** (a
+  is drawn with a transparent blit (pen 0 is transparent), in slot order or, since phase 30,
+  in **depth order** (Depth, below), **cut at the screen's edges** (a
   mirrored frame's source is cut from its far end). Each actor keeps its last drawn
-  rectangle per page. While the camera moves, every frame redraws the screen: in the
-  emulator's DMA model that still takes under a frame (`tests/scrolling.rs`: 300 pictures in
-  300 frames, scrolling a 2040-pixel scene); hardware numbers wait for the calibration ROM.
+  rectangle per page. While the camera moves, every frame redraws the screen:
+  `tests/scrolling.rs` draws 300 pictures in 300 frames scrolling a 2040-pixel scene with
+  the emulator's DMA instant, and with its DMA timing on the scroller draws a picture every
+  1.13 vblanks, a full redraw taking about 13,400 cycles of a vblank's 92,578
+  (`tests/hud_cost.rs`, HUD below); hardware numbers wait for the calibration ROM.
 - **Screen effects** (`scr_fx`, `pal_fx`). The LCD has no palette, brightness or scroll
   register to use: LCDC bits 5-4 move only the two middle greys, and bit 7 (display off)
   stops vblank on the FPGA core. So every effect is a redraw. Every pen map the engine draws
@@ -105,7 +108,10 @@ while the stylus is held). A touch is reported as a button of its own, `pad2` bi
 it too; the cell goes in `touch_col` and `touch_row` and stays there after the stylus lifts.
 On a new tap, unless the text box is open or the player is locked, `check_tap` starts the
 tap script of the touch region holding the cell or, outside every region, the scene's touch
-script (owned by the scene). Holding the stylus down is one tap.
+script (owned by the scene). Holding the stylus down is one tap. Letting it go sets
+`pad2_new` bit 6 (`PAD2_UP`, never in `pad2`) for a tick, and `check_tap` then starts the
+let-go script of the region holding the cell last touched, or the scene's (phase 16,
+milestone 5, below).
 
 ## RAM (extended RAM, `E004-F3FB`)
 
@@ -124,7 +130,7 @@ around them (phase 22, 2026-12-17):
   it. A plays, and boot empties the store; B returns from the entry to the BIOS's menu, with
   MMU3 as the BIOS left it. Either waits for the button to be let go. Unsigned (nothing to
   keep), or empty, it asks nothing. As Ants vs Marbles' `store_check`.
-- The engine takes 3,985 bytes, `E004-F0FD`. `F0FE-F3FB` (766 bytes) is unused, and
+- The engine's RAM is `E004-F3FB` (the objects since phase 16, the HUD since phase 27), all of the BIOS's store but `F3FC-F3FF`, and
   `F400-F7FF` (1 KiB) is left to the game: phase 15's user RAM.
 
 `crates/gc-studio/tests/store.rs` plays every example and checks the store stays whole,
@@ -137,13 +143,19 @@ battery RAM kept and loads the save; `layout.rs` checks every block is inside `E
 | `E004-E0FD` | engine globals (`engine/ram.s`) |
 | `E100-E2FF` | 16 actors x 32 bytes |
 | `E300-E44F` | 8 script threads x 42 bytes (the last two: the bank its script is in) |
+| `E450-E4EF` | depth (phase 30): each actor's depth, the drawn actors' sort keys in drawing order, their count and which slots aren't drawn, `d_feet`, `d_sort`; then scenery in front's table (far pointer), the camera it was culled for, `fr_n` and the drawn actor's key (`d_cur`); then noticing the player's tables (phase 33: `s_dist`, `s_flags`, `s_mv`, `s_give`, `s_time`, `s_scr`, a byte or a word for each actor but the player, and `s_cur`, `E48F-E4F8`), up to `fr_end` (Depth and Noticing the player, below) |
 | `E4FE-E4FF` | `cur_level`, the level playing (Levels, below): just below the variables, so a save or password reaches it as variable `$FFFF` |
 | `E500-E6FF` | 256 global variables (words) |
 | `E700-E77F` | 1024 flags |
+| `E850-E8F9` | scenery in front (phase 30): `fr_vis`, the pieces on the screen, `FR_VIS` (17) x 10 bytes (Depth, below) |
 | `E900-EAFF` | the actors' other fields: 16 x 32 bytes, `A_EXT` (`$800`) on from each actor's record |
 | `EB00-EEFF` | the scene's data, copied from its bank as the scene starts (at most `SCENE_MAX`, 1024 bytes) |
 | `EF00-F0DE` | printed text: 13 x 33 cells (`pt_cells`), then the rows to draw again and to wipe on each page, the rows holding text and the line being written (Printed text, below) |
 | `F0DF-F0FD` | the open menu: `menu_open`, MENU's operands, and each slot's option and text length (Menus, below) |
+| `F0FE-F1FF` | `cur_room` and the objects' places, 4 bytes each (Objects, below) |
+| `F200-F2AA` | the objects' working bytes, the inventory's menu and its names, and TAP's (Objects, below) |
+| `F2AB-F3FB` | the HUD: its state and the view, 16 elements of 10 bytes, 144 bytes of their text and pictures' bytes, their 16 ids and the hidden flag (HUD, below) |
+| `F600-F7FF` | link play, in a game with it: the link's state, both consoles' inputs and the UART's two rings (Link play, below), in the top half of the RAM left to the game |
 
 Actor layout, offsets in `ram.s`:
 
@@ -161,7 +173,7 @@ Actor layout, offsets in `ram.s`:
 | 17 | 1 | ticks left on the step |
 | 18 | 2 | frame being shown (index into `frames`) |
 | 20 | 2 | talk script (0: none) |
-| 22 | 2 | target of a scripted walk: x, y (low bytes; `A_TXH`, `A_TYH`) |
+| 22 | 2 | target of a scripted walk: x, y (low bytes; `A_TXH`, `A_TYH`); where it noticed the player, to walk back to (Noticing the player) |
 | 24 | 8 | 4 actor variables (words) |
 
 The other fields (`A_EXT` + offset, so the same register reaches them):
@@ -178,15 +190,15 @@ The other fields (`A_EXT` + offset, so the same register reaches them):
 | 8 | 2 | gravity: its speed down, 8.8 signed (the fraction of its y is the y field's low byte) |
 | 10 | 1 | gravity: non-zero while it stands on something |
 | 11 | 1 | gravity: non-zero while it is on a ladder |
-| 12 | 1 | its movement type (`MOVE_*`; 0: only scripts move it) |
+| 12 | 1 | its movement type (`MOVE_*`; 0: only scripts move it), with bit 7 (`MOVE_LOOKS`) while it looks for the player (Noticing the player) |
 | 13 | 2 | its speed, 8.8 pixels a tick, for its movement and scripted walks (0: walks go a pixel a tick) |
 | 15 | 1 | the fraction of a pixel it has yet to move |
 | 16 | 1 | its collision group (`GROUP_*`, one bit; 0: none) |
 | 17 | 1 | the groups whose touch starts its hit script |
 | 18 | 2 | its hit script (0: none) |
 | 20 | 2 | bit *n*: actor *n* of those groups touched it last tick |
-| 22 | 1 | a projectile's ticks left (0: no limit); a zigzag's sway in pixels |
-| 23 | 1 | wander: ticks until it chooses again |
+| 22 | 1 | a projectile's ticks left (0: no limit); a zigzag's sway in pixels; a platform's or a patrol's range (a patrol's 0: none); a path's: with 23, the address of the point it walks to |
+| 23 | 1 | wander: ticks until it chooses again; a platform's pixels gone; a patrol with a range: the pixels left to its end (0: a new leg) |
 | 24 | 1 | the way it walks by itself (`$FF`: it stands); a projectile's way (`DIR_*`, the diagonals 4-7 too); a zigzag's sway (bit 0: the negative way) |
 | 25, 26 | 1 each | the high bytes of its x and y (16-bit world pixels) |
 | 27, 28 | 1 each | the high bytes of a scripted walk's target |
@@ -221,13 +233,15 @@ the first half of the next image bank, whose other half goes to the data banks; 
 `vmtest.s` put them in `$2A`, `$2B` and `$2C`. `the_text_and_save_banks_reach_only_what_stays_mapped`
 (`tests/text.rs`) checks every call and label out of `text.s`, `menu.s` and `save.s` against
 the build. Since phase 13's milestone 5 (2026-12-07) the text bank has its whole 8 KiB (3,383
-bytes used); the save bank's code is held to 5,376 bytes (1,411 used) so the largest tables fit
+bytes used); the save bank's code is held to 3,584 bytes (2,475 used since phase 16's objects;
+5,376 before them) so the largest tables, the objects' too, fit
 after it.
 
 The motion bank (`motion.s`, since phase 11's milestone 0, 2026-12-07) holds platformer
 players and actors that move themselves (Platformers and Actors that move themselves, below):
 about 2.2 KB that runs every tick. It runs at MMU3 like the text bank, entered through
-`move_actor`, `move_platform` and `launch` beside the `tx_` routines. Unlike the text code
+`update`'s farcall of `mo_move_actor` (`move_actor` until phase 33), `move_platform`, `launch`
+and `op_asense` beside the `tx_` routines. Unlike the text code
 it needs the engine's collision tests, animations and the sprite tables in bank `$21`, so it
 calls the engine only through `m_` wrappers there (`engine_call`), each of which maps `$21`
 back at MMU3 around the call and the motion bank after: `push`, `mov` and `pop` of MMU3 change
@@ -275,12 +289,13 @@ them any value), and `SHOT_SPRITE`, `SHOT_DIR`, `SHOT_SPEED`, `SHOT_GROUP`, `SHO
 (Shmups, below; `SHOT_SPRITE` `$FF`: no shot).
 
 - **Scene** (in a data bank): its size (word: the bytes after it); its width and height in
-  pixels (words, multiples of 8, from 200x160 up to 2040x2040); its background's blocks across
+  pixels (words, multiples of 8, from 200x160 up to 2040x2040); its index (byte: the room
+  objects name, phase 16); its background's blocks across
   (byte), then their image banks (DMBR) row by row; collision grid (far pointer); init script
-  (word, 0: none); triggers (count, at most 16, then 12 bytes each: x, y, w, h (words), enter
+  (word, 0: none); HUD (word: the address of its table's far pointer, 0: none; HUD, below); triggers (count, at most 16, then 12 bytes each: x, y, w, h (words), enter
   script word, leave script word, 0: none); actors (count, then flags, sprite, x and y (words),
-  facing and talk script word each); then touch: the scene's touch script (word, 0: none) and touch regions (count, at
-most 32, then 6 bytes each: column, row, columns, rows, tap script word); then the far
+  facing, talk script word and depth (`DEPTH_*`, phase 30) each); then touch: the scene's touch and let-go scripts (words, 0: none) and touch regions (count, at
+most 32, then 8 bytes each: column, row, columns, rows, tap script word, let-go script word); then the far
 pointers of its own scripts, which those words (and its scripts) point at in `scene_ram`. Actor 0 is the
 player; a point-and-click scene's player record is inactive (flags 0), so nothing moves,
 draws, talks or steps on triggers as the player. When the player's hitbox comes to overlap a trigger, its
@@ -383,7 +398,7 @@ scripted walk, a scene change, `stop`, or 100 instructions. Values are 16-bit.
 | 41 | LOADSAVE | table | if the record holds a save: read them back, push 1; else change nothing, push 0 |
 | 42 | HASSAVE | table | push 1 if the record holds a save, else 0 |
 | 43 | ERASE | table | clear the version and checksum: no save until the next SAVE |
-| 44 | ENGINE | value | push an engine value: 0 the last touch column, 1 its row, 2 ticks since power-on, 3 the scene playing (its word, as SCENEV names it, kept in `cur_scene` by `scene_start`), 4 the option last picked in a choice, B's cancel too (`last_choice`, kept across scenes; 0 before any), 5 the level playing (`cur_level`, kept across scenes; 0 before any) |
+| 44 | ENGINE | value | push an engine value: 0 the last touch column, 1 its row, 2 ticks since power-on, 3 the scene playing (its word, as SCENEV names it, kept in `cur_scene` by `scene_start`), 4 the option last picked in a choice, B's cancel too (`last_choice`, kept across scenes; 0 before any), 5 the level playing (`cur_level`, kept across scenes; 0 before any), 6 the room (Objects, below), 7 1 while the stylus is held, 8 what the last TAP found (`tap_res`, Touch in Objects, below) |
 | 45 | MUSIC | song (word) | play it from the start on channels 0-2 (0: stop the music) |
 | 46 | SFX | effect (word) | play it on its channel, over the music |
 | 47 | PWSHOW | table (word), bytes, chars | show the password in the text box; wait for A (Passwords, below) |
@@ -544,8 +559,8 @@ into the cave.
 
 ## Actors that move themselves (phase 7, `engine/motion.s`)
 
-The scene's init script gives an actor a movement type and a speed (AMOVET); `move_actor`
-moves it each tick it isn't walking for a script, `speed` pixels (8.8, the fraction carried
+The scene's init script gives an actor a movement type and a speed (AMOVET); `mo_move_actor`
+(farcalled by `update` for each actor whose `A_MOVE` isn't 0) moves it each tick it isn't walking for a script, `speed` pixels (8.8, the fraction carried
 over in its own field), a pixel at a time through `try_move`, so walls, solid actors and the
 screen's edges stop it. Nothing moves by itself while the text box is open. Walking picks the
 walk animation and standing the idle one, through `auto_anim`, so a script's animation wins.
@@ -554,19 +569,96 @@ walk animation and standing the idle one, through `auto_anim`, so a script's ani
 |---|---|
 | wander (1) | every 32-95 ticks it chooses: stand (half the time) or walk one of the four ways; stopped by something, it stands until it chooses again |
 | follow (2) | a pixel towards the player each step, across and up or down (hitbox centres), facing the way the player is further; it stands while it touches the player, or with no player |
-| patrol (3) | the way it faces; stopped, it turns back (down/up, right/left) and stops for the tick |
+| patrol (3) | the way it faces; stopped, it turns back (down/up, right/left) and stops for the tick. With a range (AMOVET's width, `A_LIFE`; phase 33) it turns back at the range's ends too: `A_MTIMER` counts the pixels left on each leg (0 starts a new one, the whole range), and stopped short it goes back as far as it came, so it keeps between its two points whichever way it started |
 | projectile (4) | its way (a facing or a diagonal), through actors; removed when its lifetime (ticks) runs out or anything else stops it |
 | fly (5) | the way it faces, through walls and actors; past an edge of the screen it comes back in at the other side |
 | zigzag (6) | as fly, and a pixel across its way each step, turning back every *width* pixels |
+| flee (8) | a pixel away from the player each step, as follow walks towards it (`walk_to`, which both share: across and up or down, across only with gravity), facing the way it goes; it stands with no player, and unless it has noticed the player (below) while they are `FLEE_NEAR` (48) pixels or more away. Phase 33 |
+| path (9) | a pixel towards the point at the address in `A_LIFE`/`A_MTIMER` (x, y words, its hitbox's top-left) each step, as follow walks; there, or stopped (a wall in the way), on to the next point, 4 bytes on. A point whose x is `$8000` sends it to the point at its y's address. **APATH** (84: actor, address word) gives it the first, after its AMOVET. The compiler puts the points in the scene's data, once round (out and back the way it came, or round to its start), then the marker back to the first, so it goes round for ever; an address outside the scene's data (no APATH yet) and it stands. Phase 33 |
 
-In a platformer the compiler gives actors that wander, follow or patrol `F_GRAVITY`: they fall as the
+In a platformer the compiler gives actors that wander, follow, patrol, flee or walk a path `F_GRAVITY`: they fall as the
 player does (`fall`, without jumps or ladders), walk only right and left, and show `ANIM_FALL`
 in the air. A patrol standing on a cell's top also turns back where the cell under its leading
 edge after the step is open: at a ledge.
 
+**Changing it.** AMOVET (54: actor, type, speed word, width) runs in the motion bank
+(`mo_amovet`), so a script can change an actor's movement any time (the Set movement event):
+the new type (`MOVE_LOOKS` kept), its speed (0: the one it has, or half a pixel a tick if it
+has none), its width or range, `A_MTIMER` 0 and standing until its first step. In a
+platformer (the player has `F_GRAVITY`) a walking type gives the actor `F_GRAVITY` too and turns
+one facing up or down to face right. One that has noticed the player (below) takes the new
+type as its own too, so it goes back to it when it gives up.
+
 **Speed.** ASPEED sets an actor's speed, used by its movement and its scripted walks. For the
 player it sets `player_speed`, which the D-pad walk uses: `PLAYER_SPEED` at power-on, kept
 across scenes.
+
+## Noticing the player (phase 33, `engine/motion.s`)
+
+An actor can notice the player and change how it moves: a guard who chases, a hen that runs
+away. **ASENSE** (83: actor, distance, flags, type, give up, script word) sets it up, after
+the actor's AMOVET: `s_dist`, `s_flags` (`S_AHEAD` 1, `S_RETURN` 2, `S_FASTER` 4), `s_mv`'s low
+4 bits (the type it takes then), `s_give` (beats of `S_BEAT` + 1, 16, ticks; 0: never) and
+`s_scr` for its slot, and bit 7 of `A_MOVE`, `MOVE_LOOKS`, while the distance isn't 0. The
+tables have no entry for slot 0, the player, which never looks: each one's label is its first
+entry's less one. That bit is how the tick stays cheap: `update` already skips actors whose
+`A_MOVE` is 0, so a static actor that looks is still visited, and `mo_move_actor` calls `look`
+only for actors with the bit; the others cost what they did. Every motion routine that reads
+`A_MOVE` masks the bit off.
+
+Each tick, before it moves, `look`:
+
+- asks `near_player` whether the gap between its hitbox and the player's across and up or
+  down (centre to centre less half of both sizes, `centres`, the same as follow's) is at most
+  `s_dist` both ways, and with `S_AHEAD` whether the player's centre is the way it faces from
+  its own (level with it is not ahead); it **notices** the player when it is;
+- noticing: its movement becomes `s_mv`'s low 4 bits (its own kept in the high 4), its speed
+  doubles with `S_FASTER`, it stands until its first step, where it is goes in `A_TX`/`A_TY`
+  (not when it was walking back: the first place stands), `s_time` is set from `s_give`, and
+  `s_scr` starts as a thread it owns;
+- with `S_RETURN`, once either gap is more than `s_dist` + `S_LOSE` (16, at most 255; all
+  round, `S_AHEAD` or not) it **loses** the player; and with `s_give`, `s_time` counts down a
+  beat at a time (each tick whose `tick_count` is a multiple of 16) while it has noticed them,
+  near or not, and at 0 it **gives up**: it loses them, and `S_TIRED` keeps it from noticing
+  them again until they are out of `s_dist` (then it clears). Losing them, its own movement
+  and speed come back and `S_BACK` is set. While
+  `S_BACK`, `actor_step` runs `home_step`: a pixel towards `A_TX`/`A_TY` through `walk_to`
+  (across only with gravity), at its own speed; there, or stopped, `S_BACK` clears and it
+  moves as before. It notices the player again on the way. Without `S_RETURN` it keeps its
+  new movement for the rest of the scene.
+
+A script walking it (`F_MOVING`) and the text box hold it. The tables are read only for an
+actor with `MOVE_LOOKS`, which only ASENSE sets (writing them) and which the scene's start,
+AMOVET and `launch` clear with `A_MOVE`, so nothing else clears them: clearing them in
+`scene_start` made a scene change cross one more tick, enough to put the example a tick behind
+the hand-written demo (`phase4_example_project_plays_like_the_phase3_demo`). A patrol's leg count (`A_MTIMER`) is left alone while it chases or flees, so
+back at the point where it noticed the player it carries on between its two points.
+
+A path walker keeps its point in `A_LIFE`/`A_MTIMER`, which wander, patrol and zigzag use, so
+the compiler doesn't let one on a path take those when it notices the player: chasing,
+fleeing, standing or flying leave its place on the path alone, and back where it noticed the
+player it walks on to its point.
+
+**ANEAR** (85: actor, pixels, flags) pushes 1 if the player is near the actor (`near_player`,
+with `S_AHEAD` in the flags for in front of it; an actor no longer in the scene isn't), else 0:
+the expressions' `guard.near` and `guard.sees`.
+
+Cost: AMOVET, ASENSE, APATH and ANEAR share one entry in the engine bank (`amo`: the actor,
+then one far call to `mo_op` in the motion bank, which picks by r3; ANEAR's answer is pushed
+through `push_next`), and AMOVET's old handler left `vm.s`; the tick loop is unchanged
+(`update` farcalls `mo_move_actor` itself), so the engine stays inside its budget: 10,226
+bytes of 10,240. The motion bank is 4,599 bytes, its budget raised from 4,096 to 4,608 and
+then 5,120 (`layout.rs`); it has a memory bank to itself. `crates/gc-studio/tests/actors.rs` plays it: two patrols between two
+points that start at either end, and one up and down; a hen that runs into the far corner and
+stays; a guard that notices the player within 24 pixels, chases at half their speed, runs its
+script once, gives up when they walk off, goes back to its post at its own speed and notices
+them again; one looking ahead that doesn't see the player behind it while another, ahead,
+follows twice as fast and for good; and the compiler's checks and operands. Then paths, out and back and round; a point behind a
+wall passed by; a guard on a path that chases the player and goes back to its path; Set
+movement from a trigger, to follow and then along the actor's path at its own speed, and in a
+platformer to patrol (it falls and faces across); a script asking `near` and `ahead` with
+the player in front of an actor and behind it; and a guard that gives up after 2 seconds,
+doesn't notice the player still beside it, and does once they have gone and come back.
 
 ## Hits
 
@@ -846,6 +938,18 @@ The screen is drawn from the cells, after the actors, so text is always on top:
   on both pages, so the text under it comes back. This is not a full redraw: the next box
   may open at once, and a full redraw with the box open loses an actor that stands half
   under it.
+- **Panels** (`box`; a scene's `showName` and the inventory by default). PRINT's ink bit 1
+  puts the text in a panel: `pt_caps` puts a left edge cell (`PANEL_LEFT`, 2) before it and a
+  right one (`PANEL_RIGHT`, 3) after it, so a panel takes two cells more than its text, and
+  `pt_setbox` keeps the row's style in `pt_box`, `pt_btop` and `pt_bbot` (bit n: row n; in a
+  panel, with its top edge, with its bottom edge), wiping the row when it changes. CLEARTXT
+  clears the style. A row in a panel is drawn 6 x 12 a cell, opaque within the panel, from a
+  second sheet the compiler adds only when the game uses a panel (`PANEL_BANK`, `PANEL_X`,
+  `PANEL_Y`; `gc_studio::engine::panel_sheet`): four 36-row blocks, one a style, each with
+  the 64 characters and the two edges, the corners rounded. The pen map gives dark ink on the
+  lightest paper, or light ink on black (`PANEL_DARK`, `PANEL_LIGHT`), through the screen
+  effect. Rows in a panel are wiped and restored 12 pixel rows high rather than 8. Panels in
+  rows next to each other join into one.
 
 `crates/gc-studio/tests/cards.rs` checks all of this on the screen, on both pages: both inks,
 centring, a value, a full row, text over a moving actor, clearing a row and then all rows,
@@ -871,6 +975,14 @@ menu at a time; its state is in RAM at `F0DF`.
   The cursor is a `>` in the cursor's cell. With `MN_SPRITE` it is an actor instead: its
   hitbox is put at 6 x column + dx and 12 x row + dy, from the camera, where the compiler
   works out dx and dy to centre the hitbox on the cell (5 across, 4 down).
+- **In a panel** (`MN_BOX`, flag bit 6, the event's `box`). `mn_panel_on` marks the rows
+  from the first option's to the last's as in a panel, the first with the top edge and the
+  last with the bottom, and writes the edges a cell left of the cursor's column and a cell
+  right of the widest option (`mn_pan`: their columns and the last row); the empty cells
+  between are spaces, so the panel is whole, and the cursor's cell shows a space rather than
+  being emptied. `mn_panel_off` clears it all when the menu closes. A panel's cursor is the
+  `>`: the compiler refuses a cursor actor, which would be under it. The panel needs a column
+  each side, so the compiler checks the menu fits from column 1 to 31.
 - **Input.** Up and Down move a line, and Left and Right move across two columns. With
   `MN_WRAP`, going past the last line goes round to the same column's first, and back. A
   picks; B picks `mn_cancel` unless it is `$FF`. A tap picks the slot under the touched cell:
@@ -928,6 +1040,784 @@ used for two levels, a top-down level placing and turning the player), `level.go
 variable, to 0 and past the end, and the level kept in a save and in the password; it also
 checks the compiler's errors. `tests/layout.rs` checks that `cur_level` is the word below
 `vars`.
+
+## Objects (phase 16, milestone 0: the design, 2026-12-19)
+
+An adventure's items (the bone, the bucket, the key) are **objects**: things that stay where
+they were left. Today an actor belongs to its scene and is rebuilt from the scene's data
+each time the scene starts, so a key picked up comes back when its room is entered again
+(the Key kit's). Milestone 0 decides how objects persist, how many fit, what the save keeps,
+and the genre's jump. Measured on 2026-12-19: the engine 8,873 of its 10,240 bytes,
+the motion bank 3,462 of 4,096, the text bank 3,673 of 8,192, the save bank 1,411 of 5,376
+(`tests/layout.rs`'s budgets).
+
+**(a) Who keeps them: an object table in RAM, read by the engine.** The other choice was the
+compiler alone: each object a few hidden global variables, and every scene's On enter script
+placing an actor for each object that is there. It needs no engine code, but it doesn't
+work. An object can be dropped in any room, so every room would need an actor of its own for
+every object that can be carried, and 20 objects don't fit 16 slots. The engine has no
+opcode that changes an actor's sprite, so one pool of actors can't stand in for them either.
+It would also take three of the 256 global variables per object and a block of script per
+object per scene. So:
+
+- `objects` in RAM (`F100-F1FF`, after the menu's, with `cur_room` and `ob_left` before
+  it), 4 bytes each (`OB_*`): the room (a scene's index, byte; `OB_CARRIED` `$FF`,
+  `OB_GONE` `$FE` out of the world), the cell across and the cell down (bytes: 8x8 cells,
+  so up to 2,048 pixels each way, the largest scene), and the actor slot it has in the room
+  playing (`$FF`: none). At most 64 objects (`OBJ_MAX`): 256 bytes.
+- The compiler writes each object's fixed part in the save bank, after the save and
+  password tables (`g_obj`: a count, then 5 bytes an object, `GO_*`: sprite, actor flags,
+  the home room and cells; milestone 3's Use tables are compiled scripts instead, Using objects below). A scene's data gains its index
+  (a byte after its height), which `scene_start` keeps in `cur_room` (`engine.room`), so the
+  engine knows the room without searching for its far pointer.
+- Boot copies each object's home into the table, and so does a new event, `object.reset`
+  (all of them home, for a game's New game or a Game over that starts again). A load
+  overwrites them from the save (c).
+- `scene_start`, after the scene's own actors, gives each object in this room a free slot,
+  **from slot 15 down**, so the scene's own actors keep the numbers the compiler gave them.
+  It fills the record from `g_obj` and the cells (x and y = cells x 8), runs `restart_anim`,
+  and writes the slot into the table. A slot reused keeps the rectangles it was last drawn
+  in (`A_RECT0`, `A_RECT1`), so the renderer still restores what was under them. The code
+  is in the save bank (`save.s`, `ob_*` and `iv_*`, about 1,210 bytes with milestones 2's
+  inventory and 3's use), entered through stubs beside the save opcodes (`obj_reset`, `obj_spawn`,
+  `op_objat` and the rest); it reaches the engine through the motion bank's `m_` wrappers.
+  The engine grew 198 bytes, to 9,071 (milestones 1-3).
+- An event that names an object (move it, show its animation) acts on the slot in the
+  table. The compiler wraps each such event in "if it is in this room", so the VM's actor
+  operand stays a slot number (0-15, `SELF`) and `vm_actor` is unchanged.
+
+**(b) How many.** The table allows 64 objects in a world; the build refuses more. A room
+holds 16 actors: the player, the scene's own actors and animated areas, and the objects in
+it. The examples' rooms use 1 to 5 slots, so about 10 are left. The rules:
+
+- The build refuses a scene whose own actors, areas and the objects that start there come
+  to more than 16 (the check `compile.rs` makes today, with the objects added).
+- Dropping is refused when the room has no free slot ("There's no room to put it down."),
+  so the player can't fill a room past 16.
+- `object.move` into a room that turns out to be full leaves the object in the table,
+  unseen until a slot is free. The build warns wherever it can count that a room could
+  overflow.
+- Projectiles take free slots too (ALAUNCH). The editor warns when a room with launchers
+  has fewer than 2 slots free with every object that can reach it.
+
+**(c) The save.** The BIOS keeps 64 bytes per program id, 59 of them for the engine's
+packed values (Saves, above). Objects are packed into those 59 bytes as variables are, each
+field cut to its width:
+
+- the room: enough bits for every scene, plus carried and out of the world (6 rooms: 3
+  bits);
+- the cells across and down: enough bits for the largest scene's grid (one screen,
+  25 x 20: 5 + 5 bits).
+
+That is 13 bits for an object in a world of single screens. Only objects that can move need
+saving: one nothing ever picks up or moves is left out. The save table gains an entry kind
+for this: bit 6 of the width means "a byte at this RAM address" in place of a variable
+index. That is about 10 bytes in the save bank.
+
+Collectables (milestone 8) are flags: one of the 1,024 for each collectable placed, 1 bit
+each in the save. Each scene's On enter removes the ones already taken, a few bytes of
+script each, with no engine code. That's a hidden flag per collectable, so their count is
+bounded by the save, not by RAM.
+
+| A world of single screens | Bits |
+|---|---|
+| 20 objects that move, 13 bits each | 260 |
+| 100 collectables | 100 |
+| the game's own saved variables (lives, energy, score: 8 + 8 + 16) | 32 |
+| in all, of 472 | 392 (49 bytes) |
+
+So a typical adventure fits with room to spare, and the build's existing "the save is too
+big" error counts objects and collectables with the variables, naming what takes the most.
+Two BIOS records (a second program id) would double the room, but the 10 records are shared
+by every game on the console, so not unless a game needs it. Passwords stay for variables
+only: an adventure's world is too many bits to write down.
+
+**Built (milestone 1, 2026-12-19).** The opcodes (`vm.s`, all in the save bank):
+
+| Opcode | |
+|---|---|
+| `OBJAT` object, room, cell x, cell y | the object goes there; its actor, if it had one, is removed (ending the threads it owned), and it gets one if that's the scene playing. Room `OB_GONE`: out of the world (`object.remove`) |
+| `OBJWHERE` object | push its room |
+| `OBJNEAR` object, pixels | push 1 if it has an actor whose hitbox, grown by that many pixels, overlaps the player's, else 0 |
+| `OBJRESET` | every object back at its home, the scene playing's actors with them |
+
+An object whose home `scene` is `nowhere` (milestone 7) has `OB_GONE` as its room in
+`g_obj`: it starts out of the world, and OBJRESET puts it back there, until something gives
+it (`object.carry`, a use's swap, `object.move`). No engine code was needed for it.
+
+`ENGINE_ROOM` (6) is `cur_room`. The compiler turns `{ "object", "in": scene }` into
+OBJWHERE and an `==` with the scene's index (`here`: `engine.room`; `carried`: `$FF`;
+`nowhere`: `OB_GONE`). LOADSAVE puts the objects' actors where the save says (it removes
+them, then spawns the room's again). A save entry with bit 6 of its width is a byte at the
+address in the entry's word, sign-extended with bit 5 too: an object's room is saved as
+-2 to the scenes' count less 1, its cells unsigned, each in the bits its range needs. Only
+objects that an `object.move` or `object.remove` names are saved (and `saved` isn't
+false). `crates/gc-studio/tests/objects.rs` plays them under both BIOSes: moved to another
+scene and found there, the conditions, moved within the scene playing (drawn there at
+once), out of the world and reset, and kept in the save through a power cycle.
+
+**The inventory (milestone 2, 2026-12-19).** `inventory` in project.json: `size` (1-8, 3),
+`whenFull` (`leave`, saying `fullText`, or `swap`), `noRoomText`, and where its menu goes
+(`row`, `column`, `columns`). An object with `carry` (the default) gets a pick-up script
+(`g_pick_<id>`, compiled from ordinary events) as its actor's talk script, so the talk button
+(A, or B in a platformer, facing it within 4 pixels) picks it up: into the hands, or with
+them full, `fullText`, or the inventory's menu to choose what to put down in its place.
+The objects carried are also listed in `inv_list` in the order they were picked up (rebuilt
+in the table's order after a load). Moving an object's actor away no longer ends the
+threads it owned: they go on, owned by the scene, so a pick-up script runs to its end.
+
+| Opcode | |
+|---|---|
+| `OBJDROP` object (`$FF`: the one last used) | the object goes where the player stands in the scene playing: its x the player's, its hitbox's bottom on the player's, each to the nearest cell. Push 1, or 0 when no slot is free (it stays where it was) |
+| `INVMENU` actor, column, column 2, row, flags, cancel | `iv_menu` writes MENU's operands for the objects carried into `inv_ops`, their names into `inv_text` (the menu reads strings where they are, and the save bank isn't mapped while the text bank runs), pushes the mask and points the PC there; `op_invmenu` shows it as MENU does and puts the PC back. Push the option picked (`$FE`: B; `$FF`: nothing carried) |
+| `INVPICK` | pop the pick: `inv_used` is that object, or `$FF` |
+| `INV` what | push 0 the objects carried (`engine.carried`), 1 the one last used |
+
+The events: `object.carry`, `object.drop` (an object, or `$used`; no slot free shows
+`noRoomText`), `inventory.open` (`cancel`, true when left out), and the condition
+`{ "object", "used": true }`. The menu shows names only: the objects' pictures beside them
+wait for the editor's milestone (6). An object's name in the menu is at most 15 characters
+(`INV_NAME`). `g_obj` grows to 10 bytes an object (`GO_TALK`, `GO_NAME`, `GO_H`), and the
+names follow it. `tests/objects.rs` picks an object up with A, leaves one and swaps one with
+full hands, picks one to put down from the menu and cancels it, finds no room to put one
+down, and loads what was carried from the save, under both BIOSes.
+
+**Using objects (milestone 3, 2026-12-19).** An object's `uses` in project.json is a list of
+entries, each `on` an actor (`{ "actor" }`), a trigger (`{ "trigger" }`) or `anywhere`, with
+a `script` and `then`: `keep` (the default), `take` (the object goes out of the world) or
+`{ "swap": object }` (taken, and the other carried in its place). The event `object.use` (an
+object, or `$used`, the one picked in the inventory) runs the first entry that fits; when
+none does, the inventory's `useText` ("That doesn't help."). The compiler makes it of
+ordinary script, so the table costs no RAM and no engine data: each entry's script is a
+custom script (`_use_<object>_<n>`, its scene the target's), and each object's table is
+`_use_<object>`, called by `object.use`. For each entry, the room is checked first
+(`engine.room` against the target's scene), then one new opcode:
+
+| Opcode | |
+|---|---|
+| `USEON` kind, n | push 1 if it fits, else 0. Kind 0, an actor slot: the actor is active and its hitbox overlaps the player's moved 4 pixels the way the player faces (the talk button's reach). Kind 1, a trigger: the player is in trigger n (`trig_in`) |
+
+then OBJAT the object to `OB_GONE` (take, swap) and the other to `OB_CARRIED` (swap), then
+CALL the entry's script. Taken first (milestone 7): a script that changes scene ends there,
+so with the take after it, an ending's object was never used up. `$used` calls `_use_any`, which compares `INV 1` with each object
+and calls its table, so nothing happens when nothing was picked (B in the menu). An object
+used, taken or swapped for is saved as a moved one. Talking characters take and give
+objects with what is there: `{ "object", "in": "carried" }` in their talk script, then
+`object.remove` or `object.carry`. `tests/objects.rs` uses the bucket on a fire (a trigger)
+and swaps it for a cake while the dog (an actor) is behind the player, finds that the bone
+fits nothing facing away and the dog's entry facing it, uses the object picked in the
+inventory, and checks the compiler's errors, under both BIOSes.
+
+**(d) The genre's jump.** A choice of a platformer scene, `jump: "fixed"`:
+
+- A held when A is pressed jumps with the way Left or Right was held, or straight up.
+  Nothing steers it until it lands.
+- Letting go of A doesn't cut it short: every jump is as high as the jump height.
+- Walking off a ledge falls straight down.
+- Hitting a wall stops the jump's way across but not its fall.
+- It plays the `roll` animation if the sprite has one, else `jump`.
+
+In `move_platform` the way is kept at the jump (a RAM byte) and used in place of the pad's
+Left and Right while in the air, and the cut is skipped. That is about 40 bytes in the motion
+bank, which has 634 to spare. The editor's walking preview gets the same rule, and
+`it_jumps_falls_and_climbs_as_the_engine_does` gains a fixed-arc run.
+
+**Built (milestone 4, 2026-12-19)**, for the whole game rather than a scene, as the jump's
+height and gravity are: `player.platform.jump: "fixed"`. `plat_jump` (RAM) holds bit 7 in a
+jump and the way it keeps (`PAD_LEFT`, `PAD_RIGHT`); on the ground or a ladder it is cleared,
+and `scene_start` clears it (the player stands still at an exit). A step across that
+`try_move` refuses (`wall_stop`) drops the way. The facing follows the way it moves
+(`plat_dirs`) in both kinds of jump. The motion bank assembles the code only with
+`JUMP_FIXED` (`.if`), so a steered game's is as it was but for one branch made long: 3 bytes
+(3,465 of 4,096), and the engine 4 (9,075). `ANIM_ROLL` is the `roll` animation (the jump one
+without). `tests/platformer.rs` plays the whole height from a tap, the way kept with Right let
+go, no steering, falling straight off a ledge and stopping at a wall's face; the editor's
+`a_fixed_jump_keeps_its_way_as_the_engine_does` compares the preview with the engine tick by
+tick.
+
+The rest of the genre's platforming is made of what is there, in the editor's kits: a
+**Hazard** puts the player back where it came into the room (or at a checkpoint), as a pit
+does, and **Energy** is the other choice to lives; a scene's `showName` prints the room's name
+at the bottom. The energy bar waits for phase 27's HUD (it is a number until then), and the
+world's collectables counted on the screen for milestone 8.
+
+**Touch (milestone 5, 2026-12-19).** First the stylus held and let go: `read_input` sets
+`PAD2_UP` in `pad2_new` the tick bit 7 of `pad2` goes from set to clear, and `check_tap`
+starts the let-go script of the region holding the last cell, or the scene's (`release` in
+the scene's and the regions' `scripts`), as it starts the tap ones. `engine.touch_held`
+(ENGINE 7) reads `pad2` bit 7, and `input.wait` with `"release": true` waits for the let-go
+(`PAD2_UP` in WAITBTN's second mask). Then the adventure's tap, one event for a scene's touch
+script, `inventory.tap`, made of ordinary script around two new opcodes:
+
+| Opcode | |
+|---|---|
+| `TAP` (79) | `ob_tap` (save bank): the touch cell as a box in the world (`tp_x`, a cell 15 by 16 pixels, moved by the camera); of the active, visible actors whose hitboxes overlap it, the one whose hitbox's middle is nearest the cell's. `tap_res` = 0 none (or no player), 1 the player, 2 another actor (its slot in `tap_actor`) that the player reaches once it faces it (USEON's reach, `ob_reach`), 3 one it doesn't. For an actor the player turns to face it: the way across or, further up or down outside a platformer, the way up or down |
+| `TALK` (80) | the actor `tap_actor` starts its talk script, owned by it, as the talk button does (not while one of its scripts runs). An object's talk script is its pick-up, so tapping an object in reach picks it up |
+
+`inventory.tap` is `TAP`, then by `engine.tap` (ENGINE 8) and the object in hand (`INV 1`):
+the player with nothing in hand opens the inventory (`inventory.open`, its menu taken with a
+tap as any menu is), and with one in hand puts it down (`object.drop $used`); an actor in
+reach is talked to with nothing in hand, else the object in hand is used on it (`object.use
+$used`, which turns the player to it first); anywhere else, the object in hand is used
+there. A use or a put-down empties the hand (`INVPICK $FF`). So the inventory is the menu a
+tap on the player pulls up, not a strip of its own on the screen. `ob_tap` keeps `r5`, the
+count `run_threads` is in. The save bank grew by 365 bytes (2,992), the engine by the two
+stubs and the let-go. `tests/touch.rs` holds and lets go in regions and outside them;
+`tests/objects.rs` opens the inventory with a tap on the player, uses the bone on the dog
+with a tap on it, uses an object where nothing fits, puts one down with a tap on the player,
+and talks to the dog with a tap, under both BIOSes.
+
+## Collectables (phase 16, milestone 8, 2026-12-19)
+
+Coins, gems and hearts counted across the world, in every kind of scene. Milestone 0 (c)
+gave each a flag in the save; that is how they are built, by the compiler alone, with no
+engine code (`docs/studio.md`, Collectables). Each one placed is an actor of its scene (not
+solid, hit by the player: AHIT runs its hit script) with a flag, and each kind a count, both
+ordinary variables, saved unless the kind comes back. Each scene's init begins by removing
+the ones already taken (`actor.remove`, so the slot is free), or, for a kind that comes back,
+by clearing their flags. A collectable's hit script hides it at once, so it can't be taken
+twice in a tick, sets its flag, counts it, calls its kind's On collect and removes it. The
+counts the expression `{ "collectable" }` asks for are sums of the flags (`here` in a script
+that isn't a scene's: a sum for each scene with collectables, picked by `engine.room`).
+
+The cost: a flag (of 1024) for each one placed, the kind's count, a few events in its scene's
+init, and an actor slot while its scene plays, taken or not until the init removes it. A save
+of only collectables holds about 460 (472 bits, less the counts' bits).
+`crates/gc-studio/tests/collectables.rs` takes them in top-down, platformer and shmup scenes,
+leaves and comes back (a gem stays taken, a coin is back), keeps them through a save and a
+power cycle, counts them, tests all taken in the scene and the world, resets them, and checks
+the compiler's errors, under both BIOSes.
+
+## HUD (phase 27, milestone 0: the design, 2026-12-19)
+
+A HUD (heads-up display) is a list of elements (text, a number, a bar, icons, a picture) at
+places on the screen, each tied to a variable and drawn again by the engine when the variable
+changes, with no script (`docs/plan.md`, phase 27). This is how it is built.
+
+**(a) Where it's drawn: in a band, or over the scene.** `crates/gc-studio/tests/hud_cost.rs`
+measures what drawing over the scene costs, with the emulator's DMA timing on (a blit takes a
+machine cycle a pixel, the CPU at half speed meanwhile; `docs/calibration.md` has no hardware
+numbers yet, so these compare the choices rather than promise a frame rate). Printed text is
+the engine's way of drawing over the scene today, so a HUD's worth of it stands in for an
+over-the-scene HUD: a line (a score and lives, 18 characters, spaces too) and two lines (and a
+bar of 10 characters and "x 12": 32). Drawing is the cycles from `frame` to `wait_vblank`, a
+picture at a time; a vblank is 92,578 cycles.
+
+| Run | Drawing, mean (worst) | Characters drawn a picture | A picture every |
+|---|---|---|---|
+| scroller, walking right (full redraws only) | 13,372 (16,951) | 0 | 1.13 vblanks |
+| + a line | 35,579 (40,937) | 18 | 1.93 vblanks |
+| + two lines | 48,109 (53,439) | 32 | 2.00 vblanks |
+| shmup, sweeping and firing | 27,440 (36,225) | 0 | 2.41 vblanks |
+| + a line | 45,095 (61,018) | 11.7 | 2.85 vblanks |
+| + two lines | 50,504 (68,460) | 23.1 | 2.96 vblanks |
+
+- Each character drawn again costs about **1,000-1,100 cycles** (the difference over the
+  characters), of which its 40 pixels of DMA are about 40: the cost is the engine's work for
+  a character (the row's cells, the font's place, the pen map, the DMA call), not the pixels.
+- **While the camera moves** every picture is a full redraw, so every element is drawn again
+  each frame. One line of text over the scroller **halves its frame rate**: its logic and
+  drawing fit a vblank most frames, and 18 characters (22,000 cycles) push it to two.
+- **On a still screen** an element is drawn again where an actor's rectangle reaches it: the
+  shmup's saucers, flying through the top rows, redraw about 12 of the 18 characters each
+  picture, 17,700 cycles more drawing and a picture every 2.85 vblanks instead of 2.41.
+
+So the HUD goes **in a band** by default: a strip across the top or bottom of the screen,
+a multiple of 8 pixels tall (8-32), that the camera never covers. The world is drawn in the
+rest of the screen (the **view**): a full redraw redraws only the view, so a 16-pixel band
+saves 3,200 of a scroll's 32,000 pixels, and the band is drawn only when an element changes,
+whatever the camera does. The camera keeps the player in the view, so a scene one screen tall
+scrolls up and down by the band's height. The band has a paper shade (or a strip of the HUD
+sheet, below) under its elements, so an element is drawn **opaque** and needs no background
+restored under it. **Over the scene** stays a choice, for a still screen whose actors keep
+away from the HUD: its elements are drawn as printed text's rows are (`pt_mark`, a full
+redraw draws them all, a change restores the background under the element first), and the
+editor warns when a HUD over the scene is on a scene that scrolls.
+
+The band in the engine: `view_y0` and `view_h` (the view's first screen row and height) take
+the place of the screen's 0 and 160 in `bg_blit`, in cutting actors at the screen's edges,
+and in the camera's range; a shake moves only the view; the screen effects' pen maps
+(`scr_fx`) go through the band's blits too, so it fades with the screen. The text box opens
+over the band like over the scene (the box is drawn last); closing it draws the band again on
+both pages.
+
+**(b) Bars and icons: blits from a HUD sheet.** The compiler draws a **HUD sheet** into an
+image bank, beside the printed text font (`PT_FONT_BANK`) when it fits: for each bar, its
+**full strip** and its **empty strip**, each as long and tall as the bar, with its shades,
+border and segments drawn in; for each icons element, the full picture repeated up to the
+maximum and the empty picture repeated the same; each picture element's frame. The engine
+then draws:
+- **a bar** as two opaque blits, the full strip from the start up to the fill and the empty
+  strip from the fill to the end (from the right or the bottom the same, cut the other way).
+  When the value changes, only the span between the fill drawn last on that page and the new
+  fill is drawn, from the full strip if it grew or the empty one if it shrank: **a bar that
+  changes by one pixel costs one blit a pixel wide**: a DMA call and its height in pixels,
+  well under the 1,000 cycles of a character. Segments are drawn into the strips, so a segmented bar
+  is the same blits, its fill rounded to a segment by the compiler's scale.
+- **icons** as a bar whose step is the icon's width (or half of it, for half hearts: the full
+  strip's left half of a picture against the empty strip's right half is a half heart, with
+  no picture of its own). Three hearts going to two is one blit a heart wide.
+- **a picture** as one blit, drawn when the HUD is drawn.
+
+The studio font's spare codes (96-127) as glyphs were the other way. A glyph is drawn as a
+character, about 1,000 cycles each (a), at 6 pixels' steps unless a code is spent on each
+partial glyph (6 per style), so a 60-pixel bar costs 10 characters to draw, and a change
+draws every glyph it crosses. The sheet's blits cost the bar's pixels and a call each, and
+the spare codes stay free.
+
+**Numbers and text** are drawn with the printed text font, a blit a character, opaque in a
+band (the pen map draws pen 0 the band's paper, so a character covers the one before it). A
+number is drawn whole when its value changes (5 digits at most); fixed text only when the HUD
+is drawn.
+
+**(c) The RAM.** An element's record is 10 bytes, in the free RAM at `F200` (`hud_els`;
+built at `F2AB`, with another layout: Milestone 1, below):
+
+| Byte | What |
+|---|---|
+| 0 | kind (text, number, bar, icons, picture), shown, a maximum that is a variable, and two bits: the pages it is still to be drawn on |
+| 1, 2 | x and y on the screen, in pixels |
+| 3 | its variable (or, for text and a picture, the low byte of its ROM data) |
+| 4 | its maximum: a number, or a variable (byte 0 says) (or the ROM data's high byte) |
+| 5 | its style: which strips or pictures of the sheet, a number's digits and padding |
+| 6, 7 | the value it last saw |
+| 8, 9 | what each page shows: a bar's or icons' fill in pixels |
+
+Each frame (in `render`, after the actors), the engine compares each shown element's
+variable with the value it last saw; a change sets both pages' bits, and drawing a page
+clears its bit, so each page catches up whatever it missed (the span from what that page
+shows). A HUD has at most **16 elements**: 160 bytes, `F200-F29F`, with the HUD's own state
+after them (`hud_on`, the band's side, height and paper, the element count and the ROM
+pointer of the HUD in use: 8 bytes), leaving about 340 of the 508 free bytes. Printed text's
+cells (`EF00-F0DE`) don't hold the text elements: they are printed text's grid, 12 pixels a
+row and 6 a column over the scene, while an element is placed to the pixel, in the band or
+not, and fixed text needs no RAM (it is drawn from ROM). Printed text stays as it is, beside
+the HUD.
+
+**(d) The code's place.** The text bank: it holds the font's drawing, number formatting and
+`pt_restore` that the HUD reuses, and has 4.5 KB free (3,673 of 8,192 bytes used). The
+engine's banks have 1 KB left of their budget (9,216 of 10,240), so they get only a `tx_`
+stub called once a frame when a HUD is shown (`hud_on`), and the view's `view_y0`/`view_h`
+in `bg_blit`, the actors' cutting and the camera (about 150 bytes). The VM's opcodes:
+
+| Opcode | What |
+|---|---|
+| `HUDSET` word | use the HUD at this ROM address (the game's, or the scene's own; `$0000` none): its band and elements, copied into `hud_els`, every element still to be drawn on both pages. A scene's init begins with it (built instead as a word in the scene's data: Milestone 1, below) |
+| `HUDSHOW` element (`$FF`: the whole HUD) | show it: drawn on both pages |
+| `HUDHIDE` element (`$FF`: the whole HUD) | hide it: its place is wiped to the band's paper (or the background, over the scene) on both pages |
+
+An element shown only while a condition holds is compiled into the scene's own thread, which
+tests the conditions each tick and shows or hides the elements whose test changed, so the
+engine evaluates nothing new (a thread of the 8, only in a scene with conditions).
+
+The project files (`docs/studio.md`, HUD): `hud` in project.json (the game's HUD and the
+scene kinds that show it) and in a scene (`"game"`, `"none"` or a HUD of its own), defined
+once in `schemas/common.schema.json` (`hud`, `hudElement`).
+
+**(e) What it replaces.** Each of these prints its value with a script today; each becomes a
+HUD element, and the kits that make them make elements instead (milestone 5, below). Projects
+made with the old kits keep their `text.print`s, which still work.
+- **Lives** (phase 12, the Lives kit and Lose a life): icons (a heart a life) or a number.
+- **The coin score** (phase 13's coins; the Coin kit of phase 16's milestone 8, whose On
+  collect prints `COINS {$coins}`): a picture of the coin and a number of `coins`. On
+  collect keeps adding; it no longer prints.
+- **The energy** (phase 16, the Energy kit, printed as a number): a bar of `energy` out of
+  100.
+- **The collectables counter** (phase 16, milestone 8): a number of the kind's count,
+  `_got_<kind>`. A count of the ones in a scene (`here`) is a sum, not a variable, so it
+  stays a print.
+- **The room's name** (phase 16, a scene's `showName`): fixed text in the scene's own HUD, in
+  a bottom band.
+- **Phase 17's currency and item bar, and phase 19's party health** (planned): a number,
+  pictures and bars, built on the HUD when those phases come.
+
+### Milestone 1 (2026-12-19): text and numbers, as built
+
+`engine/hud.s`, in the text bank after the printed text, whose font, glyph blit
+(`glyph_blit`, split out of `pt_glyph`) and number formatting (`format_num`) it uses. Where it
+differs from the design above:
+
+- **The scene's data names its HUD** (a word after the init script's: the address of the
+  table's far pointer, 0 none; Data, above), and `scene_start` hands it to `hud_set` through
+  `tx_hud_set`. A HUDSET at the start of the init script would leave a scene's first picture
+  without its HUD, drawn with the wrong view, since the init runs at the next tick. HUDSET,
+  HUDSHOW and HUDHIDE come with milestone 3's events.
+- **The RAM is at `F2AB`, not `F200`**: `F200-F2AA` holds the objects' working bytes, the
+  inventory's menu and TAP's, which the design missed. `hud_on` and the state (11 bytes), the
+  16 records (`hud_els`, 160), their text (`hud_text`, 112: the fixed text is copied in with
+  the records, since the table's data bank isn't mapped when the HUD is drawn), the view and
+  `view_cy` end at `F3C9`; `F3CA-F3FB` (50 bytes) is free (since milestone 2, `F3EA-F3FB`, 18 bytes).
+- **An element's record** (`E_*` in `engine/ram.s`): its kind (text, number), its flags
+  (shown, then a bit a page still to draw it, and over the scene a bit a page still to
+  restore its background), x and y on the screen, its variable, its cells, its style (a
+  number's padding, light ink), its text's place in `hud_text`, and the value it last saw
+  (word). Text with values is split by the compiler: its words are text elements and each
+  value a number of 6 cells padded after (`gc_studio::hud::records`).
+- **Each page, before anything is drawn** (`tx_hud_pre`, only while a HUD is in use):
+  `hud_pre` looks at each number's variable; a change marks it on both pages and sets
+  `hud_dirty`, and over the scene also marks its background to restore. It restores, on this
+  page, the background under each element so marked (not under the open text box), and marks
+  printed text's rows there.
+- **After the actors** (`tx_print_draw`, which now runs when a HUD is in use or anything is
+  printed): `hud_draw`, then the printed text. Nothing new for the page (`hud_all`,
+  `hud_dirty`, or over the scene a marked row): it looks at no element. Otherwise in a band,
+  after a full redraw of the HUD (`hud_all`: a new HUD, a screen effect, the text box
+  closing, printed text wiped over the band) it fills the band with its paper by the CPU (4
+  rows a VRAM byte) and draws every element, else only the elements marked for the page,
+  each as opaque 6x8 blits (the pen map draws pen 0 the paper and pen 3 the ink), so a
+  number covers the digits it had. Over the scene each element marked, or in a row of
+  printed text that a restored or drawn rectangle reached, is drawn as printed text is: a
+  transparent blit a character, spaces not drawn. A band under the open text box waits for
+  it to close. The rows drawn in are marked for printed text, so text printed there stays on
+  top.
+- **The view** (`view_y0`, `view_h`): the camera keeps the player in it and `cam_y` stays the
+  world row at the screen's top (the view's less `view_y0`), so touch, the menu cursor and
+  the background's blocks convert as before. Actors are cut at the view (`view_cy`, worked out
+  once a picture), the full redraw draws only the view, and `bg_view` (in front of
+  `bg_blit`) cuts a rectangle to it for the three that can reach a band: printed text's
+  strips, the shake and the text box closing. The actors' restores call `bg_blit` itself, as
+  before. `scene_start` now puts the camera at the scene's top-left before `hud_set` moves
+  it, so a scene with no player doesn't keep the camera of the one before.
+- **What it costs**, with the emulator's DMA timing on (`tests/hud_cost.rs`): the scroller
+  with the same line of text in a top band draws a picture every 1.15 vblanks (1.14 with no
+  HUD, 1.93 with it over the scene), each about 1,000 cycles more than with no HUD for
+  looking at the HUD, and 3,200 pixels fewer. With no HUD the hooks cost the shmup's
+  pictures about 390 cycles (27,829 against 27,440), which makes the example drop one more
+  tick of 1,211 at its busiest (`tests/shmup.rs` now counts the clock's ticks against the
+  logic's). The engine is 154 bytes larger (9,370 of its 10,240), the text bank 1,141
+  (4,814 of 8,192).
+
+`crates/gc-studio/tests/hud.rs` plays each case and compares the page the LCD shows with the
+background at that page's camera and `gc_studio::engine::hud_onto` (the editor's preview to
+come) pixel for pixel, under both BIOSes: a top band's text, padded numbers and a hidden
+one, before and after they change; the band while the camera scrolls to the scene's far
+corner and back; a bottom band under the text box and after it; a menu and a pause menu
+printed over the band;
+a HUD over the scene while the player walks through it and a number counts up; the game's HUD
+in the scene types it names, a point-and-click scene with none and a scene's own; and the
+compiler's errors.
+
+### Milestone 2 (2026-12-19): bars, icons and pictures, as built
+
+`bar`, `icons` and `picture` elements (`docs/studio.md`, HUD), in `engine/hud.s` beside the
+text and numbers. Where it differs from the design above:
+
+- **The strips** (b) are drawn by the compiler (`gc_studio::hud::Art`), a picture an element
+  placed in the image banks like a sprite's frame: the full strip above the empty one, each
+  the element's size. A bar's border (shade 3) is in both; its segments are drawn into the
+  full strip, `step` pixels apart, the gaps and what's left over (half at each end) in its
+  empty shade. Icons' strips are the icon and the empty icon (or nothing) repeated, each
+  followed by its gap. A picture is its frame alone.
+- **What the engine keeps**: the 10-byte record (`EK_BAR`, `EK_ICONS`, `EK_PIC`) and 13 bytes
+  among the text (`X_*`, 7 for a picture; `HUD_TEXT` is now 144, the HUD's RAM ends at
+  `F3E9`): the strips' bank and places, the element's size, and how a value becomes a fill:
+  `X_N` units at the maximum, `X_STEP` pixels a unit after `X_OFF` (the border, and half the
+  segments' leftover), and with `ES_HALF` two units an icon, the second `X_HW` pixels in (a
+  half heart is the full strip's left half against the empty strip's right half, with no
+  picture of its own). The maximum is a number, or with `ES_MAXVAR` a variable.
+- **Each page, before anything is drawn** (`hud_pre`): a bar's or icons' **fill** is worked
+  out (`fill_of`): 0 when the value or the maximum is 0 or less, the value at most the
+  maximum, both halved until the maximum is a byte so that the product fits a word and the
+  CPU's DIV (16 by 8 bits, 47 cycles) does the division, then units to pixels. The fill, not
+  the value, is what `E_LAST` keeps, so a change that moves no pixel draws nothing, and a
+  maximum that is a variable is followed too. A picture's `E_LAST` is its width, for good.
+- **Drawing** (`art_draw`): the whole element as two blits, the full strip from where it
+  fills from up to the fill and the empty strip after (from the right or the bottom the same,
+  cut the other way), rather than the design's span between the old fill and the new: that
+  needs a fill a page and costs little less, since a blit's pixels are cheap and its setting
+  up is not. In a band, opaque, pen 0 drawn as the band's paper (and a hidden element the
+  paper all over); over the scene, transparent, after its background is restored as for a
+  number.
+- `mark_rows` marks printed text's rows only when something is printed (`pt_used`), and
+  `hud_draw` works out an element's size once.
+- **What it costs**, with the emulator's DMA timing on (`tests/hud_cost.rs`,
+  `a_bar_that_changes_every_tick`): a bar in the scroller's band whose value changes each
+  tick, so it is drawn again each picture, costs about 4,200 cycles a picture and two blits
+  (19,205 against 15,031 for the same script with no bar). As with a character, the engine's
+  work around the blits (looking at the elements, the fill, the blits' registers) is most of
+  it, not the few hundred pixels; a bar that holds still costs nothing. The text bank is 466
+  bytes larger (5,280 of 8,192); the engine's banks are as they were.
+
+`crates/gc-studio/tests/hud.rs` adds three cases, each compared pixel for pixel with
+`hud_onto` (which draws the strips the same way) on both pages, under both BIOSes: a band of
+bars (from the left with a border, from the right in segments, from the bottom out of a
+variable, with no border out of 1,000) through part full, a pixel's change, full, empty, over
+the maximum and below 0; a band of icons (hearts with empty ones, half hearts, coins with
+nothing for the rest, a frame as a picture, a coin beside a number) counting up and down; and
+a bar and hearts over the scene, see-through where their pen is 0, as the player walks
+through them while they change. The compiler's errors: a maximum that isn't a variable, too
+many segments for the length, an element past the band or the screen, an empty icon of
+another size, a frame or sprite that isn't there, and more than 144 bytes of text and
+pictures.
+
+### Milestone 3 (2026-12-19): the compiler and events, as built
+
+`hud` in `project.json` and in scenes (`docs/studio.md`, HUD) as the compiler checks it, the
+events that show and hide it, and what the build says it costs.
+
+- **Two opcodes**, `HUDSHOW` (81) and `HUDHIDE` (82), each followed by a byte: an element's
+  id, or `$FF` for the whole HUD. The compiler numbers the elements across the game's HUDs
+  from 1, and `hud_set` copies the scene's HUD's ids (a byte an element, written after the
+  records in its table) into `hud_ids`, so an id that isn't in this scene's HUD does
+  nothing. `hud_vis` sets or clears the element's `EF_SHOWN` (every part with that id), or
+  `hud_hide` for the whole HUD, and only when that changes something marks it to be drawn
+  again on both pages (`el_mark`, as `hud_pre` does for a changed value: a band's paper, or
+  over the scene its background restored). Whether an element is drawn is `el_on`: shown,
+  and the HUD not hidden; so an element hidden or shown while the whole HUD is hidden keeps
+  that for when it shows again. `hud_set` clears `hud_hide`: a new scene's HUD starts shown.
+- **RAM**: `hud_ids` (16) and `hud_hide` (1) end the HUD's RAM at `F3FB`, the last byte the
+  BIOS's store leaves the engine; nothing is free below `F3FC` now.
+- **Conditions** (an element's `when`) are compiled, not interpreted by the engine: an
+  element with one starts hidden, and each scene whose HUD has any runs a script of its own
+  every tick (`g_hw_<scene>`, a thread from the start, one of the 8), a `control.if` an
+  element that shows it while the condition holds and hides it otherwise. Since `hud_vis`
+  does nothing when nothing changes, a condition that holds still costs only its test.
+- **Errors**: two elements whose places cross (in a band, or over the scene), two elements of
+  one HUD with the same id, and an event's `element` that no HUD has.
+- **The budget**: `Build::usage` gives the largest HUD's elements (of 16) and bytes (records,
+  ids and text, of 144 + 11 a record), and an estimate of the cycles its worst picture costs,
+  every element whose value can change changing at once (`hud::worst_cycles`: a number 700 +
+  1,100 a digit, a bar or icons 4,200, each 1,500 more over the scene; text and pictures
+  nothing). `tests/hud_cost.rs` (`the_builds_estimate_of_the_worst_picture`) measures two
+  numbers of 5 and 3 digits and a bar all changing each tick: 15,033 cycles against the
+  estimate's 14,400.
+- **Numbers draw faster**: `format_num` divides by 10 with the CPU's DIV (16 by 8 bits, 47
+  cycles) rather than the 16-bit `udiv` loop, which made a digit's cost the estimate's
+  largest error. It serves every printed number, not only the HUD's.
+
+`crates/gc-studio/tests/hud.rs` adds, under both BIOSes: events that hide and show the whole
+HUD and its elements, in a band and over the scene, compared pixel for pixel with
+`hud_onto` on both pages after each step; an element with a condition that shows and hides
+as a variable changes, in this scene and the next; the compiler's errors; and the usage's
+figures. `tests/schemas.rs` validates HUDs against the schema. The editor's tests
+(`tests/editor/hud.rs`) add the two events and check the HUD meter.
+
+### Milestone 5 (2026-12-20): the kits use it
+
+Nothing changes in the engine: the editor's kits (`crates/gc-project/src/template.rs`) put on
+the game's HUD what (e) above lists for them, in place of their printing. The first kit to
+need the HUD makes it: a top band 8 pixels tall (the kits' elements are 8 pixels tall or
+less), or over the scene when the kit is used in a scene with no player, whose still picture
+a band would push down. Cards, and scenes with no player that are there already, are set to
+show none, so the HUD appears only in that scene and the scenes with a player. Lives are
+hearts, energy a bar of 100, coins the coin and the count at the band's right end, keys the
+key and the count. The room's name stays a print, and so does the collectables counter,
+which counts the ones in a scene: a sum, not a variable. A game that prints a value already
+(`{$v}` in a `text.print`: made before the HUD) goes on printing it, so a kit added to it
+later doesn't show it twice.
+
+The shmup example shows SCORE, the score and three hearts in a black band 8 pixels tall. Its
+one-screen scene now moves 8 pixels up and down with the ship; sweeping from side to side, it
+draws a picture every 2.57 vblanks (2.59 with no HUD, 2.95 with the same line printed over
+the scene: `hud_cost.rs`, `a_hud_over_a_busy_screen`), and the logic still keeps up
+(`tests/shmup.rs`).
+
+## Depth (phase 30, milestone 0: the design, 2026-12-20)
+
+Before phase 30 every actor was drawn over the background in slot order, and props and
+stamps were part of the background picture: a character walking up past a tree was drawn
+over its leaves, and the one in the later slot was drawn over the other wherever they stood.
+In a top-down scene what stands lower on the screen should be in front (`docs/plan.md`, phase
+30). This is how it's built; milestones 1 (actors in depth order) and 2 (scenery in front)
+are built (below), and the rest is the plan for milestones 3-4.
+
+**A foot line.** Everything that can cover a character has one: the y where it meets the
+ground. An actor's is its hitbox's bottom (its y + the hitbox's height), so it moves with it.
+A prop's or a stamp's is its own, given in the editor (milestone 3), and defaults to its
+picture's bottom. A background layer marked to stand in front is cut into **pieces**, each a
+part of it joined by painted pixels (its see-through pixels part them), each with its own
+foot line, defaulting to its bottom.
+
+**Actors in depth order (milestone 1, built).** Each actor has a depth (`d_depth`, set from
+the scene's records: `depth` in a scene's actor or animated area): **by its feet** (the
+default for actors), **behind** (under every other actor: a rug, a shadow, a pressure plate;
+the default for animated areas, which are part of the background, as the canvas always drew
+them) or **in front** (over all of them: a bird, a cloud). In top-down and point-and-click
+scenes (`d_feet`: the player isn't a platformer's or a shmup's) by-feet actors are sorted by
+their feet each frame, the lower in front; in platformers and shmups they keep slot order,
+with the same two overrides.
+- The order is a list of sort keys (`d_key`, words), one for each actor drawn (active and
+  visible), the lowest drawn first. A key's low 4 bits are its slot, so keys are unique and
+  ties go to the lower slot; above the slot, 0 behind, `$FFF` in front, the feet (1-4094) in
+  a by-feet scene and `$800` in the others. So the order depends only on where they stand,
+  and the editor works out the same one (`crates/gc-project/src/depth.rs`), whatever happened
+  in the frames before.
+- `depth_sort`, before the actors are drawn: the flags of the 16 slots, as a mask of those
+  not drawn (`d_dead`); only when it changes is the list made again, in slot order (`d_n`
+  entries). Then, one pass of an insertion sort: each entry's key worked out again where its
+  actor stands, then put among those before it. The list is nearly in order from the last
+  frame, so an entry rarely moves. A scene that can only draw in slot order (`d_sort` clear:
+  not by feet, and no actor behind or in front) skips all of it: `render` draws its slots in
+  order as before, and costs what it did (the scroller, a platformer: 13,781 cycles a
+  picture against 13,795).
+- **Restoring** needs nothing new: every rectangle drawn two frames ago is restored before
+  any actor is drawn, so the order they're drawn in changes nothing there.
+- **Cost** (`crates/gc-studio/tests/depth.rs`, `what_the_sort_costs`, DMA timing off so the
+  CPU isn't paying for the restores' blits meanwhile): 897 cycles a frame with the player
+  alone (the 16 slots' flags), 6,690 with 16 actors drawn, about 360 an actor more: 7% of a
+  vblank at most, about two of an actor's own blits (3,300 each, `hud_cost.rs`). A first
+  version that sorted all 16 slots each frame, empty ones too, cost 4,000 with the player
+  alone, and its draw loop pushed the scroller from a picture every 1.18 vblanks to 1.55.
+- The engine and its tables grow by about 400 bytes (10,407 to 10,808 of 16,352 for the
+  adventure), and each actor's record in a scene's data by a byte, its depth. RAM:
+  `E450-E484`, from the 174 bytes free after the threads.
+
+**Scenery in front (milestone 2, built).** The background stays one picture, with the
+pieces in it, so restoring an actor's rectangle puts back what was there, pieces and all, and
+a scene with no such piece costs exactly what it did.
+- **What stands in front:** a still prop with `front` (its frame's painted pixels; its foot
+  line `footLine`, else its picture's bottom), and a background layer with `front`: a stamp
+  layer's stamps each (its variant's pixels, flipped if it is), a picture layer's parts
+  joined by pixels of alpha 128 or more (8-connected), each with its bottom as its foot line.
+  A layer's `front` of `"always"`, and every piece in a scene that isn't sorted by feet (a
+  platformer, a shmup), stands in front of every actor (foot line `FOOT_ALWAYS`, `$FFE`: past
+  any actor's feet, below an actor `in front`). Hidden layers are left out; an animated prop
+  with `front` is an error.
+- **The build** (`crates/gc-studio/src/front.rs`, `compile.rs`'s `front_pieces`) cuts each
+  shape into pieces of at most 128 pixels each way, takes their pixels from the scene's
+  flattened picture (pen 0 where the shape has none, so see-through) and puts them in the
+  image banks. A transparent blit skips pen 0 before the pen map, so a piece shows three
+  shades in one picture: one using all four is two pictures, the second with only its pen-0
+  shade, as pen 1 mapped to it. Its key is its foot line times 16, as an actor's, so it is in
+  front of an actor exactly when its key is higher. The scene's data names its table
+  (`.dw` after the HUD's, 0: none) with a far pointer: a count byte, then 12 bytes a picture
+  (`x`, `y` words, `w`, `h`, the key word, its image bank, its place in it and its pen map).
+  Pieces with the same key are joined where both fit in 128 pixels each way (a layer's
+  always-in-front parts, a row of treetops cut by the scene's bottom edge), so fewer show at
+  once. The build fails past 255 pictures in a scene, or where more than 17 could show on
+  the screen at once, naming the scene.
+- **The engine:** `scene_start` keeps the table's bank and address (`fr_bank` 0: none) and
+  makes `d_sort` set, so the scene draws in key order. `fr_cull`, after `depth_sort` and only
+  when the camera has moved since it last looked (one-screen scenes once), keeps the pictures
+  on the screen in `fr_vis` (at most 17, cut at its edges: their screen rectangles, where to
+  read them from, bank, pen map and key). `draw_actor` ends in `fr_over`: each picture in
+  `fr_vis` whose key is higher than the actor's just drawn (`d_cur`) is blitted again,
+  transparent, over the part of the actor's rectangle it covers. That is the painter's
+  algorithm a piece at a time: what an actor drawn later covers of a piece is in front of it,
+  and the piece is drawn over each actor behind it after that actor. (The plan merged the
+  pieces into the actors' order; drawing over each actor, only where they overlap, needs no
+  list of the actors drawn so far and draws each overlap once.) The HUD, printed text, the
+  text box and menus are drawn after, over everything.
+- **Cost** (`depth.rs`, `what_scenery_in_front_costs`, DMA timing on so the blits count):
+  16 actors and a tree with the player walking under it, 382 cycles a `fr_over` on average
+  (most stand above the tree's foot line, so their rectangles are compared with its), 1,146
+  at worst (the tree blitted over the player): about 6,100 a frame, 6.6% of a vblank. A scene
+  with no scenery in front: 70 an actor. `fr_cull` while scrolling: 477 a frame for one tree.
+  The engine is 10,233 bytes of its 10,240 budget (`layout.rs`); the adventure, which has no
+  scenery in front yet, builds to 11,234 of 16,352. RAM: `fr_vis` at `E850-E8F9`, from the
+  bytes free after `ram_end`; the other 10 bytes after `depth_end` (`E485-E48E`, moved
+  there with milestone 4, which raised `FR_VIS` from 16 to 17 for the Forest's trees).
+
+**The editor (milestone 3)** draws the canvas in the engine's order (built with milestone 1:
+`gc_editor::depth::order`, checked against the engine's own list in
+`crates/gc-editor/tests/editor/depth.rs`), the walking preview with the pieces as the cart
+will, the foot line on the selected prop, stamp or piece, dragged to set it, and actors'
+Depth in the inspector.
+
+## Link play (phase 26, `engine/link.s`)
+
+Two consoles on a Compete.com cable. The design is `docs/link.md`. Milestone 1 (2026-12-22)
+is the link itself: the UART driven by the engine, the handshake, and losing the link.
+Milestone 2 (the same day) is lockstep and player 2.
+
+All of it is assembled only when `LINK` is 1, which the compiler sets for a game whose
+scripts use `link.wait`, `link.close`, `link.turn`, `engine.link`, `engine.linked`,
+`engine.who` or `$player2`. Every hook in the engine is inside `.if LINK`, so a game without
+link play is byte for byte what it was.
+
+- **The link bank** (`link.s`), a memory bank of its own run at `$6000` through MMU3 (the
+  save bank's other half, after the save bank's tables): `lk_boot` at boot (the link's RAM
+  cleared, since `F600` is battery RAM), `lk_gate` in the main loop before each logic tick,
+  `lk_input` in `update` after `read_input`, `lk_p2_in` and `lk_p2_out` in `update` after the
+  checks, and `lk_op` for the `LINK` opcode. It calls the engine only at `lk_next`, below
+  `$6000`, and reads no table of the engine's (`layout.rs`): what needs them (player 2's
+  moves and checks) is `lk_pass`, in the engine.
+- **The UART's handler** (`uart_irq`) and `lk_next` are in bank `$20` below `$6000`, since
+  the BIOS's stub maps the handler's bank (`$A5`) at MMU2 and calls it on the interrupted
+  register bank, as Timer0's. It takes a received byte into a 64-byte ring and sends the
+  next byte of the other 64-byte ring when the transmitter is idle. A byte lost (the UART's
+  overrun bit, or the receive ring full) counts in `lk_over`.
+- **Blits.** With `LINK`, `dma_go` enables the UART's request with DMA's, runs the handler
+  itself when that wakes its `halt`, and halts again until the transfer ends. Then it puts
+  back IE0 from `lk_ie0` (`IE0_RUN`, or `IE0_LINK` while the link has Timer0).
+- **Timer0.** Opening the link sets Timer0 to the UART's rate (TM0D 7, selection 0,
+  22 kbaud in COMplete's model) and takes Timer0's interrupt out of IE0. It cuts a sample
+  that is playing, and `smp_start` does nothing until the link closes (`docs/link.md`, (b)).
+- **The lines.** Open, P3.0 and P3.1 (DTR and RTS) are outputs held low. Closed, they are
+  inputs again and read high, as with no cable.
+
+**`LINK` (86)**, a byte, then:
+
+| Which | Operands | What |
+|---|---|---|
+| 0 | the lost scene (word, 0: none) | Open the link and start searching (an open link is left as it is) |
+| 1 | | Wait while searching: the op runs again next tick (`lk_op` puts the PC back and returns carry set, so `op_link` yields). Not linked at the end (B gave up), it goes to the lost scene |
+| 2 | | Close the link |
+| 3 | | Push 1 or 2: the player whose script this is (`engine.who`) |
+| 4, 5 | | This script is player 1's (4) or player 2's (5) from now (`link.turn`) |
+
+`link.wait` compiles to `LINK 0` and `LINK 1`, `link.close` to `LINK 2`. `LINK 1` waits
+until the consoles play in lockstep: it runs again after joining, when the scene restarts,
+and is over at once.
+
+**`engine.link`** (`ENGINE` 9) is `lk_state`: 0 off, 1 searching, 2 linked, 3 searching
+with another game answering, 4 with another build of this one, 5 given up or lost, 6 a
+desync. `engine.linked` compiles to `engine.link == 2`.
+
+**The handshake** (`lk_gate`, before each logic tick while searching). Searching, the console sends a HELLO every
+30 ticks (`docs/link.md`, (d)): its program id (`LK_PID`), the build's hash (`LK_HASH`,
+which the compiler takes over the game's source) and a number of its own (the tick it
+opened, with bit 15 set). B gives up. A HELLO of the same game and build is noted, and
+answered at once with `heard` set. One with `heard` set from a console already heard
+links them, and the lower number is player 1 (`lk_seat` 0). Two equal numbers move on by the
+tick, which differs unless two emulated twins opened on the same tick. Linked, it sends
+an ALIVE every 20 ticks. The link is lost after 120 ticks with nothing heard, at once when
+CTS reads high, or on a HELLO without `heard` (the other console started again). Lost, it
+closes and goes to the lost scene, the player where they are.
+
+**Joining** (`lk_mode` 1). Linked, the logic holds still (the gate says no to every tick)
+while player 1 sends its level, variables and flags (`cur_level` to the end of `flags`) and
+its room, objects and what it carries (`cur_room` to the end of `inv_list`) in 32-byte DATA
+chunks, each acknowledged, then START. `lk_begin` sets `rng`, `tick_count` and the scene to
+start (player 1's, with its player where it was), and the gate holds one more tick so the
+main loop starts it before link tick 0.
+
+**Lockstep** (`lk_mode` 2). The gate lets tick `lk_t` run only once both consoles' inputs
+for it are in their slots (8 a console, by the tick's low byte); otherwise the tick stays
+due, and the gate asks again next frame. `lk_input`, after `read_input`, hashes the state,
+compares the other console's hash for tick - 2, sends this console's input for tick + 2
+(INPUT), and sets `pad`, `pad2`, `pad_new`, `pad2_new`, `touch_col` and `touch_row` to
+player 1's input for this tick (what was new worked out from that player's buttons the
+tick before), keeping player 2's in `lk_p2in`. While a thread of player 2's (`lk_thr2`) waits
+on a button, text box, choice, password, number or menu, the two are swapped, so player 2
+answers it. After the checks, `lk_p2_in` swaps player 2 in (its actor, slot 15, into slot 0
+with `F_PLAYER`; its input, trigger bits and `speed_acc`), `lk_pass` runs `move_player`,
+`check_triggers`, `check_talk`, `check_tap` and `check_keys`, and `lk_p2_out` swaps back and
+marks the threads that started meanwhile as player 2's. With no player in the scene, only
+the input is swapped, and `lk_pass` checks taps and buttons. Player 2's actor is spawned
+(player 1's copied, 16 pixels right, `A_PAL` `$F8`) the first tick a scene with a player
+runs.
+
+**A fade in** (`fx_in`) runs one tick itself, before the main loop, so the scene is drawn as it
+fades. That tick asks `lk_gate` too: ungated, the consoles ran it with different inputs and
+desynced on going to another room.
+
+**Cost.** In a game with link play, the engine's banks take 305 bytes more (`layout.rs`
+allows `LINK_ENGINE_EXTRA`, 320, over the budget), and the link bank 2,631 bytes of its
+4,096. A tick with the link closed costs the far calls and a few compares. Lockstep costs a
+hash of 48 bytes and the swaps a tick.
+
+`crates/gc-studio/tests/link.rs` pairs two consoles with COMplete's `PairClock` and
+`Cable`: they find each other, take seats, join and run in lockstep for ten seconds with no
+bad packet, lost byte or desync; pulling the cable loses the link on both at once and goes
+to the lost scene; a lone console sends its HELLOs (checked byte for byte), and B gives up
+and sends nothing more; another build, then another game, refuses to pair; a sample effect
+is silent while linked (Timer0 the UART's, the DAC off) and plays once `link.close` runs.
+Both players move, the same on both consoles; a slow cable makes ticks wait and they stay in
+step; a lost burst of input is asked for again; a desync is caught; player 2 talks
+(`engine.who` 2) and only player 2 closes the text box; walls stop both players, and nothing
+else does; each player's taps, and where they let go, are the same on both; `examples/quest`
+plays for two and `examples/sticks` takes turns.
 
 ## Milestone 1 (2026-11-30)
 

@@ -291,7 +291,7 @@ mod tests {
             v["instruments"] = json!({ "lead": { "wave": square(), "volume": levels } });
             v["channels"] = json!([rows]);
         });
-        let mut pv = crate::preview::Preview::new(&BiosChoice::find(None), &p, &id, 0).unwrap();
+        let mut pv = crate::preview::Preview::new(&BiosChoice::dumps_if_found(), &p, &id, 0).unwrap();
         while pv.progress() < 1.0 {
             pv.advance(0.0, None);
         }

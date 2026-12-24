@@ -1,0 +1,104 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_slash",
+  "name": "Slash",
+  "source": "sprites/slash.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -4,
+    "y": -4,
+    "w": 8,
+    "h": 8
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "down": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 4
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 4
+          }
+        ],
+        "up": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 16,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 4
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 16,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 4
+          }
+        ],
+        "side": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 32,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 4
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 32,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 8
+            },
+            "duration": 4
+          }
+        ]
+      }
+    }
+  }
+}

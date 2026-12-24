@@ -1,0 +1,21 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "backgrounds/dungeon_hall",
+  "name": "Dungeon hall",
+  "kind": "background",
+  "tags": [
+    "top-down",
+    "dungeon"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "dungeon_hall.flat.png": "backgrounds/dungeon_hall.flat.png",
+    "dungeon_hall.ly_floor.png": "backgrounds/dungeon_hall.layers/ly_floor.png",
+    "dungeon_hall.ly_walls_and_carpet.png": "backgrounds/dungeon_hall.layers/ly_walls_and_carpet.png",
+    "dungeon_hall.ly_torches_and_pillars.png": "backgrounds/dungeon_hall.layers/ly_torches_and_pillars.png",
+    "dungeon_hall.json": "backgrounds/dungeon_hall.json"
+  }
+}

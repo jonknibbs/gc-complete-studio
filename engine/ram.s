@@ -47,7 +47,8 @@ A_VY = A_EXT + 8                ; F_GRAVITY: speed down (word, 8.8, signed; the 
                                 ; its y is A_Y+1)
 A_GROUND = A_EXT + 10           ; F_GRAVITY: non-zero while it stands on something
 A_CLIMB = A_EXT + 11            ; F_GRAVITY: non-zero while it is on a ladder
-A_MOVE = A_EXT + 12             ; how it moves itself (MOVE_*; 0: only scripts move it)
+A_MOVE = A_EXT + 12             ; how it moves itself (MOVE_*; 0: only scripts move it), and
+                                ; MOVE_LOOKS
 A_SPEED = A_EXT + 13            ; pixels a tick (word, 8.8) for its movement and scripted
                                 ; walks (0: walks go a pixel a tick)
 A_ACC = A_EXT + 15              ; the fraction of a pixel it has yet to move
@@ -56,7 +57,8 @@ A_HITBY = A_EXT + 17            ; the groups whose touch starts its hit script
 A_HITSCR = A_EXT + 18           ; its hit script (word, 0: none)
 A_TOUCH = A_EXT + 20            ; word: bit n = actor n of those groups touched it last tick
 A_LIFE = A_EXT + 22             ; MOVE_PROJECTILE: ticks left (0: no limit); MOVE_ZIGZAG:
-                                ; the pixels of each sway
+                                ; the pixels of each sway; MOVE_PATH: with A_MTIMER, the
+                                ; address of the point it walks to (a word)
 A_MTIMER = A_EXT + 23           ; MOVE_WANDER: ticks until it chooses again
 A_MDIR = A_EXT + 24             ; the way it walks by itself ($FF: it stands); a projectile:
                                 ; the way it flies (DIR_*, the diagonals too); zigzag: bit 0
@@ -78,6 +80,24 @@ MOVE_ZIGZAG = 6                 ; the same, swaying across its way every A_LIFE 
 MOVE_PLATFORM = 7               ; flies its way through everything, turning back every A_LIFE
                                 ; pixels; carries the player standing on it, pushes one in
                                 ; its way
+MOVE_FLEE = 8                   ; walks away from the player
+FLEE_NEAR = 48                  ;   while they are this near (pixels between the hitboxes)
+MOVE_PATH = 9                   ; walks from point to point of a path in the scene's data
+                                ; (A_LIFE: the point's address, a word; phase 33)
+MOVE_LOOKS = $80                ; A_MOVE's bit 7: it looks for the player (s_dist; phase 33),
+                                ; with its movement type in the other bits
+
+; Noticing the player (phase 33; motion.s, mo_sense): each actor's bits in s_flags
+S_AHEAD = 0                     ; it notices the player only in front of it (its facing)
+S_RETURN = 1                    ; far enough again, it walks back and moves as before
+S_FASTER = 2                    ; twice its speed while it has noticed the player
+S_TIRED = 5                     ; it gave up (s_give): it won't notice the player again
+                                ; until they are out of its distance
+S_BACK = 6                      ; walking back to where it noticed the player
+S_NOTICED = 7                   ; it has noticed the player
+S_LOSE = 16                     ; the player gets this many pixels further away than its
+                                ; distance before it loses them (at most 255)
+S_BEAT = 15                     ; s_time counts down once every S_BEAT + 1 ticks
 
 GROUP_PLAYER = 1                ; collision groups (A_GROUP, A_HITBY)
 GROUP_1 = 2
@@ -92,6 +112,16 @@ F_MOVING = 16                   ; walking to A_TX, A_TY for a script
 F_GRAVITY = 32                  ; falls (and the player jumps and climbs): platformers
 F_SHMUP = 64                    ; a shmup's player: flies eight ways facing one way, A fires
 F_COLLIDE = 128                 ; the scripted walk stops at solid cells and actors (AMOVEV)
+
+; An actor's depth (d_depth): where it is drawn among the others (render, depth_sort)
+DEPTH_FEET = 0                  ; by its feet (its hitbox's bottom) in top-down and point-and-
+                                ; click scenes, the lower in front; by slot in the others
+DEPTH_BEHIND = 1                ; under every other actor (a rug, a shadow, an animated area)
+DEPTH_FRONT = 2                 ; over every other actor (a bird, a cloud)
+FR_VIS = 17                     ; the most pieces of scenery in front on the screen at once
+FR_SIZE = 10                    ; fr_vis's entries
+FR_ENTRY = 12                   ; a table's entries: x, y (words), w, h, key (word), image
+                                ;   bank, x, y in it, pen map
 
 ; Collision grid cells
 CELL_SOLID = 1
@@ -121,6 +151,7 @@ PAD2_B = 0
 PAD2_C = 1
 PAD2_D = 3
 PAD2_TAP = 7                    ; the touch screen, as a button
+PAD2_UP = 6                     ; pad2_new only: the stylus let go this tick
 
 ; Script threads (vm.s)
 MAX_THREADS = 8
@@ -197,7 +228,7 @@ save_bit:   .ds 2               ; the bit being read or written
 save_mask:  .ds 2               ; save_get's bit in the value
 save_idx:   .ds 2               ; the variable or flag being loaded
 save_n:     .ds 1               ; table entries left
-scene_touch: .ds 2              ; the scene's touch script (word), then its regions
+scene_touch: .ds 2              ; the scene's tap and let-go scripts (words), then its regions
 touch_col:  .ds 1               ; the last cell touched
 touch_row:  .ds 1
 tick_count: .ds 2               ; ticks since power-on
@@ -214,6 +245,7 @@ plat_new:   .ds 1               ; and newly pressed
 plat_dirs:  .ds 1               ; the directions it walks or climbs this tick
 plat_y:     .ds 1               ; its y before a pixel's move
 plat_run:   .ds 1               ; non-zero while the run button (RUN_MASK in pad2) is held
+plat_jump:  .ds 1               ; JUMP_FIXED: bit 7 in a jump, and the way it keeps (PAD_LEFT, PAD_RIGHT)
 ride:       .ds 1               ; move_ride: 1 the player stands on the platform, 2 carried
 player_speed: .ds 2             ; the player's pixels a tick (8.8; PLAYER_SPEED at power-on)
 hit_now:    .ds 2               ; check_hits: the actors touching this one now
@@ -268,6 +300,46 @@ actors_end:
         .org $E300
 threads:    .ds THREAD_SIZE * MAX_THREADS
 threads_end:
+d_depth:    .ds MAX_ACTORS      ; each actor's DEPTH_* (cleared by scene_start and remove_actor)
+d_key:      .ds 2 * MAX_ACTORS  ; the actors drawn, in the order they are drawn, each as its
+                                ;   sort key (words; the slot in the low 4 bits: depth_sort)
+d_n:        .ds 1               ; how many: d_key's entries in use
+d_dead:     .ds 2               ; bit n: slot n wasn't drawn when d_key was made (depth_sort)
+d_feet:     .ds 1               ; non-zero: by-feet actors are sorted by their feet
+d_sort:     .ds 1               ; non-zero: the keys are sorted (by feet, or a depth not by
+                                ;   feet), else d_key is in slot order
+depth_end:
+; Scenery in front (phase 30; engine.s, fr_cull and fr_over; docs/engine.md, Depth): its
+; bytes but fr_vis, which is below, before ram_end.
+fr_bank:    .ds 1               ; the scene's table of pieces in front: its memory bank
+fr_tab:     .ds 2               ;   and address (0: none)
+fr_cx:      .ds 2               ; the camera fr_vis was made for ($FFFF: not yet)
+fr_cy:      .ds 2
+fr_n:       .ds 1               ; pieces in fr_vis
+d_cur:      .ds 2               ; render: the key of the actor being drawn
+; Noticing the player (phase 33; motion.s, look; docs/engine.md, Noticing the player): a byte
+; (s_scr a word) per actor slot but the player's (slot 0, which never looks: each table's
+; label is its first entry's less one). Read only for an actor with MOVE_LOOKS in A_MOVE,
+; which only ASENSE sets, writing them, and which the scene's start and launch clear: so they
+; need no clearing of their own.
+s_dist0:    .ds MAX_ACTORS - 1  ; s_dist: pixels between hitboxes at which it notices the
+                                ;   player (0: it doesn't)
+s_flags0:   .ds MAX_ACTORS - 1  ; s_flags: S_* bits
+s_mv0:      .ds MAX_ACTORS - 1  ; s_mv: its movement type (MOVE_*) once it has noticed the
+                                ;   player, and in the high 4 bits the one it had before
+s_give0:    .ds MAX_ACTORS - 1  ; s_give: after how long it gives up (in S_BEAT + 1 ticks; 0:
+                                ;   never)
+s_time0:    .ds MAX_ACTORS - 1  ; s_time: how much of that is left
+s_scr0:     .ds 2 * MAX_ACTORS - 2 ; s_scr: the script it starts as it notices the player (0:
+                                ;   none)
+s_cur:      .ds 1               ; look (phase 33): the slot being looked at
+s_dist = s_dist0 - 1
+s_flags = s_flags0 - 1
+s_mv = s_mv0 - 1
+s_give = s_give0 - 1
+s_time = s_time0 - 1
+s_scr = s_scr0 - 2
+fr_end:
         .org $E4FE
 cur_level:  .ds 2               ; the level playing (ENGINE_LEVEL): just below vars, so a save
                                 ; or password reaches it as variable $FFFF
@@ -299,6 +371,16 @@ sh_x:       .ds 1               ; the shake's offset in the frame being drawn (s
 sh_y:       .ds 1
 cur_scene:  .ds 2               ; the scene playing (its word, as SCENE names it): engine.scene
 last_choice: .ds 1              ; the option last picked in a choice (B's cancel too): engine.choice
+pt_box:     .ds 2               ; printed rows in a panel (text.s, pt_setbox; bit n: row n), and
+pt_btop:    .ds 2               ;   of those, the ones with its top edge
+pt_bbot:    .ds 2               ;   and its bottom edge
+mn_pan:     .ds 3               ; the open menu's panel (menu.s, MN_BOX): its left and right
+                                ;   edges' columns, and its last row
+; Scenery in front (phase 30; engine.s, fr_cull and fr_over; docs/engine.md, Depth)
+; (its other bytes are after depth_end)
+fr_vis:     .ds FR_VIS * FR_SIZE ; the pieces the screen shows: x0, x1, y0, y1 (on the screen,
+                                ;   ends excluded), the source line and row less x0 and y0,
+                                ;   image bank, pen map, key (word)
 ram_end:
         .org $E100 + A_EXT
 actor_ext:  .ds ACTOR_SIZE * MAX_ACTORS ; the A_EXT fields (cleared by scene_start)
@@ -356,3 +438,182 @@ mn_sel:     .ds 1               ; the slot the cursor is at
 mn_opt:     .ds MENU_MAX        ; each slot's option
 mn_w:       .ds MENU_MAX        ; each slot's text length
 mn_end:
+
+; Objects (save.s; docs/engine.md, Objects): things that stay where they were left, across
+; scenes and in the save. The game's table `g_obj` (in the save bank) holds each one's fixed
+; part; this holds where each is: OBJ_SIZE bytes an object, in the table's order.
+OBJ_MAX = 64
+OBJ_SIZE = 4
+OB_ROOM = 0                     ; the scene's index (scene data), or OB_CARRIED or OB_GONE
+OB_CX = 1                       ; its hitbox's top-left, in 8x8 cells
+OB_CY = 2
+OB_SLOT = 3                     ; its actor in the scene playing ($FF: none)
+OB_CARRIED = $FF
+OB_GONE = $FE
+GO_SIZE = 10                    ; g_obj: a count, then per object its sprite, actor flags
+GO_SPRITE = 0                   ;   (F_*), home room and home cells, the talk script its
+GO_FLAGS = 1                    ;   actor gets (word: picking it up; 0 none), its name in the
+GO_ROOM = 2                     ;   inventory (word: a string in the save bank; 0 none) and
+GO_TALK = 5                     ;   its hitbox's height
+GO_NAME = 7
+GO_H = 9
+INV_MAX = 8                     ; the most objects carried
+INV_NAME = 16                   ; a name in the inventory's menu: 15 characters, then 0
+cur_room:   .ds 1               ; the scene playing's index (scene data): engine.room
+ob_left:    .ds 1               ; objects still to look at (ob_spawn)
+objects:    .ds OBJ_SIZE * OBJ_MAX
+objects_end:
+ob_i:       .ds 1               ; the object an opcode names (ob_ptrs)
+inv_n:      .ds 1               ; objects carried
+inv_used:   .ds 1               ; the object last picked in the inventory ($FF: none)
+inv_list:   .ds INV_MAX         ; the objects carried, in the order they were picked up
+inv_pc:     .ds 2               ; INVMENU: the script's PC while the menu reads inv_ops
+inv_ops:    .ds 10 + 2 * INV_MAX ; MENU's operands for the carried objects
+inv_text:   .ds INV_NAME * INV_MAX ; their names
+inv_end:
+tap_res:    .ds 1               ; TAP: what the tap was on (0 nothing, 1 the player, 2 an actor
+                                ;   in reach, 3 one out of reach): engine.tap
+tap_actor:  .ds 1               ; TAP: that actor's slot, for TALK
+tap_d:      .ds 2               ; TAP: how far the nearest actor so far is
+tap_end:
+; The HUD (hud.s; docs/engine.md, HUD): elements kept up to date by the engine, in a band at
+; the top or bottom of the screen that the world isn't drawn in, or over the scene. A scene's
+; data names its HUD's table (hud_set copies it here): the place, the band's height and paper,
+; the element count and the text's length, then EL_SIZE bytes an element, then the text
+; (with each bar's, icons' or picture's X_* bytes among it).
+HUD_MAX = 16                    ; elements
+HUD_TEXT = 144                  ; bytes of the elements' fixed text and X_* bytes
+EL_SIZE = 10
+E_KIND = 0                      ; EK_*
+E_FLAGS = 1                     ; EF_*
+E_X = 2                         ; its first cell's screen x and y (the band's rows are the
+E_Y = 3                         ;   screen's)
+E_VAR = 4                       ; a number's, bar's or icons' variable (an index into vars)
+E_LEN = 5                       ; its cells: a number's digits, or its text's length
+E_STYLE = 6                     ; ES_*
+E_TEXT = 7                      ; its text, or its X_* bytes, from hud_text
+E_LAST = 8                      ; a number's value when last looked at, a bar's or icons'
+                                ;   split (fill_of), a picture's width (word)
+EK_TEXT = 0
+EK_NUMBER = 1
+EK_BAR = 2                      ; a bar: its full strip to the split, its empty strip after
+EK_ICONS = 3                    ; icons: the same, the strips pictures repeated
+EK_PIC = 4                      ; a picture: its full strip, whole
+X_BANK = 0                      ; a bar's, icons' or picture's bytes in hud_text: the image
+X_FX = 1                        ;   bank of its strips, the full strip's place on it,
+X_FY = 2
+X_EX = 3                        ;   the empty strip's,
+X_EY = 4
+X_W = 5                         ;   its size on the screen,
+X_H = 6
+X_N = 7                         ;   the units it is drawn in (fill_of),
+X_STEP = 8                      ;   the pixels a unit, a half unit's (ES_HALF), those before
+X_HW = 9                        ;   the first unit,
+X_OFF = 10
+X_MAX = 11                      ;   and its maximum: a number, or (ES_MAXVAR) a variable's
+                                ;   index in its low byte (word, high byte first)
+EF_SHOWN = 1
+EF_DRAW = 2                     ; << the page: still to be drawn on page 0 (2) or 1 (4)
+EF_WIPE = 8                     ; << the page: over the scene, its background still to be
+                                ;   restored on page 0 (8) or 1 (16)
+ES_PAD = 3                      ; a number's padding: 0 none (the value, then spaces), 1
+ES_ZERO = 1                     ;   zeros before it, 2 spaces before it
+ES_SPACE = 2
+ES_LIGHT = $80                  ; light ink
+ES_FROM = 3                     ; where a bar fills from: the left (0), the right (1) or
+FROM_LEFT = 0                   ;   the bottom (2)
+FROM_RIGHT = 1
+FROM_BOTTOM = 2
+ES_HALF = 4                     ; two units an icon: the second at X_HW
+ES_MAXVAR = 8                   ; the maximum is a variable
+HUD_OVER = 1                    ; hud_on: over the scene
+HUD_TOP = 2                     ;   a band at the top
+HUD_BOTTOM = 3                  ;   at the bottom
+hud_on:     .ds 1               ; 0: no HUD, else HUD_*
+hud_h:      .ds 1               ; the band's height (a multiple of 4)
+hud_paper:  .ds 1               ; its shade (0-3)
+hud_n:      .ds 1               ; elements
+hud_tlen:   .ds 1               ; bytes of text
+hud_y0:     .ds 1               ; the band's first screen row
+hud_all:    .ds 1               ; bit n: page n draws the band and every element again
+hud_dirty:  .ds 1               ; bit n: page n has an element to draw (hud_pre)
+hud_mark:   .ds 2               ; hud_draw: the rows of printed text marked on this page
+hud_pg:     .ds 1               ; hud_draw: not 0 when this page draws it all
+view_y0:    .ds 1               ; the world's part of the screen (the view): its first
+view_h:     .ds 1               ;   row and its height (0 and SCREEN_H without a band)
+view_cy:    .ds 2               ; draw_page: the world row at the view's top (cam_y + view_y0)
+hud_els:    .ds EL_SIZE * HUD_MAX
+hud_text:   .ds HUD_TEXT
+hud_ids:    .ds HUD_MAX         ; each element's id, for HUDSHOW and HUDHIDE (0: none)
+hud_hide:   .ds 1               ; not 0: the whole HUD is hidden (HUDHIDE $FF)
+hud_end:
+
+; Link play (phase 26, link.s; docs/link.md): in a game built with LINK only, in the top
+; half of the RAM left to the game (F600-F7FF), cleared by lk_boot.
+LK_OFF = 0                      ; lk_state: no link
+LK_SEARCH = 1                   ;   looking for the other console
+LK_ON = 2                       ;   linked
+LK_OTHER = 3                    ;   searching, and the console that answered has another game
+LK_BUILD = 4                    ;   searching, and it has another build of this one
+LK_LOST = 5                     ;   given up (B) or lost: closed
+LK_DESYNC = 6                   ;   the consoles' games differed: closed
+LK_BUF = 64                     ; each ring's bytes (a power of 2)
+LK_PK = 35                      ; the longest packet (DATA)
+LK_NSLOT = 8                    ; ticks of input kept (link.s, LK_SLOTS)
+LK_P2_SLOT = 15                 ; player 2's actor ($player2)
+IE0_LINK = $08                  ; IE0 while linked: the UART's interrupt (Timer0's off)
+        .if LINK
+        .org $F600
+lk_ram:
+lk_ie0:     .ds 1               ; IE0 as it runs (dma_go puts it back): IE0_RUN, or IE0_LINK
+lk_lost:    .ds 2               ; the scene to go to if the link is lost (0: none)
+lk_desyncs: .ds 2               ; desyncs seen since power-on
+lk_clr:                         ; from here, cleared when the link opens
+lk_state:   .ds 1               ; LK_*: engine.link
+lk_seat:    .ds 1               ; linked: 0 player 1, 1 player 2
+lk_mode:    .ds 1               ; linked: LM_HAND, LM_COPY joining, LM_PLAY in lockstep
+lk_fresh:   .ds 1               ; not 0: START was just heard or sent (its scene first)
+lk_num:     .ds 2               ; our HELLO number
+lk_peer:    .ds 2               ; the other console's
+lk_heard:   .ds 1               ; 1: we have heard the other console
+lk_timer:   .ds 1               ; ticks to the next HELLO or ALIVE
+lk_quiet:   .ds 1               ; ticks since anything was heard
+lk_chunk:   .ds 1               ; joining: the next chunk of the copy to send, or to take
+lk_ctimer:  .ds 1               ; joining: ticks to sending again
+lk_t:       .ds 2               ; playing: the link tick (the next to run)
+lk_wrun:    .ds 1               ; ticks this one has waited, to the next RESEND
+lk_thr2:    .ds 1               ; bit n: thread n is player 2's
+lk_tfree:   .ds 1               ; player 2's turn: the threads free before it
+lk_p2mode:  .ds 1               ; player 2's turn: 1 with its actor, 0 its buttons only
+lk_bad:     .ds 2               ; packets with a bad checksum
+lk_over:    .ds 2               ; bytes lost: the receive ring full, a packet that didn't fit
+lk_waits:   .ds 2               ; ticks that waited for an input
+lk_resends: .ds 2               ; RESENDs sent
+lk_p2in:    .ds 6               ; player 2's input this tick: pad, pad2, pad_new, pad2_new,
+                                ;   touch_col, touch_row
+lk_prev1:   .ds 2               ; each player's pad and pad2 the tick before
+lk_prev2:   .ds 2
+lk_trig2:   .ds 2               ; player 2's trig_in
+lk_acc2:    .ds 1               ; player 2's speed_acc
+lk_otag:    .ds LK_NSLOT        ; our input, slot t % 8: its tick (low byte), pad, pad2, the
+lk_opad:    .ds LK_NSLOT        ;   cell touched, and the hash sent with it (of tick t - D)
+lk_opad2:   .ds LK_NSLOT
+lk_ocell:   .ds LK_NSLOT
+lk_osh:     .ds LK_NSLOT
+lk_ohash:   .ds LK_NSLOT        ; our state's hash at the start of tick t
+lk_ftag:    .ds LK_NSLOT        ; the other console's input, likewise
+lk_fpad:    .ds LK_NSLOT
+lk_fpad2:   .ds LK_NSLOT
+lk_fcell:   .ds LK_NSLOT
+lk_fhash:   .ds LK_NSLOT
+lk_rxh:     .ds 1               ; the receive ring: uart_irq writes at its head
+lk_rxt:     .ds 1
+lk_txh:     .ds 1               ; the transmit ring: uart_irq sends from its tail
+lk_txt:     .ds 1
+lk_pkn:     .ds 1               ; bytes of the packet being received
+lk_pk:      .ds LK_PK           ; the packet being received
+lk_out:     .ds LK_PK           ; the packet being queued
+lk_rx:      .ds LK_BUF
+lk_tx:      .ds LK_BUF
+lk_end:
+        .endif

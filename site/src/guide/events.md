@@ -26,9 +26,11 @@ Fields that take a number accept an expression, such as `coins + 1` or `player.x
 | Show text | Opens the text box, at the bottom of the screen or, with **Where**, the top. A blank line starts a new box; A goes on to the next, and closes the last. The editor checks each box fits: 3 lines of 31 characters |
 | Ask for a number | A question on one or two lines and a number under it, between **From** and **To**, starting at the variable's value. Up and Down change it by 1, Left and Right by 10 (hold to go faster); A picks it, and it goes in the variable |
 | Ask a question | A question on one line, and 2 to 4 answers to pick with the D-pad and A, or by tapping one. **+ Answer** adds one: three or four show two to a line, up to 13 characters each. The answer goes in a variable: 0 for the first, 1 for the second, and so on. **B button** can pick an answer too, or do nothing |
-| Print text | Writes one line of text straight onto the screen, over the background and the actors, without a box: a score, a title, a label. **Row** 0 is the top and 12 the bottom; the line is **Centred**, or starts at a **Column** from 0 (left) to 32. **Ink** is dark, or light for a dark background. It stays until Clear text or the next scene; printing over it replaces only the letters it covers. The scene shows it where it will be. Up to 33 characters; a value counts as 6 |
+| Print text | Writes one line of text straight onto the screen, over the background and the actors, without a box: a score, a title, a label. **Row** 0 is the top and 12 the bottom; the line is **Centred**, or starts at a **Column** from 0 (left) to 32. **Ink** is dark, or light for a dark background. **In a box** puts it on a panel with a border, so it reads over any scene: the panel takes a column each side, so it fits from column 1 to 31. It stays until Clear text or the next scene; printing over it replaces only the letters it covers. The scene shows it where it will be. Up to 33 characters; a value counts as 6 |
 | Clear text | Removes the printed text on rows **From** to **to** (0 to 12: all of it) |
-| Menu | 2 to 8 options printed on the screen, with a cursor: Up and Down move it, A picks, and so does a tap on an option. Placed at a **Row** and **Centred** or from a **Column**; **Two columns** puts two options a row, with Left and Right moving across; **Two rows apart** leaves a blank row between them, so a tap can reach every one. **only if** hides an option unless its condition holds as the menu opens (`engine.saved` for a Continue); the others close up, and each keeps its number. **The cursor starts on** an option, **Wraps round** from the last to the first, and **B button** can pick an option, like Back. The **Cursor** is a `>`, or an actor of the scene, moved beside the option. The pick goes in a variable and in `engine.choice`, and the menu's text goes once one is picked. **Pauses the game** holds everything else still while the menu is open, and Pause picks the **B button** option too: see [A pause menu](scenes.md#a-pause-menu) |
+| Menu | 2 to 8 options printed on the screen, with a cursor: Up and Down move it, A picks, and so does a tap on an option. Placed at a **Row** and **Centred** or from a **Column**; **Two columns** puts two options a row, with Left and Right moving across; **Two rows apart** leaves a blank row between them, so a tap can reach every one. **only if** hides an option unless its condition holds as the menu opens (`engine.saved` for a Continue); the others close up, and each keeps its number. **The cursor starts on** an option, **Wraps round** from the last to the first, and **B button** can pick an option, like Back. The **Cursor** is a `>`, or an actor of the scene, moved beside the option. **In a box** draws the menu on a panel with a border (the cursor is then the `>`). The pick goes in a variable and in `engine.choice`, and the menu's text goes once one is picked. **Pauses the game** holds everything else still while the menu is open, and Pause picks the **B button** option too: see [A pause menu](scenes.md#a-pause-menu) |
+| Show the HUD | Shows the HUD (the score, lives and health the game keeps on the screen) again after Hide the HUD, or, with **What**, one of its elements. An element with a condition shows only while its condition holds |
+| Hide the HUD | Hides the whole HUD, for a cutscene say, or with **What** one of its elements: its place is the band's colour, or the scene. Show the HUD brings it back |
 
 Text is shown in capitals. To show a variable's value in text, write its name after `{$`,
 in braces: `You have {$coins} coins`.
@@ -73,17 +75,40 @@ then. See [Variables and expressions](variables.md).
 | Face | Turns an actor to a direction, or towards another actor |
 | Show | Shows a hidden actor |
 | Hide | Hides an actor: it isn't drawn and doesn't bump into anything |
-| Play an animation | Plays one of the actor's animations from the start, optionally waiting until it ends |
+| Play an animation | Plays one of the actor's animations from the start, optionally waiting until it ends. **Skip if the sprite doesn't have it** goes on without it when the sprite has no such animation, or one that goes round for ever |
 | Back to idle and walk | Ends an animation a script played: the actor stands and walks as usual again |
 | Wait for an animation's signal | Waits until the actor's animation shows a frame that sends a signal (see [Pictures and animation](art.md#frame-events)) |
 | Change shades | Draws the actor as it is, as a silhouette, in other shades, or flashing for some ticks |
-| Set speed | How fast an actor moves, in pixels a tick. For the player, how fast it walks |
+| Set speed | How fast an actor moves, in pixels a tick. For the player, how fast it walks. **Back to its own speed** undoes an earlier one |
+| Set movement | How an actor moves by itself from now on: stays put, wanders, follows, runs away, patrols, walks its path, flies or zigzags, at a new speed or its own. Not the player (see [Characters](actors.md#changing-how-an-actor-moves)) |
 | Launch a projectile | Sends a sprite flying from an actor (see [Characters](actors.md#projectiles)) |
 | Remove | Takes an actor out of the scene and stops its scripts. Not the player |
+| Stop hits | Nothing hits the actor and touching it hurts no one, for the rest of the scene: for an enemy that is dying |
+| Hold the player still | The buttons don't move the player or start scripts, until **Let the player move** or the end of the script |
+| Let the player move | The buttons move the player again |
 
 A move walks across first, then up or down. Without **Stop at walls** it goes through
 anything in its way; with it, a move blocked on its way across stops there, without going
 on up or down.
+
+## Objects
+
+Objects are things the player picks up, carries and uses, that stay where they're left in
+every scene and in the save. **New object**, in a scene's tools, makes one; its inspector
+says what using it does ([Objects and puzzles](objects.md)).
+
+| Event | What it does |
+|---|---|
+| Give an object | The player carries it from now on, wherever it was |
+| Put an object down | Puts it (or the one picked in the inventory) where the player stands. With no room for it there, the inventory's "no room" line shows |
+| Use an object | Runs the first entry of its **Using it** table that fits: the player facing the actor within reach, standing in the trigger, or anywhere. When none fits, the inventory's "nothing happens" line shows |
+| Move an object | Puts it in a scene at an x and y. In the scene playing it appears, or goes, at once |
+| Take an object away | Takes it out of the world: no scene has it and the player doesn't carry it |
+| Put every object back | Every object goes back where it started, and the player carries none: for a new game |
+| Open the inventory | A menu of what the player carries. The one picked is "the one picked in the inventory" for Use and Put down, and `key.used` in expressions. **B closes it** can be turned off |
+| The adventure's tap | For a scene's **When tapped elsewhere** script: a tap on the player opens the inventory, or puts down the object in hand; a tap on a character within reach talks to it (an object: picks it up), or uses the object in hand on it; a tap anywhere else uses the object in hand there |
+| If all are collected | Runs **Then** if every one of a kind of collectable has been collected, in this scene or the whole game; else **Else** ([Collectables](collectables.md)) |
+| Put collectables back | Every collectable of a kind, or of every kind, is back where it was placed, and none are counted collected: for a new game |
 
 ## Scene
 
@@ -98,9 +123,30 @@ on up or down.
 
 | Event | What it does |
 |---|---|
-| Wait for a button | Waits until one of the ticked buttons is pressed. **A tap on the screen counts too** makes a tap count as well |
+| Wait for a button | Waits until one of the ticked buttons is pressed. **A tap on the screen counts too** makes a tap count as well, and **letting go of the stylus counts too** the stylus lifted |
 | When a button is pressed | From now on, until the scene ends, each press of the button runs the events under **Do**. Not while the text box is open, and not again while they still run. Handy for a menu on Pause, or a jump or an attack of your own |
 | Forget a button | The button no longer runs the events **When a button is pressed** gave it |
+
+## Link
+
+Two consoles on a Compete.com cable, each playing the same game, as player 1 and player 2.
+Once they are linked, both consoles play the same game in step: each sees the same screen,
+the camera following player 1. In a scene with a player, player 2 walks beside player 1 (a
+shade darker), with the other console's buttons, and talks, uses triggers and taps for
+themselves. **Play two** in the Game menu plays the game on two consoles in the editor: the
+keyboard plays the one you clicked last, which has a border. With game controllers, the first
+plays player 1's console and the second player 2's. Which console is player 1 is settled as
+they link: in Play two, it's the one that starts waiting first. The tutorial
+[A game for two players](../tutorials/two-players.md) makes a game with these events.
+
+| Event | What it does |
+|---|---|
+| Wait for player 2 | Opens the link port and waits until the other console, playing the same build of this game, answers. B gives up. Once they answer, player 1's console sends its variables and flags to player 2's, and the scene playing on player 1's console starts again on both: this event is over at once then, and the script goes on with both consoles in step. While it waits the scene goes on, so it can show `engine.link`. With **Given up or lost, go to**, that scene is next if B gives up, or if the link is lost later: the cable pulled, the other console quiet for two seconds, or the consoles' games falling out of step |
+| Back to one player | Closes the link port. Sample effects play again. Run it on both consoles at the same point (as both play the same scripts, they do) |
+| Whose turn | From here, this script's text boxes, choices, menus and button waits take player 1's or player 2's buttons. A script player 2 starts (talking, a trigger, a tap or a button of theirs) is theirs already; this hands a scene's own script from one player to the other, as a turn-based game does. `engine.who` says whose a script is |
+
+Sample effects are silent while the link is open: the link port's clock is the one samples
+use. Music plays.
 
 ## Sound
 

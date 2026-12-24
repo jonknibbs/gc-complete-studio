@@ -1,0 +1,22 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "backgrounds/shop",
+  "name": "Shop",
+  "kind": "background",
+  "tags": [
+    "top-down",
+    "indoors",
+    "town"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "shop.flat.png": "backgrounds/shop.flat.png",
+    "shop.ly_floor.png": "backgrounds/shop.layers/ly_floor.png",
+    "shop.ly_walls.png": "backgrounds/shop.layers/ly_walls.png",
+    "shop.ly_counter_and_goods.png": "backgrounds/shop.layers/ly_counter_and_goods.png",
+    "shop.json": "backgrounds/shop.json"
+  }
+}

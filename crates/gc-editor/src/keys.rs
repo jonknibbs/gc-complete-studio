@@ -22,6 +22,7 @@ pub enum Cmd {
     Delete,
     Rename,
     Play,
+    PlayTwo,
     Stop,
     ZoomIn,
     ZoomOut,
@@ -70,10 +71,11 @@ pub const TABLE: &[Binding] = &[
     Binding { cmd: Cmd::Undo, name: "Undo", keys: &[ctrl(Key::Z)], about: "Take back the last change", group: "Editing" },
     // Ctrl+Shift+Z before Ctrl+Z in the handler: the plain one would match it too.
     Binding { cmd: Cmd::Redo, name: "Redo", keys: &[ctrl(Key::Y), ctrl_shift(Key::Z)], about: "Make the change again", group: "Editing" },
-    Binding { cmd: Cmd::Duplicate, name: "Duplicate", keys: &[ctrl(Key::D)], about: "A copy of the actor selected", group: "Editing" },
+    Binding { cmd: Cmd::Duplicate, name: "Duplicate", keys: &[ctrl(Key::D)], about: "A copy of the actor or prop selected", group: "Editing" },
     Binding { cmd: Cmd::Delete, name: "Delete", keys: &[plain(Key::Delete), plain(Key::Backspace)], about: "Remove what is selected in the scene", group: "Editing" },
     Binding { cmd: Cmd::Rename, name: "Rename", keys: &[plain(Key::F2)], about: "Type a new name for what is open or selected", group: "Editing" },
     Binding { cmd: Cmd::Play, name: "Play", keys: &[plain(Key::F5)], about: "Play the game from its start", group: "Playing" },
+    Binding { cmd: Cmd::PlayTwo, name: "Play two", keys: &[ctrl(Key::F5)], about: "Play the game on two consoles joined by a link cable (link play)", group: "Playing" },
     Binding { cmd: Cmd::Stop, name: "Stop", keys: &[shift(Key::F5)], about: "Back to editing", group: "Playing" },
     Binding { cmd: Cmd::ZoomIn, name: "Zoom in", keys: &[ctrl(Key::Equals), ctrl(Key::Plus)], about: "The scene, picture or piano roll bigger", group: "Viewing" },
     Binding { cmd: Cmd::ZoomOut, name: "Zoom out", keys: &[ctrl(Key::Minus)], about: "The scene, picture or piano roll smaller", group: "Viewing" },
@@ -140,8 +142,12 @@ pub mod paint {
     pub const FILL: Key = Key::G;
     pub const PICK: Key = Key::I;
     pub const SELECT: Key = Key::M;
+    /// Stamp, and again for the terrain brush.
     pub const STAMP: Key = Key::T;
+    pub const TERRAIN: Key = Key::T;
+    /// Pattern fill, and again for the pattern brush.
     pub const PATTERN: Key = Key::P;
+    pub const PATTERN_BRUSH: Key = Key::P;
     pub const ORIGIN: Key = Key::H;
     pub const DITHER: Key = Key::D;
     /// With Shift (M alone is Select).
@@ -162,7 +168,8 @@ pub const VIEW_KEYS: &[(&str, &[(&str, &str)])] = &[
             ("G", "Fill"),
             ("I", "Pick a shade"),
             ("M", "Select"),
-            ("T / P", "Stamp / pattern fill"),
+            ("T", "Stamp, again for the terrain brush"),
+            ("P", "Pattern fill, again for the pattern brush"),
             ("H", "Origin and hitbox (sprites)"),
             ("1 to 4", "The shades (right-click one: the second shade)"),
             ("X", "Swap the shade and the second shade"),
@@ -182,12 +189,30 @@ pub const VIEW_KEYS: &[(&str, &[(&str, &str)])] = &[
             ("W", "Walls"),
             ("D", "Door / trigger"),
             ("T", "Touch"),
+            ("R", "Props"),
             ("P", "Play here"),
             ("Del or Backspace", "Remove the selection"),
-            ("Ctrl+D", "Duplicate the actor selected"),
+            ("Ctrl+D", "Duplicate the actor or prop selected"),
+            ("Alt and drag", "Move a prop off the 8-pixel grid"),
             ("F2", "Rename the selection, or the scene"),
             ("Space and drag", "Pan"),
             ("Ctrl and the wheel", "Zoom"),
+        ],
+    ),
+    (
+        "Walls (a scene's Walls tool)",
+        &[
+            ("B", "Brush"),
+            ("L", "Line"),
+            ("U", "Rectangle, again for filled or its edge"),
+            ("G", "Fill the area enclosed"),
+            ("M", "Select walls"),
+            ("K", "Wall stamps: pick one, click to put it down"),
+            ("E", "Rub out, or back to walls"),
+            ("[ and ]", "Brush size"),
+            ("Ctrl+C, X, V", "Copy, cut, paste the cells selected"),
+            ("Del", "Open the cells selected"),
+            ("Esc", "Drop the cells or wall stamp held, or deselect"),
         ],
     ),
     (
@@ -208,7 +233,11 @@ pub const VIEW_KEYS: &[(&str, &[(&str, &str)])] = &[
     ("The piano (music)", &[("A row of letter keys", "Play notes, when the keyboard is the piano"), ("Z / X", "Octave down / up")]),
     (
         "While a game plays",
-        &[("Arrows", "The D-pad"), ("Z, X, C, V", "A, B, C, D"), ("Enter", "The console's Pause button"), ("The mouse", "The stylus: click to tap")],
+        &[("Arrows", "The D-pad"), ("Z, X, C, V", "A, B, C, D"), ("Enter", "The console's Pause button"),
+            ("The mouse", "The stylus: click to tap"),
+            ("A controller", "Bottom button A, right B, left C, top D, Start: Pause"),
+            ("Play two", "The keys play the console clicked; each controller its own"),
+        ],
     ),
 ];
 

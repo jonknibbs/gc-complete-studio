@@ -401,7 +401,8 @@ impl Cx<'_> {
         let ty = e["type"].as_str().unwrap_or("").to_owned();
         let disabled = e["disabled"] == true;
         let open = self.su.open.contains(&id);
-        let mut text = RichText::new(events::summary(e, self.scope, self.p));
+        let summary = events::summary(e, self.scope, self.p);
+        let mut text = RichText::new(&summary);
         if ty == "comment" {
             text = text.italics().weak();
         }
@@ -421,7 +422,17 @@ impl Cx<'_> {
                     let (list, _) = ptr.rsplit_once('/').unwrap_or((ptr, ""));
                     ui.data_mut(|d| d.insert_temp(drag_id(), Dragging { list: list.to_owned(), from: i, id: id.clone() }));
                 }
-                let r = ui.add(egui::Button::selectable(open, text).frame_when_inactive(false));
+                // One line, cut short before the menu's button: a long comment or text box
+                // mustn't widen the panel. The whole of it shows on hover.
+                let room = (ui.available_width() - 28.0).max(24.0);
+                let whole = ui.painter().layout_no_wrap(summary.clone(), egui::TextStyle::Button.resolve(ui.style()), pal.text).size().x + 2.0 * ui.spacing().button_padding.x;
+                let r = ui
+                    .scope(|ui| {
+                        ui.set_max_width(room);
+                        ui.add(egui::Button::selectable(open, text).frame_when_inactive(false).truncate())
+                    })
+                    .inner;
+                let r = if whole > room || summary.contains('\n') { r.on_hover_text(&summary) } else { r };
                 let r = crate::theme::hint(r, if open { "Click to close it (or Escape)" } else { "Click to change it" });
                 if self.su.reveal.as_ref() == Some(&id) {
                     r.scroll_to_me(Some(egui::Align::Center));
@@ -612,6 +623,35 @@ impl Cx<'_> {
             })
             .response
             .labelled_by(l);
+    }
+
+    /// The object an event names; with `used`, the one picked in the inventory is offered too.
+    fn object(&mut self, ui: &mut Ui, e: &Value, id: &str, used: bool) {
+        let all = crate::objects::all(self.p);
+        let mut opts: Vec<(String, String)> = vec![];
+        if used {
+            opts.push(("$used".into(), "the one picked in the inventory".into()));
+        }
+        opts.extend(all.iter().map(|(k, o)| (k.clone(), o["name"].as_str().unwrap_or(k).to_owned())));
+        let o: Vec<(&str, &str)> = opts.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        self.choose(ui, e, id, "object", "Object", &o);
+        if all.is_empty() {
+            ui.colored_label(ui.visuals().warn_fg_color, "The game has no objects yet: New object (in a scene's tools, or the sidebar's Objects) makes one.");
+        }
+    }
+
+    /// The "In a box" tick of Print text and Menu: `box` set, or left out.
+    fn box_tick(&mut self, ui: &mut Ui, e: &Value, id: &str, tip: &str) {
+        let mut on = e["box"].as_bool().unwrap_or(false);
+        if ui.checkbox(&mut on, "In a box").on_hover_text(tip).changed() {
+            self.set(id, "box", |e| {
+                if on {
+                    e["box"] = true.into();
+                } else {
+                    e.as_object_mut().unwrap().remove("box");
+                }
+            });
+        }
     }
 
     fn choose(&mut self, ui: &mut Ui, e: &Value, id: &str, field: &str, label: &str, options: &[(&str, &str)]) {
@@ -809,7 +849,7 @@ impl Cx<'_> {
         });
         let texts: Vec<String> = opts.iter().map(text_of).collect();
         let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
-        if let Err(m) = gc_studio::script::menu_place(&refs, column, e["row"].as_u64().unwrap_or(0) as usize, two, step) {
+        if let Err(m) = gc_studio::script::menu_place_boxed(&refs, column, e["row"].as_u64().unwrap_or(0) as usize, two, step, e["box"] == true) {
             ui.colored_label(ui.visuals().error_fg_color, m);
         }
         if step == 1 && n > 2 {
@@ -851,6 +891,7 @@ impl Cx<'_> {
             shown["ink"] = "dark".into();
         }
         self.choose(ui, &shown, id, "ink", "Ink", &[("dark", "Dark"), ("light", "Light (for a dark background)")]);
+        self.box_tick(ui, e, id, "The options in a panel, so they read over any picture: from the cell before the cursor to the one after the widest option. With the > cursor (not an actor).");
         let l = ui.label("Cursor").id;
         let cur = e["cursor"].as_str().map(str::to_owned);
         let actors = self.scope.actors.clone();
@@ -1029,6 +1070,20 @@ impl Cx<'_> {
                         }
                     });
                 }
+                let mut skip = e["optional"] == true;
+                if ui
+                    .checkbox(&mut skip, "Skip if the sprite doesn't have it")
+                    .on_hover_text("For an animation some sprites have: without it, or if it goes round for ever, the script goes on. Off: that is an error.")
+                    .changed()
+                {
+                    self.set(id, "optional", |e| {
+                        if skip {
+                            e["optional"] = true.into();
+                        } else {
+                            e.as_object_mut().unwrap().remove("optional");
+                        }
+                    });
+                }
                 ui.weak("It plays from its first frame. Standing and walking leave it alone until it ends (a once animation) or Back to idle and walk.");
             }
             "actor.release_animation" => {
@@ -1037,10 +1092,83 @@ impl Cx<'_> {
             }
             "actor.set_speed" => {
                 self.actor(ui, e, id, "actor", "Actor");
-                if let Some(s) = speed_form(ui, "Speed (pixels a tick)", e["speed"].as_f64().unwrap_or(1.0)) {
+                let mut own = !e["speed"].is_number();
+                if ui.checkbox(&mut own, "Back to its own speed").on_hover_text("The speed it has in its scene (the player's: in Game settings).").changed() {
+                    self.set(id, "speed", |e| {
+                        if !own {
+                            e["speed"] = 1.into();
+                        } else if let Some(o) = e.as_object_mut() {
+                            o.remove("speed");
+                        }
+                    });
+                }
+                if !own && let Some(s) = speed_form(ui, "Speed (pixels a tick)", e["speed"].as_f64().unwrap_or(1.0)) {
                     self.set(id, "speed", |e| e["speed"] = s.into());
                 }
                 ui.weak("How fast it moves by itself and walks for scripts; for the player, how fast it walks.");
+            }
+            "actor.set_movement" => {
+                self.actor(ui, e, id, "actor", "Actor");
+                if e["actor"] == "$player" {
+                    ui.colored_label(ui.visuals().error_fg_color, "The player moves by the buttons: pick another actor.");
+                }
+                let moves: Vec<(&str, &str)> = crate::scene::MOVES.iter().copied().filter(|m| m.0 != "platform").collect();
+                self.choose(ui, e, id, "movement", "Movement", &moves);
+                let mv = e["movement"].as_str().unwrap_or("");
+                let mut change = e["speed"].is_number();
+                if ui.checkbox(&mut change, "Change its speed").on_hover_text("Off: the speed it has (half a pixel a tick for one that stood still).").changed() {
+                    self.set(id, "speed", |e| {
+                        if change {
+                            e["speed"] = 0.5.into();
+                        } else if let Some(o) = e.as_object_mut() {
+                            o.remove("speed");
+                        }
+                    });
+                }
+                if change && let Some(s) = speed_form(ui, "Speed (pixels a tick)", e["speed"].as_f64().unwrap_or(0.5)) {
+                    self.set(id, "speed", |e| e["speed"] = s.into());
+                }
+                if mv == "patrol" {
+                    let mut between = e["range"].is_i64();
+                    if ui.checkbox(&mut between, "Between two points").on_hover_text("From where it is, the way it faces, and back. Off: only walls turn it.").changed() {
+                        self.set(id, "range", |e| {
+                            if between {
+                                e["range"] = 32.into();
+                            } else if let Some(o) = e.as_object_mut() {
+                                o.remove("range");
+                            }
+                        });
+                    }
+                    if between {
+                        let mut w = e["range"].as_i64().unwrap_or(32);
+                        let l = ui.label("Distance (pixels the way it faces)").id;
+                        if ui.add(DragValue::new(&mut w).range(1..=255)).labelled_by(l).changed() {
+                            self.set(id, "range", |e| e["range"] = w.into());
+                        }
+                    }
+                }
+                if mv == "zigzag" {
+                    let mut w = e["width"].as_i64().unwrap_or(24);
+                    let l = ui.label("Sway (pixels each way)").id;
+                    if ui.add(DragValue::new(&mut w).range(1..=255)).labelled_by(l).changed() {
+                        self.set(id, "width", |e| e["width"] = w.into());
+                    }
+                }
+                ui.weak(if mv == "path" {
+                    "On along its own path: the points set for it in the scene (Moves, Walks a path; another movement keeps them)."
+                } else {
+                    "How it moves by itself from now on. One that notices the player still does; if it has noticed them, it moves this way now and goes back to it when it gives up."
+                });
+            }
+            "actor.stop_hits" => {
+                self.actor(ui, e, id, "actor", "Actor");
+                ui.weak("For the rest of the scene nothing hits it, and touching it hurts no one: for one that is dying.");
+            }
+            "player.hold" => {
+                ui.weak("The buttons don't move the player or start scripts until Let the player move, or this script ends.");
+            }
+            "player.release" => {
+                ui.weak("The buttons move the player again.");
             }
             "actor.remove" => {
                 self.actor(ui, e, id, "actor", "Actor");
@@ -1190,8 +1318,90 @@ impl Cx<'_> {
                     shown["ink"] = "dark".into();
                 }
                 self.choose(ui, &shown, id, "ink", "Ink", &[("dark", "Dark"), ("light", "Light (for a dark background)")]);
+                self.box_tick(ui, e, id, "The text in a panel with rounded corners, so it reads over any picture. Its edges take a cell each side. Dark ink is on a light panel, light ink on a black one.");
                 ui.weak("The text stays, over the background and the actors, until Clear text or the next scene. The scene shows it where it will be.");
                 ui.weak("To blink it, like PRESS START: Repeat (forever) Print text, Wait 30, Clear text, Wait 30.");
+            }
+            "link.wait" => {
+                // The scene to go to if B gives up or the link is lost later (none: stay).
+                let cur = e["lost"].as_str().map(str::to_owned);
+                let l = ui.label("Given up or lost, go to").id;
+                let stay = "Stay here".to_owned();
+                let name = |sid: &str| model::scene_by_id(self.p, sid).map_or_else(|| format!("?{sid}"), |s| s.name().to_owned());
+                ComboBox::from_id_salt("lost")
+                    .selected_text(cur.as_deref().map_or_else(|| stay.clone(), name))
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(cur.is_none(), &stay).clicked() {
+                            self.set(id, "lost", |e| {
+                                if let Some(o) = e.as_object_mut() {
+                                    o.remove("lost");
+                                }
+                            });
+                        }
+                        let all: Vec<(String, String)> = model::scenes(self.p).iter().map(|s| (s.id().to_owned(), s.name().to_owned())).collect();
+                        for (sid, sname) in all {
+                            if ui.selectable_label(cur.as_deref() == Some(sid.as_str()), &sname).clicked() {
+                                self.set(id, "lost", |e| e["lost"] = sid.clone().into());
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+                ui.weak(
+                    "Opens the link port and waits until the other console, playing this game on a Compete.com cable, answers; \
+                     B gives up. engine.linked then says whether they are linked. Sample effects are silent while linked.",
+                );
+            }
+            "link.close" => {
+                ui.weak("Closes the link port: back to one player. Sample effects play again.");
+            }
+            "link.turn" => {
+                let cur = e["player"].as_i64().unwrap_or(1);
+                let l = ui.label("Player").id;
+                ComboBox::from_id_salt("player")
+                    .selected_text(format!("Player {cur}"))
+                    .show_ui(ui, |ui| {
+                        for n in [1, 2] {
+                            if ui.selectable_label(cur == n, format!("Player {n}")).clicked() {
+                                self.set(id, "player", |e| e["player"] = n.into());
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+                ui.weak(
+                    "From here, this script's text boxes, choices, menus and button waits take that player's buttons. \
+                     A script player 2 starts (talking, a trigger, a tap or a button of theirs) is theirs already.",
+                );
+            }
+            "hud.show" | "hud.hide" => {
+                // The whole HUD (no element), or one element by its id.
+                let cur = e["element"].as_str().map(str::to_owned);
+                let l = ui.label("What").id;
+                let whole = "All of it".to_owned();
+                ComboBox::from_id_salt("element")
+                    .selected_text(cur.clone().unwrap_or_else(|| whole.clone()))
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(cur.is_none(), &whole).clicked() {
+                            self.set(id, "element", |e| {
+                                if let Some(o) = e.as_object_mut() {
+                                    o.remove("element");
+                                }
+                            });
+                        }
+                        for el in model::hud_elements(self.p) {
+                            if ui.selectable_label(cur.as_deref() == Some(el.as_str()), &el).clicked() {
+                                self.set(id, "element", |e| e["element"] = el.clone().into());
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+                ui.weak(if ty == "hud.show" {
+                    "Shows the HUD, or one of its elements, again. An element with a condition shows only while its condition holds."
+                } else {
+                    "Hides the HUD, or one of its elements: its place is the band's paper, or the scene. Show the HUD brings it back."
+                });
             }
             "text.clear" => {
                 use gc_studio::engine::PT_ROWS;
@@ -1376,24 +1586,35 @@ impl Cx<'_> {
                 ui.label("Wait until one of these is pressed:");
                 let cur: Vec<String> = e["buttons"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_owned)).collect();
                 let touch = e["touch"] == true;
+                let release = e["release"] == true;
                 ui.horizontal_wrapped(|ui| {
                     for b in BUTTONS {
                         let mut on = cur.iter().any(|c| c == b);
                         if ui.checkbox(&mut on, b).changed() {
                             let next: Vec<&str> = BUTTONS.iter().copied().filter(|x| if *x == b { on } else { cur.iter().any(|c| c == x) }).collect();
-                            if !next.is_empty() || touch {
+                            if !next.is_empty() || touch || release {
                                 self.set(id, "buttons", |e| e["buttons"] = json!(next));
                             }
                         }
                     }
                 });
                 let mut tap = touch;
-                if ui.checkbox(&mut tap, "a tap on the screen counts too").changed() && (tap || !cur.is_empty()) {
+                if ui.checkbox(&mut tap, "a tap on the screen counts too").changed() && (tap || release || !cur.is_empty()) {
                     self.set(id, "touch", |e| {
                         if tap {
                             e["touch"] = true.into();
                         } else if let Some(o) = e.as_object_mut() {
                             o.remove("touch");
+                        }
+                    });
+                }
+                let mut up = release;
+                if ui.checkbox(&mut up, "letting go of the stylus counts too").changed() && (up || touch || !cur.is_empty()) {
+                    self.set(id, "release", |e| {
+                        if up {
+                            e["release"] = true.into();
+                        } else if let Some(o) = e.as_object_mut() {
+                            o.remove("release");
                         }
                     });
                 }
@@ -1441,6 +1662,99 @@ impl Cx<'_> {
                 });
                 if model::password_vars(self.p).is_empty() {
                     ui.colored_label(ui.visuals().warn_fg_color, "No variable is in the password yet: tick \"password\" on the ones it keeps, in Variables.");
+                }
+            }
+            "object.carry" | "object.remove" => {
+                self.object(ui, e, id, false);
+                ui.weak(if ty == "object.carry" {
+                    "The player carries it from now on, wherever it was (even past the inventory's size)."
+                } else {
+                    "It goes out of the world: no scene has it and the player doesn't carry it, until it's moved or the objects are put back."
+                });
+            }
+            "object.drop" | "object.use" => {
+                self.object(ui, e, id, true);
+                ui.weak(if ty == "object.drop" {
+                    "It goes where the player stands, in the scene playing. With no room for it there it stays where it was, and the inventory's \"no room\" line shows (Game settings)."
+                } else {
+                    "The first entry of its Use table (in its inspector) that fits runs: the player facing the actor within reach, standing in the trigger, or anywhere. When none does, the inventory's \"nothing happens\" line shows."
+                });
+            }
+            "object.move" => {
+                self.object(ui, e, id, false);
+                let all = model::scenes(self.p);
+                let opts: Vec<(String, String)> = all.iter().map(|s| (s.id().to_owned(), s.name().to_owned())).collect();
+                let o: Vec<(&str, &str)> = opts.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+                self.choose(ui, e, id, "scene", "To the scene", &o);
+                ui.horizontal(|ui| {
+                    ui.label("at");
+                    for k in ["x", "y"] {
+                        let mut v = e[k].as_i64().unwrap_or(0);
+                        let l = ui.label(k).id;
+                        if ui.add(DragValue::new(&mut v).range(0..=4095)).labelled_by(l).changed() {
+                            self.set(id, k, |e| e[k] = v.into());
+                        }
+                    }
+                });
+                ui.weak("Where its sprite's origin goes. In the scene playing it appears, or goes, at once.");
+            }
+            "object.reset" => {
+                ui.weak("Every object goes back where it started, and the player carries none: for a new game.");
+            }
+            "inventory.open" => {
+                let mut cancel = e["cancel"] != false;
+                if ui.checkbox(&mut cancel, "B closes it, picking nothing").changed() {
+                    self.set(id, "cancel", |e| {
+                        if cancel {
+                            e.as_object_mut().unwrap().remove("cancel");
+                        } else {
+                            e["cancel"] = false.into();
+                        }
+                    });
+                }
+                ui.weak("A menu of what the player carries, where Game settings' Inventory puts it. The one picked is \"the one picked in the inventory\" for Use and Put down, and in expressions (bone.used).");
+            }
+            "inventory.tap" => {
+                ui.weak("For a scene's \"when tapped elsewhere\" script: a tap on the player opens the inventory, or puts down the object in hand. A tap on a character within reach talks to it (an object: picks it up), or uses the object in hand on it. A tap anywhere else uses the object in hand there.");
+                if crate::objects::all(self.p).is_empty() {
+                    ui.colored_label(ui.visuals().warn_fg_color, "The game has no objects yet: it needs some to carry.");
+                }
+            }
+            "collectable.if_all" | "collectable.reset" => {
+                let kinds = crate::collectables::kinds(self.p);
+                let cur = e["kind"].as_str().map(str::to_owned);
+                let every = ty == "collectable.reset";
+                let shown = match &cur {
+                    Some(k) => crate::collectables::kind_name(self.p, k),
+                    None if every => "every kind".into(),
+                    None => "(choose)".into(),
+                };
+                let l = ui.label("Kind").id;
+                ComboBox::from_id_salt("kind")
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        if every && ui.selectable_label(cur.is_none(), "every kind").clicked() {
+                            self.set(id, "kind", |e| {
+                                e.as_object_mut().unwrap().remove("kind");
+                            });
+                        }
+                        for (k, v) in &kinds {
+                            if ui.selectable_label(cur.as_deref() == Some(k.as_str()), v["name"].as_str().unwrap_or(k)).clicked() {
+                                let k = k.clone();
+                                self.set(id, "kind", |e| e["kind"] = k.into());
+                            }
+                        }
+                    })
+                    .response
+                    .labelled_by(l);
+                if every {
+                    ui.weak("Each one is back where it was placed, and none are counted collected: for a new game. In the scene playing they come back when it next starts.");
+                } else {
+                    self.choose(ui, e, id, "in", "In", &[("scene", "this scene"), ("world", "the whole game")]);
+                    ui.weak("Then runs when every one placed (in the scene playing, or in the whole game) has been collected; else Else.");
+                }
+                if kinds.is_empty() {
+                    ui.colored_label(ui.visuals().warn_fg_color, "The game has no collectables yet: add one with New collectable on a scene's canvas.");
                 }
             }
             "raw.bytecode" => {

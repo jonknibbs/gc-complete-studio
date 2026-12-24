@@ -10,11 +10,15 @@ pub mod cart;
 mod compile;
 pub mod engine;
 pub mod font;
+pub mod hud;
 pub mod image;
 pub mod json;
 pub mod pack;
 pub mod password;
+pub mod front;
 pub mod project;
+pub mod props;
+mod puzzles;
 pub mod script;
 pub mod sound;
 
@@ -91,6 +95,9 @@ pub struct Build {
     /// A few lines on what was built and how much space it takes.
     pub summary: String,
     pub usage: Usage,
+    /// Each scene with still props: its id and its background with them drawn in, as the
+    /// cart has it (`gcs studio build` writes them to `build/baked/<scene>.png`).
+    pub baked: Vec<(String, Pens)>,
 }
 
 impl Build {
@@ -127,6 +134,21 @@ pub struct Usage {
     /// Bits the saved variables take in the save record.
     pub save_bits: usize,
     pub save_bit_limit: usize,
+    /// The HUDs (docs/engine.md, HUD): the most elements any one keeps (each value in a
+    /// text, and a number beside icons, is one more) and the most bytes of text and pictures,
+    /// against the engine's room (0 when the game has none); and, as an estimate, the most
+    /// cycles a picture takes to draw one again when everything in it that can change does.
+    pub hud_elements: usize,
+    pub hud_element_limit: usize,
+    pub hud_bytes: usize,
+    pub hud_byte_limit: usize,
+    pub hud_worst_cycles: usize,
+    /// Scenery in front (phase 30): the most pictures of it any scene shows on the screen at
+    /// once, against the engine's room, and an estimate of the most cycles a frame drawing
+    /// it over the actors takes (`front::worst_cycles`), in the scene where that's most.
+    pub front_pictures: usize,
+    pub front_picture_limit: usize,
+    pub front_worst_cycles: usize,
 }
 
 /// Bits a save holds for variables: the record's 61 data bytes, less the layout version and
@@ -157,7 +179,13 @@ pub const SCENE_MAX: usize = 1024;
 
 pub fn build(files: &dyn Files) -> Result<Build, Failed> {
     let mut r = Report { errors: vec![], warnings: vec![] };
-    let built = project::load(files, &mut r).and_then(|p| compile::compile(files, &p, &mut r));
+    let mut shelf = vec![];
+    let built = project::load(files, &mut r).and_then(|p| {
+        shelf = p.shelf.clone();
+        puzzles::check(&p, &mut r);
+        compile::compile(files, &p, &mut r)
+    });
+    project::name_shelved(&shelf, &mut r.errors);
     match built {
         Some(mut b) if r.errors.is_empty() => {
             b.warnings = r.warnings;
@@ -343,11 +371,12 @@ fn sprite_variant(
     };
     add(1, anim_records(t, sheets, s, walk_anim, names)?);
     for (name, &n) in &names.anims {
-        // A platformer's player without a fall animation falls with its jump one, and one
-        // without a run animation runs with its walk one.
+        // A platformer's player without a fall animation falls with its jump one, one
+        // without a run animation runs with its walk one, and one without a roll animation
+        // rolls with its jump one.
         let anim = find(name)
             .or_else(|| match name.as_str() {
-                "fall" => find("jump"),
+                "fall" | "roll" => find("jump"),
                 "run" => find("walk"),
                 _ => None,
             })
@@ -446,16 +475,17 @@ fn anim_records(
 fn all_scripts(p: &Project) -> Vec<&project::Script> {
     let mut v: Vec<&project::Script> = vec![];
     for s in &p.scenes {
-        v.extend(s.init.iter().chain(&s.update).chain(&s.touch).chain(&s.player_hit));
+        v.extend(s.init.iter().chain(&s.update).chain(&s.touch).chain(&s.release).chain(&s.player_hit));
         for a in &s.actors {
             v.extend(a.init.iter().chain(&a.interact).chain(&a.update).chain(&a.anim_end).chain(&a.hit).chain(&a.stomped));
         }
         for t in &s.triggers {
             v.extend(t.enter.iter().chain(&t.leave));
         }
-        v.extend(s.touch_regions.iter().filter_map(|t| t.tap.as_ref()));
+        v.extend(s.touch_regions.iter().flat_map(|t| t.tap.iter().chain(&t.release)));
     }
     v.extend(p.customs.iter().map(|c| &c.body));
+    v.extend(p.objects.iter().flat_map(|o| o.uses.iter().filter_map(|u| u.script.as_ref())));
     v
 }
 
@@ -481,7 +511,11 @@ fn names(p: &Project, r: &mut Report) -> Names {
         let mut evs = vec![];
         events_of(&sc.events, "actor.set_animation", &mut evs);
         for e in evs {
-            if let Some(json::Value::Str(a)) = e.get("animation") {
+            // One to skip without (`optional`) needs no number if no sprite has it.
+            let skip = matches!(e.get("optional"), Some(json::Value::Bool(true)));
+            if let Some(json::Value::Str(a)) = e.get("animation")
+                && (!skip || p.sprites.iter().any(|s| s.anims.iter().any(|x| x.name == *a && x.ends())))
+            {
                 anims.insert(a.clone());
             }
         }
@@ -492,6 +526,10 @@ fn names(p: &Project, r: &mut Report) -> Names {
         // And runs with this, when the game has a run button.
         if p.platform.run_button != 0 {
             anims.insert("run".to_owned());
+        }
+        // And rolls through a fixed jump with this.
+        if p.platform.jump_fixed {
+            anims.insert("roll".to_owned());
         }
     }
     // What a once animation goes on to, for every animation that can play.
@@ -677,6 +715,11 @@ fn symbol_map(p: &Project, syms: &HashMap<String, Sym>, out: &gc_asm::Output, _n
     }
     let scenes: Vec<String> =
         p.scenes.iter().map(|s| format!("    {}: {}", json_str(&s.id), addr(out, &format!("g_sc_{}", s.id)))).collect();
+    let actors: Vec<String> = p
+        .scenes
+        .iter()
+        .map(|s| format!("    {}: [{}]", json_str(&s.id), s.actors.iter().map(|a| json_str(&a.id)).collect::<Vec<_>>().join(", ")))
+        .collect();
     let mut events: Vec<(&String, String)> = out
         .symbols
         .iter()
@@ -685,12 +728,13 @@ fn symbol_map(p: &Project, syms: &HashMap<String, Sym>, out: &gc_asm::Output, _n
     events.sort_by(|a, b| a.1.cmp(&b.1));
     let events: Vec<String> = events.iter().map(|(name, id)| format!("    {}: {}", json_str(id), addr(out, name))).collect();
     format!(
-        "{{\n  \"playing\": {},\n  \"vm\": {{\"next\": {}, \"threads\": {}}},\n  \"variables\": {{\n{}\n  }},\n  \"scenes\": {{\n{}\n  }},\n  \"events\": {{\n{}\n  }}\n}}\n",
+        "{{\n  \"playing\": {},\n  \"vm\": {{\"next\": {}, \"threads\": {}}},\n  \"variables\": {{\n{}\n  }},\n  \"scenes\": {{\n{}\n  }},\n  \"actors\": {{\n{}\n  }},\n  \"events\": {{\n{}\n  }}\n}}\n",
         lookup(out, "cur_scene").map_or("null".into(), |s| format!("\"{:04X}\"", s.value)),
         addr(out, "vm_next"),
         addr(out, "threads"),
         vars.join(",\n"),
         scenes.join(",\n"),
+        actors.join(",\n"),
         events.join(",\n")
     )
 }

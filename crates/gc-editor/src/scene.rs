@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::history::History;
 use crate::images::{Images, color_image, frame_rect, standing_frame};
-use crate::events::{ACTOR_SLOTS, SCENE_SLOTS, STOMPED_SLOT, TOUCH_SLOTS, TRIGGER_SLOTS};
+use crate::events::{ACTOR_SLOTS, NOTICE_SLOT, SCENE_SLOTS, STOMPED_SLOT, TOUCH_SLOTS, TRIGGER_SLOTS};
 use crate::expr::Place;
 use crate::model::{self, DIRS, Door, Owner, Speech};
 use crate::project::Project;
@@ -19,6 +19,8 @@ pub enum Tool {
     Walls,
     Trigger,
     Touch,
+    /// Pictures on the background (`props.rs`).
+    Props,
     PlayHere,
 }
 
@@ -35,16 +37,26 @@ pub enum Sel {
     Arrival { from: String, trigger: String },
     /// Where level n (0 for the first) begins, in this scene.
     Level(usize),
+    /// A prop, by its id.
+    Prop(String),
+    /// An object (project.json `objects`) that starts in this scene.
+    Object(String),
+    /// A collectable placed in this scene.
+    Collectable(String),
 }
 
 enum Drag {
     Move { sel: Sel, dx: i64, dy: i64 },
     Resize(String),
-    /// Painting this cell (model::WALL, ONE_WAY, LADDER or OPEN to rub out).
-    Walls(u8),
     Trigger(i64, i64),
     /// A touch region being drawn, from this cell.
     Touch(i64, i64),
+    /// A foot line of scenery in front being moved (phase 30).
+    Foot(crate::front::Source),
+    /// The far point of an actor's patrol between two points (phase 33).
+    PatrolEnd(String),
+    /// A point of an actor's path (phase 33).
+    PathPoint(String, usize),
 }
 
 pub struct SceneUi {
@@ -56,8 +68,10 @@ pub struct SceneUi {
     /// Ctrl and the wheel, or a pinch, added up until it makes a step of zoom.
     pinch: f32,
     show_walls: bool,
-    /// The cell the Walls tool paints: a wall, or in platformers a one-way cell or a ladder.
-    brush: u8,
+    /// Scenery in front tinted, with every foot line (phase 30).
+    show_depth: bool,
+    /// The Walls tool: the kind of cell, the shape, the cells selected or held (phase 28).
+    pub walls: crate::walls::WallTool,
     drag: Option<Drag>,
     strokes: u32,
     preview: Option<(i64, i64, i64, i64)>,
@@ -69,6 +83,14 @@ pub struct SceneUi {
     /// Play here's starting values: variable id to the value it starts at (the game's, and
     /// the scene's), kept from scene to scene.
     pub start_with: std::collections::BTreeMap<String, i32>,
+    /// Set by the actor's Save to My library: its id, for the app to save.
+    pub save_actor: Option<String>,
+    /// The Props tool: the picture it places, and snapping.
+    pub props: crate::props_ui::PropsUi,
+    /// Set when the object selected moved to another scene: open it there.
+    pub follow: Option<(String, String)>,
+    /// Set by Edit the HUD: the HUD view to open, the game's (None) or the scene's own.
+    pub open_hud: Option<Option<String>>,
 }
 
 impl SceneUi {
@@ -80,7 +102,8 @@ impl SceneUi {
             zoom: None,
             pinch: 1.0,
             show_walls: true,
-            brush: model::WALL,
+            show_depth: false,
+            walls: Default::default(),
             drag: None,
             strokes: 0,
             preview: None,
@@ -88,6 +111,10 @@ impl SceneUi {
             canvas: None,
             play_from: None,
             start_with: Default::default(),
+            save_actor: None,
+            props: Default::default(),
+            follow: None,
+            open_hud: None,
         }
     }
 
@@ -113,7 +140,8 @@ impl SceneUi {
 
     /// Whether something that Delete removes is selected.
     pub fn can_remove(&self) -> bool {
-        matches!(self.sel, Some(Sel::Actor(_) | Sel::Trigger(_) | Sel::Touch(_) | Sel::Area(_)))
+        (self.tool == Tool::Walls && self.walls.sel.is_some())
+            || matches!(self.sel, Some(Sel::Actor(_) | Sel::Trigger(_) | Sel::Touch(_) | Sel::Area(_) | Sel::Prop(_) | Sel::Object(_) | Sel::Collectable(_)))
     }
 }
 
@@ -234,15 +262,25 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
         if crate::theme::keys_free(ui.ctx()) {
             for (t, _, _, key) in TOOLS {
                 if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)) {
-                    st.tool = t;
+                    choose_tool(st, t);
                 }
+            }
+            // The Walls tool's shapes, Esc, and copy, cut and paste: a paste goes under the
+            // pointer when it's over the scene.
+            if st.tool == Tool::Walls {
+                let (sw, sh) = model::scene_size(&p, &scene);
+                let hover = st.canvas.and_then(|(r, z)| {
+                    let at = ui.input(|i| i.pointer.latest_pos()).filter(|at| r.contains(*at))?;
+                    Some((((at.x - r.min.x) / z / 8.0).floor() as i64, ((at.y - r.min.y) / z / 8.0).floor() as i64))
+                });
+                crate::walls::keys(ui, &mut st.walls, h, &sid, &scene, sw / 8, sh / 8, hover);
             }
         }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             for (t, name, glyph, key) in TOOLS {
                 if crate::theme::icon_toggle(ui, st.tool == t, glyph, name, &format!("{name} ({}): {}", key.name(), help(t))).clicked() {
-                    st.tool = t;
+                    choose_tool(st, t);
                 }
             }
             ui.add_space(6.0);
@@ -262,6 +300,33 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
                     None => st.problem = Some("Add a sprite first.".into()),
                 }
             }
+            let object = crate::theme::icon_toggle(
+                ui,
+                false,
+                crate::icons::OBJECT,
+                "New object",
+                "New object: a thing the player can pick up, carry and use, that stays where it's left in every scene; pick its sprite and its uses beside",
+            );
+            if object.clicked() {
+                let (x, y) = model::free_spot(&p, &sid);
+                let (np, id) = crate::objects::add(&p, &sid, x, y);
+                h.apply(np, None);
+                st.sel = Some(Sel::Object(id));
+                st.tool = Tool::Select;
+            }
+            let collectable = crate::theme::icon_toggle(
+                ui,
+                false,
+                crate::icons::COIN,
+                "New collectable",
+                "New collectable: a coin, a gem, a heart to collect, counted, that stays taken; pick its kind beside",
+            );
+            if collectable.clicked() {
+                let (np, id) = crate::collectables::place_new(&p, &sid);
+                h.apply(np, None);
+                st.sel = Some(Sel::Collectable(id));
+                st.tool = Tool::Select;
+            }
             let area = crate::theme::icon_toggle(ui, false, crate::icons::FILM_STRIP, "New area", "New area: a sprite's animation playing in a spot (water, torches), not solid; pick the sprite and animation beside");
             if area.clicked() {
                 // A sprite other than the player's, with its first animation.
@@ -279,17 +344,12 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
                 }
             }
             let platformer = scene["type"] == "platformer";
-            if !platformer {
-                st.brush = model::WALL;
-            } else if st.tool == Tool::Walls {
+            if st.tool == Tool::Walls {
                 ui.add_space(6.0);
                 ui.separator();
                 ui.add_space(6.0);
-                for (b, name, tip, glyph) in BRUSHES {
-                    if crate::theme::icon_toggle(ui, st.brush == b, glyph, name, &format!("{name}: {tip}")).clicked() {
-                        st.brush = b;
-                    }
-                }
+                let (sw, sh) = model::scene_size(&p, &scene);
+                crate::walls::toolbar(ui, &mut st.walls, h, &sid, sw / 8, sh / 8, platformer);
             }
             // The view, at the right (on a row of its own when there's no room): the walls shown
             // or not, and the zoom.
@@ -315,24 +375,69 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
                 if crate::theme::hint(r, "Show walls").on_hover_text("Show walls").clicked() {
                     st.show_walls = !st.show_walls;
                 }
+                let r = ui.add(egui::Button::selectable(st.show_depth, crate::theme::icon(crate::icons::STACK).size(crate::theme::size::ICON)).frame_when_inactive(false));
+                r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, st.show_depth, "Show depth"));
+                let tip = "Show depth: the scenery that stands in front of characters, tinted, with its foot lines (drag one to move it)";
+                if crate::theme::hint(r, tip).on_hover_text(tip).clicked() {
+                    st.show_depth = !st.show_depth;
+                }
             });
         });
         if st.tool == Tool::PlayHere {
             starting_values(ui, &pj, &scene, st);
         }
-        if let Some(m) = st.problem.clone() {
-            crate::theme::message(ui, crate::theme::Tone::Error, m);
-        }
         if st.show_walls {
             wall_legend(ui, &scene, st.tool == Tool::Walls);
+        }
+        // The wall stamps to pick from.
+        if st.tool == Tool::Walls && st.walls.shape == crate::walls::Shape::Stamp {
+            let platformer = scene["type"] == "platformer";
+            egui::ScrollArea::horizontal().id_salt("wall-stamps").show(ui, |ui| {
+                ui.horizontal_top(|ui| crate::walls::palette(ui, &mut st.walls, h, platformer, (0, 0), &mut st.problem));
+            });
         }
         // Fit leaves a little room round the canvas.
         let room = ui.available_size() - vec2(16.0, 16.0);
         let (sw, sh) = model::scene_size(&p, &scene);
         let fit = (room.x / sw as f32).min(room.y / sh as f32).floor().clamp(1.0, 6.0);
         let z = st.zoom.unwrap_or(fit);
-        let tip = if st.tool == Tool::Walls && scene["type"] == "platformer" { PLATFORM_WALLS_HELP } else { help(st.tool) };
-        egui::ScrollArea::both().show(ui, |ui| canvas(ui, h, &p, &scene, &sprites, &pj, is_start, images, st, z, tip));
+        let walls_help = st.walls.help(scene["type"] == "platformer");
+        let tip = if st.tool == Tool::Walls { walls_help.as_str() } else { help(st.tool) };
+        let top = ui.cursor().min;
+        // The HUD it shows: a band above or below the scene (the world isn't drawn in it), or
+        // over its first screen.
+        let shown_hud = crate::hud::of_scene(&p, &scene).map(|(w, hv)| {
+            let pv = crate::hud::preview(&p, &w, &hv);
+            let place = pv.hud.as_ref().map(|x| (x.place, x.height as usize, gc_studio::hud::band_y0(x) as usize));
+            (place, crate::hud::alone(&p, &w, &pv))
+        });
+        egui::ScrollArea::both().show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if let Some((Some((gc_studio::hud::Place::Top, ht, y0)), pens)) = &shown_hud {
+                hud_strip(ui, images, pens, *y0, *ht, z);
+            }
+            canvas(ui, h, &p, &scene, &sprites, &pj, is_start, images, st, z, tip);
+            if let Some((Some((gc_studio::hud::Place::Over, ..)), pens)) = &shown_hud
+                && let Some((r, _)) = st.canvas
+            {
+                let tex = images.texture(ui.ctx(), "scene-hud-over", crate::images::hash_pens(pens), || color_image(pens, (0, 0, 200, 160), false, false));
+                let at = Rect::from_min_size(r.min, vec2(200.0 * z, 160.0 * z));
+                ui.painter_at(r).image(tex.id(), at, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            }
+            if let Some((Some((gc_studio::hud::Place::Bottom, ht, y0)), pens)) = &shown_hud {
+                hud_strip(ui, images, pens, *y0, *ht, z);
+            }
+        });
+        // A problem shows over the canvas's top, so the canvas never moves under the pointer.
+        if let Some(m) = st.problem.clone() {
+            let width = room.x.max(120.0);
+            egui::Area::new(egui::Id::unique("scene-problem")).order(egui::Order::Foreground).fixed_pos(top + vec2(4.0, 4.0)).show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_max_width(width);
+                    crate::theme::message(ui, crate::theme::Tone::Error, m);
+                });
+            });
+        }
         let _ = &mut closing;
     });
     closed.or(closing)
@@ -342,34 +447,25 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
 const VIEW_BAR: f32 = 190.0;
 
 /// The scene's tools: name, icon and key (`keys::VIEW_KEYS` lists them).
-pub const TOOLS: [(Tool, &str, &str, egui::Key); 5] = [
+pub const TOOLS: [(Tool, &str, &str, egui::Key); 6] = [
     (Tool::Select, "Select", crate::icons::CURSOR, egui::Key::V),
     (Tool::Walls, "Walls", crate::icons::WALL, egui::Key::W),
     (Tool::Trigger, "Door / trigger", crate::icons::DOOR, egui::Key::D),
     (Tool::Touch, "Touch", crate::icons::HAND_TAP, egui::Key::T),
+    (Tool::Props, "Props", crate::icons::IMAGE, egui::Key::R),
     (Tool::PlayHere, "Play here", crate::icons::MAP_PIN, egui::Key::P),
 ];
 
-/// The Walls tool's cells in a platformer scene.
-const BRUSHES: [(u8, &str, &str, &str); 3] = [
-    (model::WALL, "Wall", "Solid: nothing passes through", crate::icons::WALL),
-    (model::ONE_WAY, "One-way", "A platform the player jumps up through and stands on", crate::icons::ARROW_UP),
-    (model::LADDER, "Ladder", "Climbed with Up and Down; the player can stand on its top", crate::icons::LADDER),
-];
+use crate::walls::{LADDER_LINE, ONE_WAY_EDGE, ONE_WAY_FILL, WALL_FILL};
 
-/// The walls' colours on the canvas.
-const WALL_FILL: Color32 = Color32::from_rgba_unmultiplied_const(220, 40, 40, 90);
-const ONE_WAY_EDGE: Color32 = Color32::from_rgb(240, 160, 30);
-const ONE_WAY_FILL: Color32 = Color32::from_rgba_unmultiplied_const(240, 160, 30, 40);
-const LADDER_LINE: Color32 = Color32::from_rgb(60, 200, 90);
-
-/// The kinds of wall cell the scene has (or, painting walls, can have): `BRUSHES`' order.
+/// The kinds of wall cell the scene has (or, painting walls, can have): `walls::KINDS`' order.
 fn wall_kinds(scene: &Value, painting: bool) -> Vec<u8> {
     let platformer = scene["type"] == "platformer";
     let rows: String = scene["collision"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    BRUSHES
+    crate::walls::KINDS
         .iter()
         .map(|b| b.0)
+        .filter(|&b| b != model::OPEN)
         .filter(|&b| (painting && (platformer || b == model::WALL)) || rows.as_bytes().contains(&b))
         .collect()
 }
@@ -383,7 +479,7 @@ fn wall_legend(ui: &mut Ui, scene: &Value, painting: bool) {
     let weak = crate::theme::palette(ui).weak;
     ui.horizontal(|ui| {
         for b in kinds {
-            let (_, name, tip, _) = BRUSHES.iter().find(|x| x.0 == b).unwrap();
+            let (_, name, tip, _) = crate::walls::KINDS.iter().find(|x| x.0 == b).unwrap();
             let (rect, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
             let p = ui.painter();
             match b {
@@ -410,37 +506,60 @@ fn wall_legend(ui: &mut Ui, scene: &Value, painting: bool) {
     });
 }
 
-/// Movement types (scene.schema.json, actor movement), as the inspector names them.
-const MOVES: [(&str, &str); 7] = [
-    ("static", "Stays put (scripts move it)"),
+pub use crate::model::MOVES;
+
+/// What an actor can do once it notices the player (scene.schema.json, actor `notice`).
+const NOTICE_MOVES: [(&str, &str); 6] = [
+    ("follow", "Chases the player"),
+    ("flee", "Runs away from the player"),
+    ("static", "Stops where it is"),
     ("wander", "Wanders about"),
-    ("follow", "Follows the player"),
-    ("patrol", "Patrols: walks, turns back at walls"),
-    ("fly", "Flies straight on, round the screen"),
-    ("zigzag", "Zigzags on, round the screen"),
-    ("platform", "Moving platform: back and forth, carrying the player"),
+    ("patrol", "Patrols the way it faces"),
+    ("fly", "Flies off the way it faces"),
 ];
 
-const PLATFORM_WALLS_HELP: &str = "Pick Wall, One-way or Ladder above, then click or drag to paint cells; on a cell of that kind, it rubs them out. A jumps, B talks.";
+/// Choose a tool. Props drops a selection that isn't a prop, so its pictures show beside.
+fn choose_tool(st: &mut SceneUi, t: Tool) {
+    if t == Tool::Props && !matches!(st.sel, Some(Sel::Prop(_))) {
+        st.sel = None;
+    }
+    if t != Tool::Walls {
+        st.walls.float = None;
+    }
+    st.tool = t;
+}
 
 fn help(t: Tool) -> &'static str {
+    // A short first sentence: the status bar keeps whole sentences that fit.
     match t {
         Tool::Select => "Click to select, drag to move. Delete removes the selection. Drag a trigger's corner to resize it.",
-        Tool::Walls => "Click or drag to paint walls (red) the player can't walk through; on a wall, it rubs them out.",
-        Tool::Trigger => "Drag a rectangle for a door or a trigger: something happens when the player steps in. For a door, pick where it leads beside.",
-        Tool::Touch => "Drag over the touch grid's cells for a touch region: tapping it with the stylus runs its script.",
-        Tool::PlayHere => "Click where the player should stand: the game plays from this scene. The game's start doesn't change.",
+        Tool::Walls => "Click or drag to paint walls. The player can't walk through them (red); on a wall, it rubs them out.",
+        Tool::Trigger => "Drag a rectangle for a door or a trigger. Something happens when the player steps in; for a door, pick where it leads beside.",
+        Tool::Touch => "Drag over the touch grid's cells for a touch region. Tapping it with the stylus runs its script.",
+        Tool::Props => "Pick a picture beside, then click to place it. Drag a prop to move it (Alt: off the 8-pixel grid); Delete removes it.",
+        Tool::PlayHere => "Click where the player should stand to play from here. The game's start doesn't change.",
     }
 }
 
 /// Remove the selection (Delete, `keys::Cmd::Delete`).
 pub fn remove_selected(h: &mut History, st: &mut SceneUi) {
     let p = h.present.clone();
+    if st.tool == Tool::Walls
+        && let Some(s) = model::scene_by_id(&p, &st.scene)
+    {
+        let (sw, sh) = model::scene_size(&p, &s.scene);
+        if crate::walls::delete(&mut st.walls, h, &st.scene, sw / 8, sh / 8) {
+            return;
+        }
+    }
     match st.sel.take() {
         Some(Sel::Actor(id)) => h.apply(model::remove(&p, &st.scene, "actors", &id), None),
         Some(Sel::Trigger(id)) => h.apply(model::remove(&p, &st.scene, "triggers", &id), None),
         Some(Sel::Touch(id)) => h.apply(model::remove(&p, &st.scene, "touchRegions", &id), None),
         Some(Sel::Area(id)) => h.apply(model::remove(&p, &st.scene, "animatedAreas", &id), None),
+        Some(Sel::Prop(id)) => h.apply(crate::props::remove(&p, &st.scene, &id), None),
+        Some(Sel::Object(id)) => h.apply(crate::objects::remove(&p, &id), None),
+        Some(Sel::Collectable(id)) => h.apply(crate::collectables::remove(&p, &st.scene, &id), None),
         other => st.sel = other,
     }
 }
@@ -495,9 +614,20 @@ fn canvas(
     let white = Stroke::new(1.0, Color32::WHITE);
 
     // The background.
+    // With its still props drawn in, as the build bakes it (`props.rs`).
     let bg = model::backgrounds(p).into_iter().find(|b| b["id"] == scene["background"]);
+    let has_props = !crate::props::list(scene).is_empty();
     let bg_tex = bg.as_ref().and_then(|b| {
         let path = b["source"].as_str()?;
+        if has_props {
+            let version = crate::props::baked_version(p, scene);
+            let key = format!("baked:{}", st.scene);
+            let baked = images.texture(ui.ctx(), &key, version, || match crate::props::baked(p, scene).or_else(|| crate::images::convert_pens(p, b).ok()) {
+                Some(px) => color_image(&px, (0, 0, px.w, px.h), false, false),
+                None => egui::ColorImage::new([1, 1], vec![Color32::DARK_GRAY]),
+            });
+            return Some(baked);
+        }
         let pic = images.picture(p, path, b);
         let pic = pic.as_ref().as_ref().ok()?;
         let version = std::sync::Arc::as_ptr(p.files.get(path)?) as usize;
@@ -512,15 +642,75 @@ fn canvas(
             painter.text(resp.rect.center(), Align2::CENTER_CENTER, format!("no background \"{}\"", scene["background"]), FontId::proportional(14.0), Color32::WHITE);
         }
     }
+    let tick = (ui.input(|i| i.time) * 60.0) as u64;
+    // Props: the still ones are in the picture above; the animated ones play. All of them can
+    // be selected, under everything else.
+    // Scenery in front of characters (phase 30): each piece drawn again over the part of each
+    // actor it stands in front of, after that actor, as the engine does (`fr_over`).
+    let front = crate::front::of_scene(p, scene);
+    let front_version = std::sync::Arc::as_ptr(&front) as usize;
+    let pieces: Vec<(Box4, u16, egui::TextureHandle)> = front
+        .pieces
+        .iter()
+        .enumerate()
+        .map(|(i, pc)| {
+            let t = images.texture(ui.ctx(), &format!("front:{}:{i}", st.scene), front_version, || crate::front::piece_image(pc));
+            ((pc.x as i64, pc.y as i64, pc.w as i64, pc.h as i64), pc.key, t)
+        })
+        .collect();
+    let over = |b: Box4, key: u16| {
+        for (pb, pk, t) in &pieces {
+            let (x0, y0) = (b.0.max(pb.0), b.1.max(pb.1));
+            let (x1, y1) = ((b.0 + b.2).min(pb.0 + pb.2), (b.1 + b.3).min(pb.1 + pb.3));
+            if *pk > key && x0 < x1 && y0 < y1 {
+                let clip = painter.clip_rect().intersect(rect((x0, y0, x1 - x0, y1 - y0)));
+                painter.with_clip_rect(clip).image(t.id(), rect(*pb), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            }
+        }
+    };
+    // Everything the engine draws as an actor, in its order, with its sort key.
+    let keyed = crate::depth::keyed(p, &st.scene, scene, is_start);
+    let behind = |d: &crate::depth::Drawn| keyed.iter().find(|(_, k)| k == d).is_some_and(|(key, _)| key >> 4 == 0);
+    let key_of = |d: &crate::depth::Drawn| keyed.iter().find(|(_, k)| k == d).map_or(0, |(key, _)| *key);
+    let mut area_hits: Vec<(Sel, Box4)> = vec![];
+    // Animated props and areas behind the actors (as they are unless given a depth) are drawn
+    // here, under the walls and triggers; the others among the actors, in the engine's order.
+    let mut later: std::collections::HashMap<crate::depth::Drawn, (Box4, egui::TextureHandle)> = Default::default();
+    for pr in crate::props::list(scene) {
+        let Some(id) = pr["id"].as_str() else { continue };
+        let Some(s) = sprites.iter().find(|s| s["id"] == pr["sprite"]) else { continue };
+        let Some((b, frame)) = crate::props::bounds(p, &pr, tick) else { continue };
+        if crate::props::animated(s, &pr) {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
+            if let Some(path) = s["source"].as_str()
+                && let Ok(pic) = images.picture(p, path, s).as_ref()
+                && let Some(data) = p.files.get(path)
+            {
+                let r = frame_rect(&frame, pic);
+                let key = format!("frame:{path}:{r:?}:false:{}", s["import"]);
+                let tex = images.texture(ui.ctx(), &key, std::sync::Arc::as_ptr(data) as usize, || color_image(&pic.pens, r, false, true));
+                let d = crate::depth::Drawn::Prop(id.to_owned());
+                if behind(&d) {
+                    painter.image(tex.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                    over(b, key_of(&d));
+                } else {
+                    later.insert(d, (b, tex));
+                }
+            }
+        }
+        let sel = Sel::Prop(id.to_owned());
+        if st.sel.as_ref() == Some(&sel) && !later.contains_key(&crate::depth::Drawn::Prop(id.to_owned())) {
+            painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Inside);
+        }
+        area_hits.push((sel, b));
+    }
     // Animated areas (the background's, then the scene's own), playing as in the game.
     let playing = crate::areas::of_scene(p, scene);
     if !playing.is_empty() {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
     }
-    let tick = (ui.input(|i| i.time) * 60.0) as u64;
     // The scene's own areas can be selected and moved; the background's are edited there.
-    let mut area_hits: Vec<(Sel, Box4)> = vec![];
-    for a in &playing {
+    for (i, a) in playing.iter().enumerate() {
         let Some(s) = sprites.iter().find(|s| s["id"] == a.sprite.as_str()) else { continue };
         let Some((_, f)) = crate::areas::frame_of(s, &a.animation, tick) else { continue };
         let Some(path) = s["source"].as_str() else { continue };
@@ -532,13 +722,18 @@ fn canvas(
         let key = format!("frame:{path}:{r:?}:false:{}", s["import"]);
         let tex = images.texture(ui.ctx(), &key, std::sync::Arc::as_ptr(data) as usize, || color_image(&pic.pens, r, false, true));
         let b = (a.x - ox, a.y - oy, r.2 as i64, r.3 as i64);
-        painter.image(tex.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-        if a.scene.is_some() {
-            let sel = Sel::Area(a.id.clone());
-            if st.sel.as_ref() == Some(&sel) {
+        let d = crate::depth::Drawn::Area(i);
+        if behind(&d) {
+            painter.image(tex.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+            over(b, key_of(&d));
+            if a.scene.is_some() && st.sel.as_ref() == Some(&Sel::Area(a.id.clone())) {
                 painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Inside);
             }
-            area_hits.push((sel, b));
+        } else {
+            later.insert(d, (b, tex));
+        }
+        if a.scene.is_some() {
+            area_hits.push((Sel::Area(a.id.clone()), b));
         }
     }
     if st.show_walls {
@@ -566,11 +761,78 @@ fn canvas(
                 }
             }
         }
+        // Props' walls: walls too, crossed so they read as the prop's.
+        let cross = Stroke::new(1.0, Color32::from_rgb(220, 40, 40));
+        for (cx, cy) in crate::props::walls(p, scene) {
+            let (x, y) = (cx as i64 * 8, cy as i64 * 8);
+            painter.rect_filled(rect((x, y, 8, 8)), 0.0, WALL_FILL);
+            painter.line_segment([to_screen(x, y), to_screen(x + 8, y + 8)], cross);
+            painter.line_segment([to_screen(x + 8, y), to_screen(x, y + 8)], cross);
+        }
+    }
+
+    // The selected actor's patrol between two points, its far point a handle to drag, or its
+    // path, each point a handle; and the box where it notices the player (phase 33).
+    let mut route_handles: Vec<(String, Option<usize>, Box4)> = vec![];
+    if let Some(Sel::Actor(id)) = &st.sel
+        && let Some(a) = scene["actors"].get(id)
+    {
+        let gold = Color32::from_rgb(255, 196, 60);
+        let sprite = a["sprite"].as_str().unwrap_or("");
+        let (ax, ay) = (a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0));
+        if let Some(s) = sprites.iter().find(|s| s["id"] == sprite) {
+            let hb = &s["hitbox"];
+            let hbox = (hb["x"].as_i64().unwrap_or(0), hb["y"].as_i64().unwrap_or(0), hb["w"].as_i64().unwrap_or(0), hb["h"].as_i64().unwrap_or(0));
+            if let Some(nb) = model::notice_box(a, hbox) {
+                painter.rect_filled(rect(nb), 0.0, Color32::from_rgba_unmultiplied(255, 196, 60, 24));
+                painter.rect_stroke(rect(nb), 0.0, Stroke::new(1.0, gold), StrokeKind::Inside);
+            }
+        }
+        if let Some((dx, dy)) = model::patrol_end(a, scene["type"].as_str().unwrap_or("")) {
+            let (dir, anim) = (a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
+            let (b0, _) = place(ui, p, images, sprites, sprite, ax, ay, dir, anim);
+            let (b1, tex) = place(ui, p, images, sprites, sprite, ax + dx, ay + dy, dir, anim);
+            let mid = |b: Box4| to_screen(b.0 + b.2 / 2, b.1 + b.3 / 2);
+            painter.line_segment([mid(b0), mid(b1)], Stroke::new(1.5, gold));
+            if let Some(t) = tex {
+                painter.image(t.id(), rect(b1), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_white_alpha(90));
+            }
+            painter.rect_stroke(rect(b1), 0.0, Stroke::new(1.0, gold), StrokeKind::Inside);
+            let handle = (b1.0 + b1.2 / 2 - 2, b1.1 + b1.3 / 2 - 2, 5, 5);
+            painter.rect_filled(rect(handle), 0.0, gold);
+            route_handles.push((id.clone(), None, handle));
+        }
+        // A path: from where it starts to each point, and back round or the way it came; fainter
+        // when only a Set movement event sends it along it. Points merely kept (it moves another
+        // way now) aren't drawn.
+        let points = if model::walks_path(scene, id) { model::path_points(a) } else { vec![] };
+        if !points.is_empty() {
+            let walks = a["movement"]["type"] == "path";
+            let (dir, anim) = (a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
+            let line = Stroke::new(1.5, if walks { gold } else { gold.gamma_multiply(0.5) });
+            let mid = |b: Box4| to_screen(b.0 + b.2 / 2, b.1 + b.3 / 2);
+            let (b0, _) = place(ui, p, images, sprites, sprite, ax, ay, dir, anim);
+            let mut last = b0;
+            for (i, &(px, py)) in points.iter().enumerate() {
+                let (b, tex) = place(ui, p, images, sprites, sprite, px, py, dir, anim);
+                painter.line_segment([mid(last), mid(b)], line);
+                if let Some(t) = tex {
+                    painter.image(t.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_white_alpha(if walks { 90 } else { 45 }));
+                }
+                let handle = (b.0 + b.2 / 2 - 2, b.1 + b.3 / 2 - 2, 5, 5);
+                painter.rect_filled(rect(handle), 0.0, gold);
+                painter.text(to_screen(b.0 + b.2 / 2 + 4, b.1 + b.3 / 2 - 4), egui::Align2::LEFT_BOTTOM, (i + 1).to_string(), egui::FontId::proportional(11.0), gold);
+                route_handles.push((id.clone(), Some(i), handle));
+                last = b;
+            }
+            if a["movement"]["loop"] == true {
+                painter.line_segment([mid(last), mid(b0)], line);
+            }
+        }
     }
 
     // Triggers, actors and the start, remembered for hit testing (topmost last).
     let triggers: Vec<(String, Value)> = scene["triggers"].as_object().map_or(vec![], |o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
-    let actors: Vec<(String, Value)> = scene["actors"].as_object().map_or(vec![], |o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
     // Areas lie under everything else.
     let mut hits: Vec<(Sel, Box4)> = area_hits;
     for (id, t) in &triggers {
@@ -620,24 +882,91 @@ fn canvas(
         tag(&labels, to_screen(b.0, b.1) + vec2(1.0, 1.0), false, t["name"].as_str().unwrap_or(id), Color32::WHITE);
         hits.push((Sel::Touch(id.clone()), b));
     }
-    let mut draw = |sel: Sel, b: Box4, tex: Option<egui::TextureHandle>| {
+    let mut draw = |sel: Option<Sel>, b: Box4, tex: Option<egui::TextureHandle>, key: u16| {
         match tex {
             Some(t) => painter.image(t.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE),
             None => painter.rect_filled(rect(b), 0.0, Color32::from_rgb(200, 50, 50)),
         };
-        if st.sel.as_ref() == Some(&sel) {
-            painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, white, StrokeKind::Inside);
+        over(b, key);
+        if let Some(sel) = sel {
+            if st.sel.as_ref() == Some(&sel) {
+                painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, white, StrokeKind::Inside);
+            }
+            hits.push((sel, b));
         }
-        hits.push((sel, b));
     };
-    for (id, a) in &actors {
-        let (b, tex) = place(ui, p, images, sprites, a["sprite"].as_str().unwrap_or(""), a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0), a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
-        draw(Sel::Actor(id.clone()), b, tex);
+    // The player at the start, the actors, collectables, animated areas and props, and the
+    // objects that start here, in the order the engine draws them (crate::depth).
+    let objects = crate::objects::in_scene(p, &st.scene);
+    for (key, item) in keyed.iter().cloned() {
+        match item {
+            crate::depth::Drawn::Start => {
+                let (b, tex) = place(ui, p, images, sprites, pj["player"]["sprite"].as_str().unwrap_or(""), pj["start"]["x"].as_i64().unwrap_or(0), pj["start"]["y"].as_i64().unwrap_or(0), pj["start"]["direction"].as_str().unwrap_or("down"), None);
+                draw(Some(Sel::Start), b, tex, key);
+                tag(&labels, to_screen(b.0, b.1) - vec2(0.0, 1.0), true, "start", Color32::WHITE);
+            }
+            crate::depth::Drawn::Actor(id) => {
+                let a = &scene["actors"][&id];
+                let (b, tex) = place(ui, p, images, sprites, a["sprite"].as_str().unwrap_or(""), a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0), a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
+                draw(Some(Sel::Actor(id)), b, tex, key);
+            }
+            // Collectables, each with its kind's sprite.
+            crate::depth::Drawn::Collectable(id) => {
+                let c = &scene["collectables"][&id];
+                let sprite = crate::collectables::kind(p, c["kind"].as_str().unwrap_or("")).and_then(|k| k["sprite"].as_str().map(str::to_owned)).unwrap_or_default();
+                let (b, tex) = place(ui, p, images, sprites, &sprite, c["x"].as_i64().unwrap_or(0), c["y"].as_i64().unwrap_or(0), "down", None);
+                draw(Some(Sel::Collectable(id)), b, tex, key);
+            }
+            // Objects, named over them: they stay where the player leaves them.
+            crate::depth::Drawn::Object(id) => {
+                let o = crate::objects::get(p, &id).unwrap_or_default();
+                let (b, tex) = place(ui, p, images, sprites, o["sprite"].as_str().unwrap_or(""), o["x"].as_i64().unwrap_or(0), o["y"].as_i64().unwrap_or(0), "down", None);
+                draw(Some(Sel::Object(id.clone())), b, tex, key);
+                tag(&labels, to_screen(b.0, b.1) - vec2(0.0, 1.0), true, o["name"].as_str().unwrap_or(&id), Color32::from_rgb(255, 214, 110));
+            }
+            // Animated areas and props, playing (hit-tested under everything, above).
+            crate::depth::Drawn::Area(i) => {
+                if let Some((b, t)) = later.get(&crate::depth::Drawn::Area(i)).cloned() {
+                    draw(None, b, Some(t), key);
+                    let a = &playing[i];
+                    if a.scene.is_some() && st.sel.as_ref() == Some(&Sel::Area(a.id.clone())) {
+                        painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Inside);
+                    }
+                }
+            }
+            crate::depth::Drawn::Prop(id) => {
+                if let Some((b, t)) = later.get(&crate::depth::Drawn::Prop(id.clone())).cloned() {
+                    draw(None, b, Some(t), key);
+                    if st.sel.as_ref() == Some(&Sel::Prop(id)) {
+                        painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, Stroke::new(1.5, Color32::WHITE), StrokeKind::Inside);
+                    }
+                }
+            }
+        }
     }
-    if is_start && scene["type"] != "pointclick" {
-        let (b, tex) = place(ui, p, images, sprites, pj["player"]["sprite"].as_str().unwrap_or(""), pj["start"]["x"].as_i64().unwrap_or(0), pj["start"]["y"].as_i64().unwrap_or(0), pj["start"]["direction"].as_str().unwrap_or("down"), None);
-        draw(Sel::Start, b, tex);
-        tag(&labels, to_screen(b.0, b.1) - vec2(0.0, 1.0), true, "start", Color32::WHITE);
+    // Show depth: the scenery in front tinted, and the foot lines (each can be dragged). The
+    // selected prop's foot line shows anyway.
+    let mut foot_hits: Vec<(crate::front::Source, i64, i64, i64)> = vec![];
+    let amber = Color32::from_rgb(255, 170, 40);
+    if st.show_depth {
+        for (i, pc) in front.pieces.iter().enumerate() {
+            let t = images.texture(ui.ctx(), &format!("front-tint:{}:{i}", st.scene), front_version, || crate::front::piece_mask(pc, Color32::from_rgba_unmultiplied(255, 150, 20, 130)));
+            painter.image(t.id(), rect((pc.x as i64, pc.y as i64, pc.w as i64, pc.h as i64)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+        }
+    }
+    for (src, shape) in &front.shapes {
+        let selected = matches!((src, &st.sel), (crate::front::Source::Prop(a), Some(Sel::Prop(b))) if a == b);
+        if !(st.show_depth || selected) || shape.always || !front.by_feet {
+            continue;
+        }
+        let fy = front.foot(shape) as i64;
+        let (x0, x1) = (shape.x as i64, shape.x as i64 + shape.w as i64);
+        let line = Stroke::new(if selected { 2.0 } else { 1.5 }, amber);
+        painter.extend(egui::Shape::dashed_line(&[to_screen(x0, fy), to_screen(x1, fy)], line, 4.0, 2.0));
+        for x in [x0, x1] {
+            painter.line_segment([to_screen(x, fy) - vec2(0.0, 3.0), to_screen(x, fy) + vec2(0.0, 3.0)], line);
+        }
+        foot_hits.push((src.clone(), fy, x0, x1));
     }
     // Where levels begin here: the player, labelled with the level.
     let level_marks: Vec<(usize, i64, i64)> = if scene["type"] == "pointclick" {
@@ -649,7 +978,7 @@ fn canvas(
     for &(i, x, y) in &level_marks {
         let dir = model::levels(p)[i]["direction"].as_str().unwrap_or("down").to_owned();
         let (b, tex) = place(ui, p, images, sprites, pj["player"]["sprite"].as_str().unwrap_or(""), x, y, &dir, None);
-        draw(Sel::Level(i), b, tex);
+        draw(Some(Sel::Level(i)), b, tex, u16::MAX);
         tag(&labels, to_screen(b.0, b.1) - vec2(0.0, 1.0), true, &format!("level {}", i + 1), Color32::WHITE);
     }
     // Where doors bring the player in: a faint player, labelled with the scene it comes from.
@@ -694,14 +1023,41 @@ fn canvas(
     // (one hidden by its condition closes up in the game) and the cursor at its start.
     let mut lines: Vec<(String, Option<usize>, i64, bool)> = vec![];
     let mut cursors: Vec<(String, i64, i64)> = vec![];
+    // In a panel: (its first cell's column, its row, its cells' pens, light ink).
+    let mut panels: Vec<(usize, i64, gc_studio::image::Pens, bool)> = vec![];
+    // The scene's name, as it starts.
+    if scene["showName"] == true || scene["showName"].is_object() {
+        let sn = &scene["showName"];
+        let (row, light) = (sn["row"].as_i64().unwrap_or(12), sn["ink"] == "light");
+        let name = scene["name"].as_str().unwrap_or("");
+        if sn["box"] == false {
+            lines.push((name.to_owned(), None, row, light));
+        } else if let Ok((col, pens)) = gc_studio::engine::printed_panel(name, None) {
+            panels.push((col, row, pens, light));
+        }
+    }
     for e in printed(scene) {
         let light = e["ink"] == "light";
         if e["type"] == "text.print" {
-            lines.push((e["text"].as_str().unwrap_or("").to_owned(), e["column"].as_u64().map(|c| c as usize), e["row"].as_i64().unwrap_or(0), light));
+            let (text, column, row) = (e["text"].as_str().unwrap_or(""), e["column"].as_u64().map(|c| c as usize), e["row"].as_i64().unwrap_or(0));
+            if e["box"] == true {
+                if let Ok((col, pens)) = gc_studio::engine::printed_panel(text, column) {
+                    panels.push((col, row, pens, light));
+                }
+            } else {
+                lines.push((text.to_owned(), column, row, light));
+            }
             continue;
         }
         let Some((m, texts)) = menu_layout(e) else { continue };
         let start = e["start"].as_u64().unwrap_or(0) as usize;
+        if e["box"] == true {
+            let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+            for (r, col, cells, top, bottom) in gc_studio::engine::menu_panel(&m, &refs, start.min(texts.len() - 1)) {
+                panels.push((col, r as i64, gc_studio::engine::panel_strip(&cells, top, bottom), light));
+            }
+            continue;
+        }
         let actor = e["cursor"].as_str().filter(|a| scene["actors"].get(*a).is_some());
         for (k, t) in texts.iter().enumerate() {
             let (c, r) = m.slot(k);
@@ -719,6 +1075,25 @@ fn canvas(
         let key = format!("printed:{text:?}:{light}");
         let tex = images.texture(ui.ctx(), &key, crate::images::hash_pens(&pens), || {
             let px = pens.px.iter().map(|&v| if v == 0 { Color32::TRANSPARENT } else { ink }).collect();
+            egui::ColorImage::new([pens.w, pens.h], px)
+        });
+        let (x, y) = ((col * gc_studio::engine::PT_COL_W) as i64, row * gc_studio::engine::PT_ROW_H as i64);
+        painter.image(tex.id(), rect((x, y, pens.w as i64, pens.h as i64)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    }
+    // Panels: their paper and ink (the other way round for light ink), clear at their corners.
+    for (col, row, pens, light) in panels {
+        let (paper, ink) = if light { (crate::images::shade(3), crate::images::shade(0)) } else { (crate::images::shade(0), crate::images::shade(3)) };
+        let key = format!("panel:{}:{light}", crate::images::hash_pens(&pens));
+        let tex = images.texture(ui.ctx(), &key, crate::images::hash_pens(&pens), || {
+            let px = pens
+                .px
+                .iter()
+                .map(|&v| match v {
+                    gc_studio::engine::PANEL_CLEAR => Color32::TRANSPARENT,
+                    gc_studio::engine::PANEL_PAPER => paper,
+                    _ => ink,
+                })
+                .collect();
             egui::ColorImage::new([pens.w, pens.h], px)
         });
         let (x, y) = ((col * gc_studio::engine::PT_COL_W) as i64, row * gc_studio::engine::PT_ROW_H as i64);
@@ -742,8 +1117,15 @@ fn canvas(
     // faint outline round it).
     if !panning && let Some(pos) = resp.hover_pos() {
         let (x, y) = (((pos.x - o.x) / z).floor() as i64, ((pos.y - o.y) / z).floor() as i64);
-        if st.tool != Tool::Select {
+        let on_prop = st.tool == Tool::Props && hits.iter().rev().find(|(_, b)| inside(*b, x, y)).is_some_and(|(s, _)| matches!(s, Sel::Prop(_)));
+        let on_foot = st.tool == Tool::Select && foot_hits.iter().any(|(_, fy, x0, x1)| (y - fy).abs() <= 1 && x >= *x0 && x <= *x1);
+        if st.tool != Tool::Select && !on_prop {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+        } else if matches!(st.drag, Some(Drag::Foot(_))) || (on_foot && st.drag.is_none()) {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+            if st.drag.is_none() {
+                resp.clone().on_hover_text_at_pointer("A foot line: characters whose feet are above it walk behind this. Drag to move it.");
+            }
         } else if st.drag.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         } else if let Some((sel, b)) = hits.iter().rev().find(|(_, b)| inside(*b, x, y)) {
@@ -767,7 +1149,32 @@ fn canvas(
         }
         painter.rect_stroke(rect((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2)), 0.0, Stroke::new(1.0, Color32::from_rgb(0x6f, 0xd0, 0x7a)), StrokeKind::Inside);
     }
+    // The picture the Props tool places, faint where it would go.
+    if st.tool == Tool::Props
+        && st.drag.is_none()
+        && let (Some(crate::props_ui::Pick::Game(sprite)), Some(pos)) = (&st.props.pick, resp.hover_pos())
+    {
+        let (x, y) = at(pos);
+        let (x, y) = if st.props.snap { crate::props::snap((x, y)) } else { (x, y) };
+        let (b, tex) = place(ui, p, images, sprites, sprite, x, y, "down", None);
+        if let Some(t) = tex {
+            painter.image(t.id(), rect(b), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::from_white_alpha(150));
+        }
+    }
     let sid = st.scene.clone();
+    // A sprite dragged from the sidebar and let go here: a prop where it was let go.
+    if let Some(pick) = resp.dnd_release_payload::<crate::props_ui::Pick>()
+        && let Some(pos) = resp.hover_pos()
+    {
+        let (x, y) = at(pos);
+        let spot = if st.props.snap { crate::props::snap((x, y)) } else { (x, y) };
+        place_prop(h, p, st, &pick, spot);
+    }
+    if st.tool == Tool::Walls {
+        let cell_at = |pos: Pos2| (((pos.x - o.x) / z / 8.0).floor() as i64, ((pos.y - o.y) / z / 8.0).floor() as i64);
+        let cell_rect = |r: crate::walls::CellRect| Rect::from_min_size(o + vec2(r.0 as f32 * 8.0 * z, r.1 as f32 * 8.0 * z), vec2(r.2 as f32 * 8.0 * z, r.3 as f32 * 8.0 * z));
+        crate::walls::canvas(ui, &resp, &painter, &mut st.walls, h, &sid, scene, cols, rows, panning, &cell_at, &cell_rect);
+    }
     let pressed = !panning && (resp.drag_started() || (resp.clicked() && st.drag.is_none()));
     // A drag is reported once the pointer has moved a little: hit-test and measure the grab
     // from where the button went down.
@@ -777,15 +1184,8 @@ fn canvas(
         st.strokes += 1;
         st.problem = None;
         match st.tool {
-            Tool::Walls => {
-                let (cx, cy) = (x as usize / 8, y as usize / 8);
-                let paint = if model::cell(scene, cx, cy) == st.brush { model::OPEN } else { st.brush };
-                h.apply(model::update_scene(p, &sid, |s| {
-                    model::fit_collision(s, cols, rows);
-                    model::set_cell_to(s, cx, cy, paint)
-                }), Some(&format!("walls:{}", st.strokes)));
-                st.drag = Some(Drag::Walls(paint));
-            }
+            // The Walls tool's own (walls::canvas, above).
+            Tool::Walls => {}
             Tool::Trigger => {
                 st.drag = Some(Drag::Trigger(x, y));
                 st.preview = Some((x, y, 1, 1));
@@ -799,6 +1199,32 @@ fn canvas(
             Tool::PlayHere => {
                 st.play_from = Some((x, y));
                 st.tool = Tool::Select;
+            }
+            Tool::Props => {
+                let on = hits.iter().rev().find(|(_, b)| inside(*b, x, y)).map(|(s, _)| s.clone()).filter(|s| matches!(s, Sel::Prop(_)));
+                if let Some(Sel::Prop(id)) = on {
+                    let (ox, oy) = crate::props::get(scene, &id).map_or((x, y), |v| crate::props::at(&v));
+                    st.sel = Some(Sel::Prop(id.clone()));
+                    st.drag = Some(Drag::Move { sel: Sel::Prop(id), dx: x - ox, dy: y - oy });
+                } else if let Some(pick) = st.props.pick.clone() {
+                    let spot = if st.props.snap { crate::props::snap((x, y)) } else { (x, y) };
+                    place_prop(h, p, st, &pick, spot);
+                } else {
+                    st.sel = None;
+                    st.problem = Some("Pick a picture beside first, then click where it goes.".into());
+                }
+            }
+            Tool::Select if let Some((src, ..)) = foot_hits.iter().find(|(_, fy, x0, x1)| (y - fy).abs() <= 1 && x >= *x0 && x <= *x1) => {
+                if let crate::front::Source::Prop(id) = src {
+                    st.sel = Some(Sel::Prop(id.clone()));
+                }
+                st.drag = Some(Drag::Foot(src.clone()));
+            }
+            Tool::Select if let Some((id, point, _)) = route_handles.iter().rev().find(|(.., b)| inside((b.0 - 1, b.1 - 1, b.2 + 2, b.3 + 2), x, y)) => {
+                st.drag = Some(match point {
+                    None => Drag::PatrolEnd(id.clone()),
+                    Some(i) => Drag::PathPoint(id.clone(), *i),
+                });
             }
             Tool::Select => {
                 let corner = match &st.sel {
@@ -826,6 +1252,9 @@ fn canvas(
                                 arrivals.iter().find(|a| &a.from == from && &a.trigger == trigger).map_or((0, 0), |a| (a.x, a.y))
                             }
                             Sel::Level(i) => level_marks.iter().find(|m| m.0 == *i).map_or((0, 0), |m| (m.1, m.2)),
+                            Sel::Prop(id) => crate::props::get(scene, id).map_or((0, 0), |v| crate::props::at(&v)),
+                            Sel::Object(id) => objects.iter().find(|o| &o.0 == id).map_or((0, 0), |o| (o.1["x"].as_i64().unwrap_or(0), o.1["y"].as_i64().unwrap_or(0))),
+                            Sel::Collectable(id) => (scene["collectables"][id]["x"].as_i64().unwrap_or(0), scene["collectables"][id]["y"].as_i64().unwrap_or(0)),
                         };
                         Drag::Move { sel, dx: x - ox, dy: y - oy }
                     });
@@ -840,22 +1269,35 @@ fn canvas(
         let (x, y) = at(pos);
         let tag = format!("drag:{}", st.strokes);
         match d {
-            Drag::Walls(paint) => {
-                let (cx, cy) = (x as usize / 8, y as usize / 8);
-                // Rubbing out takes only the brush's kind of cell.
-                let cur = model::cell(scene, cx, cy);
-                if cur != *paint && (*paint != model::OPEN || cur == st.brush) {
-                    h.apply(model::update_scene(p, &sid, |s| {
-                        model::fit_collision(s, cols, rows);
-                        model::set_cell_to(s, cx, cy, *paint)
-                    }), Some(&format!("walls:{}", st.strokes)));
-                }
-            }
             Drag::Trigger(x0, y0) => st.preview = Some(((*x0).min(x), (*y0).min(y), (x - x0).abs() + 1, (y - y0).abs() + 1)),
             Drag::Touch(c0, r0) => {
                 let (c1, r1) = model::touch_cell(x, y);
                 let (ca, cb, ra, rb) = ((*c0).min(c1), (*c0).max(c1), (*r0).min(r1), (*r0).max(r1));
                 st.preview = Some((model::touch_x(ca), ra * 16, model::touch_x(cb + 1) - model::touch_x(ca), (rb - ra + 1) * 16));
+            }
+            Drag::PatrolEnd(id) => {
+                // The far point follows the pointer: the offset from where the actor's drawn
+                // frame starts, centre to centre.
+                let a = &scene["actors"][id];
+                let (ax, ay) = (a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0));
+                let (b0, _) = place(ui, p, images, sprites, a["sprite"].as_str().unwrap_or(""), ax, ay, a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
+                let (dx, dy) = (x - (b0.0 + b0.2 / 2), y - (b0.1 + b0.3 / 2));
+                let kind = scene["type"].as_str().unwrap_or("").to_owned();
+                h.apply(model::update_scene(p, &sid, |s| model::set_patrol_end(&mut s["actors"][id], &kind, dx, dy)), Some(&tag));
+            }
+            Drag::PathPoint(id, i) => {
+                // The point follows the pointer, as the far point of a patrol does.
+                let a = &scene["actors"][id];
+                let (ax, ay) = (a["x"].as_i64().unwrap_or(0), a["y"].as_i64().unwrap_or(0));
+                let (b0, _) = place(ui, p, images, sprites, a["sprite"].as_str().unwrap_or(""), ax, ay, a["direction"].as_str().unwrap_or("down"), a["animation"].as_str());
+                let (nx, ny) = (ax + x - (b0.0 + b0.2 / 2), ay + y - (b0.1 + b0.3 / 2));
+                let i = *i;
+                h.apply(model::update_scene(p, &sid, |s| model::set_path_point(&mut s["actors"][id], i, nx, ny)), Some(&tag));
+            }
+            Drag::Foot(src) => {
+                if let Ok(next) = crate::front::set_foot(p, &sid, scene, src, Some(y)) {
+                    h.apply(next, Some(&tag));
+                }
             }
             Drag::Resize(id) => h.apply(
                 model::update_scene(p, &sid, |s| {
@@ -894,6 +1336,18 @@ fn canvas(
                         let (c, r) = model::touch_cell(nx + 7, ny + 8);
                         model::move_touch_region(p, &sid, id, c, r)
                     }
+                    Sel::Object(id) => crate::objects::update(p, id, |o| {
+                        o["x"] = nx.into();
+                        o["y"] = ny.into();
+                    }),
+                    Sel::Collectable(id) => crate::collectables::update(p, &sid, id, |c| {
+                        c["x"] = nx.into();
+                        c["y"] = ny.into();
+                    }),
+                    Sel::Prop(id) => {
+                        let free = !st.props.snap || ui.input(|i| i.modifiers.alt);
+                        crate::props::move_to(p, &sid, id, if free { (nx, ny) } else { crate::props::snap((nx, ny)) })
+                    }
                 };
                 h.apply(next, Some(&tag));
             }
@@ -916,6 +1370,70 @@ fn canvas(
         }
         st.drag = None;
         st.preview = None;
+    }
+}
+
+/// An actor's or area's Depth (phase 30): by its feet, behind everything or in front of
+/// everything. The choice, when it changes.
+fn depth_row(ui: &mut Ui, salt: impl std::hash::Hash + std::fmt::Debug, v: &Value, default: crate::depth::Depth, scene: &Value) -> Option<crate::depth::Depth> {
+    use crate::depth::Depth;
+    let by_feet = crate::depth::by_feet(scene["type"].as_str().unwrap_or(""));
+    let name = |d: Depth| match d {
+        Depth::Feet if by_feet => "By its feet",
+        Depth::Feet => "In order",
+        Depth::Behind => "Behind everything",
+        Depth::Front => "In front of everything",
+    };
+    let cur = Depth::of(v, default);
+    let mut out = None;
+    crate::theme::row(ui, "Depth", |ui| {
+        ComboBox::from_id_salt(salt)
+            .selected_text(name(cur))
+            .show_ui(ui, |ui| {
+                for (d, tip) in [
+                    (Depth::Feet, if by_feet { "In front of what stands higher on the screen, behind what stands lower: its feet (its hitbox's bottom) decide" } else { "Drawn in the order the scene lists them (in this kind of scene)" }),
+                    (Depth::Behind, "Under every other actor and the player: a rug, a shadow, a pressure plate"),
+                    (Depth::Front, "Over every other actor and the scenery: a bird, a cloud"),
+                ] {
+                    if ui.selectable_label(cur == d, name(d)).on_hover_text(tip).clicked() && cur != d {
+                        out = Some(d);
+                    }
+                }
+            })
+            .response
+    });
+    out
+}
+
+/// Writes a depth into an actor or area: left out when it's the default.
+fn set_depth(v: &mut Value, d: crate::depth::Depth, default: crate::depth::Depth) {
+    use crate::depth::Depth;
+    if d == default {
+        if let Some(o) = v.as_object_mut() {
+            o.remove("depth");
+        }
+    } else {
+        v["depth"] = match d {
+            Depth::Feet => "feet",
+            Depth::Behind => "behind",
+            Depth::Front => "front",
+        }
+        .into();
+    }
+}
+
+/// Put the picture `pick` on the scene as a prop at `spot`, one undo step, and select it.
+fn place_prop(h: &mut History, p: &Project, st: &mut SceneUi, pick: &crate::props_ui::Pick, spot: (i64, i64)) {
+    let placed = match pick {
+        crate::props_ui::Pick::Game(sprite) => Ok(crate::props::add(p, &st.scene, sprite, spot)),
+        crate::props_ui::Pick::Library(key) => crate::props::add_from_library(p, &st.scene, key, spot),
+    };
+    match placed {
+        Ok((q, id)) => {
+            h.apply(q, None);
+            st.sel = Some(Sel::Prop(id));
+        }
+        Err(e) => st.problem = Some(e),
     }
 }
 
@@ -990,8 +1508,32 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                         h.apply(q, None);
                         st.sel = Some(Sel::Actor(new));
                     }
+                    let tip = "Keep it in My library, with its sprite and scripts, to place in any game of yours";
+                    if crate::theme::icon_button_tip(ui, crate::icons::BOOKS, "Save to My library", tip).clicked() {
+                        st.save_actor = Some(id.clone());
+                    }
                 });
             });
+            // An actor that only stands there could be a prop, its slot freed.
+            if crate::props::prop_blockers(p, scene, &id).is_empty() {
+                let still = crate::props::would_be_still(p, scene, &id);
+                ui.horizontal_wrapped(|ui| {
+                    let tip = if still {
+                        "A prop in its place, drawn into the background: it frees one of the scene's 16 actor slots"
+                    } else {
+                        "A prop in its place. It plays its animation, so it still takes a slot, as an animated area"
+                    };
+                    if ui.button("Make it a prop").on_hover_text(tip).clicked()
+                        && let Ok((q, new)) = crate::props::from_actor(p, &sid, &id)
+                    {
+                        h.apply(q, None);
+                        st.sel = Some(Sel::Prop(new));
+                    }
+                    if still {
+                        ui.weak("Nothing runs on it and it doesn't move: as a prop it would free an actor slot.");
+                    }
+                });
+            }
             crate::theme::section(ui, "Actor", true, |ui| {
                 let mut name = a["name"].as_str().unwrap_or("").to_owned();
                 let nr = crate::theme::row(ui, "Name", |ui| ui.add(TextEdit::singleline(&mut name).desired_width(f32::INFINITY)));
@@ -1037,6 +1579,9 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                 let mut visible = a["visible"].as_bool().unwrap_or(true);
                 if ui.checkbox(&mut visible, "Visible").changed() {
                     set(h, "visible", &|a| a["visible"] = visible.into());
+                }
+                if let Some(d) = depth_row(ui, ("actor-depth", &id), a, crate::depth::Depth::Feet, scene) {
+                    set(h, "depth", &|a| set_depth(a, d, crate::depth::Depth::Feet));
                 }
                 if scene["type"] == "platformer" {
                     let mut stomp = a["stompable"] == true;
@@ -1103,6 +1648,60 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     } else if scene["type"] == "platformer" {
                         ui.weak("In a platformer it walks left and right, and falls.");
                     }
+                    if mv == "flee" {
+                        ui.weak("It stands until the player is within 48 pixels, and runs until they aren't. For another distance, choose Stays put here and Runs away under Noticing the player, below.");
+                    }
+                    if mv == "patrol" {
+                        let mut between = a["movement"]["range"].is_i64();
+                        if ui
+                            .checkbox(&mut between, "Between two points")
+                            .on_hover_text("It walks from where it stands to a point the way it faces, and back. Without this, only walls (and ledges) turn it back.")
+                            .changed()
+                        {
+                            set(h, "range", &|a| {
+                                if between {
+                                    a["movement"]["range"] = 32.into();
+                                } else if let Some(m) = a["movement"].as_object_mut() {
+                                    m.remove("range");
+                                }
+                            });
+                        }
+                        if between {
+                            let mut w = a["movement"]["range"].as_i64().unwrap_or(32);
+                            let lw = ui.label("Distance (pixels the way it faces)").id;
+                            if ui.add(DragValue::new(&mut w).range(1..=255)).labelled_by(lw).changed() {
+                                set(h, "range", &|a| a["movement"]["range"] = w.into());
+                            }
+                            ui.weak("Drag the far point on the scene to move it. A wall on the way still turns it back.");
+                        }
+                    }
+                    if mv == "path" {
+                        let n = model::path_points(a).len();
+                        ui.horizontal(|ui| {
+                            ui.label(format!("{n} point{} after its start", if n == 1 { "" } else { "s" }));
+                            if ui.add_enabled(n < gc_studio::project::MAX_PATH_POINTS, egui::Button::new("Add a point")).clicked() {
+                                set(h, "path", &|a| model::add_path_point(a));
+                            }
+                            if ui.add_enabled(n > 1, egui::Button::new("Remove the last")).clicked() {
+                                set(h, "path", &|a| model::remove_path_point(a));
+                            }
+                        });
+                        let mut round = a["movement"]["loop"] == true;
+                        if ui
+                            .checkbox(&mut round, "Round: from the last point straight back to its start")
+                            .on_hover_text("Off: back the way it came, through the points in turn.")
+                            .changed()
+                        {
+                            set(h, "loop", &|a| {
+                                if round {
+                                    a["movement"]["loop"] = true.into();
+                                } else if let Some(m) = a["movement"].as_object_mut() {
+                                    m.remove("loop");
+                                }
+                            });
+                        }
+                        ui.weak("Drag the numbered points on the scene. A point it can't reach (a wall in the way), it goes on to the next.");
+                    }
                 }
                 let group = a["collisionGroup"].as_str().map(str::to_owned);
                 crate::theme::row(ui, "Group", |ui| ComboBox::from_id_salt("actor-group").selected_text(group.as_deref().map_or("none".into(), |g| format!("group {g}"))).show_ui(ui, |ui| {
@@ -1122,6 +1721,96 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                 .on_hover_text("Its group, for what it hits: a player or actor whose \"When hit\" lists the group is hit by it");
                 if let Some(v) = script_ui::groups_form(ui, "\"When hit\" runs when it is touched by:", &a["hitBy"], &["player"], &script_ui::GROUP_NAMES) {
                     set(h, "hitBy", &|a| a["hitBy"] = v.clone());
+                }
+            });
+            crate::theme::section(ui, "Noticing the player", true, |ui| {
+                let mut on = a["notice"].is_object();
+                if ui
+                    .checkbox(&mut on, "It notices the player when they come close")
+                    .on_hover_text("Then it moves another way (chases them, runs away...) and runs \"when it notices the player\" (Scripts, below)")
+                    .changed()
+                {
+                    set(h, "notice", &|a| {
+                        if on {
+                            a["notice"] = serde_json::json!({ "distance": 32, "movement": "follow" });
+                        } else if let Some(o) = a.as_object_mut() {
+                            o.remove("notice");
+                            if let Some(s) = o.get_mut("scripts").and_then(|s| s.as_object_mut()) {
+                                s.remove("notice");
+                            }
+                        }
+                    });
+                }
+                if on {
+                    let n = &a["notice"];
+                    let mv = a["movement"]["type"].as_str().unwrap_or("static");
+                    let mut d = n["distance"].as_i64().unwrap_or(32);
+                    crate::theme::row(ui, "Within", |ui| {
+                        let r = ui.add(DragValue::new(&mut d).range(1..=255).suffix(" pixels"));
+                        if r.changed() {
+                            set(h, "notice.distance", &|a| a["notice"]["distance"] = d.into());
+                        }
+                        r
+                    })
+                    .on_hover_text("The gap between its hitbox and the player's, across and up or down. The box on the scene shows it.");
+                    let then = n["movement"].as_str().unwrap_or("follow").to_owned();
+                    let shown = NOTICE_MOVES.iter().find(|m| m.0 == then).map_or(then.as_str(), |m| m.1).to_owned();
+                    crate::theme::row(ui, "Then it", |ui| {
+                        ComboBox::from_id_salt("actor-notice-move").width(ui.available_width().min(260.0)).truncate().selected_text(shown).show_ui(ui, |ui| {
+                            // On a path it can't wander or patrol: they'd lose its place on it.
+                            for (ty, label) in NOTICE_MOVES.into_iter().filter(|m| mv != "path" || !matches!(m.0, "wander" | "patrol")) {
+                                if ui.selectable_label(ty == then, label).clicked() && ty != then {
+                                    set(h, "notice.movement", &|a| a["notice"]["movement"] = ty.into());
+                                }
+                            }
+                        }).response
+                    });
+                    for (key, label, default, tip) in [
+                        ("ahead", "Only sees what's in front of it", false, "It notices the player only the way it faces: walk up behind it unseen."),
+                        ("faster", "Twice as fast once it has seen them", false, "Its speed doubles while it has noticed the player."),
+                        ("returns", "Gives up when they get away, and goes back", true, "Once the player is 16 pixels further away than it notices, it walks back to where it saw them and moves as before. Off: once it has seen them, for good."),
+                    ] {
+                        let mut v = n[key].as_bool().unwrap_or(default);
+                        if ui.checkbox(&mut v, label).on_hover_text(tip).changed() {
+                            set(h, &format!("notice.{key}"), &|a| {
+                                if v == default {
+                                    if let Some(o) = a["notice"].as_object_mut() {
+                                        o.remove(key);
+                                    }
+                                } else {
+                                    a["notice"][key] = v.into();
+                                }
+                            });
+                        }
+                    }
+                    if mv == "path" && matches!(then.as_str(), "wander" | "patrol") {
+                        ui.colored_label(ui.visuals().error_fg_color, "An actor on a path can't wander or patrol when it notices the player.");
+                    }
+                    let mut tires = n["giveUp"].is_i64();
+                    if ui
+                        .checkbox(&mut tires, "Gives up after a while")
+                        .on_hover_text("However close the player stays, it goes back after this long, and doesn't notice them again until they've gone and come back.")
+                        .changed()
+                    {
+                        set(h, "notice.giveUp", &|a| {
+                            if tires {
+                                a["notice"]["giveUp"] = 5.into();
+                            } else if let Some(o) = a["notice"].as_object_mut() {
+                                o.remove("giveUp");
+                            }
+                        });
+                    }
+                    if tires {
+                        let mut t = n["giveUp"].as_i64().unwrap_or(5);
+                        crate::theme::row(ui, "After", |ui| {
+                            let r = ui.add(DragValue::new(&mut t).range(1..=60).suffix(" seconds"));
+                            if r.changed() {
+                                set(h, "notice.giveUp", &|a| a["notice"]["giveUp"] = t.into());
+                            }
+                            r
+                        });
+                    }
+                    ui.weak("\"When it notices the player\" (Scripts, below) runs each time it does: a sound, a word, anything.");
                 }
             });
             crate::theme::section(ui, "Talking", true, |ui| {
@@ -1173,6 +1862,9 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             let mut slots = ACTOR_SLOTS.to_vec();
             if a["stompable"] == true {
                 slots.push(STOMPED_SLOT);
+            }
+            if a["notice"].is_object() {
+                slots.push(NOTICE_SLOT);
             }
             crate::theme::section(ui, "Scripts", true, |ui| script_ui::slots(ui, h, su, path, &format!("/actors/{id}"), &slots, &at(Some(&id))));
         }
@@ -1360,12 +2052,38 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     set(h, "y", &|a| a["y"] = v.into());
                 }
             });
+            if let Some(d) = depth_row(ui, ("area-depth", &id), a, crate::depth::Depth::Behind, scene) {
+                set(h, "depth", &|a| set_depth(a, d, crate::depth::Depth::Behind));
+            }
             ui.weak("It plays its animation over and over, facing down, in this scene only: drag it to move it. It isn't solid, and takes one of the scene's actor slots.");
             ui.separator();
             if crate::theme::danger(ui, "Delete area").clicked() {
                 remove_selected(h, st);
             }
         }
+        Some(Sel::Object(id)) if crate::objects::get(p, &id).is_some() => match crate::objects::inspector(ui, h, su, &id) {
+            Some(crate::objects::Asked::Deleted) => st.sel = None,
+            Some(crate::objects::Asked::MovedTo(to)) => st.follow = Some((to, id)),
+            None => {}
+        },
+        Some(Sel::Collectable(id)) if crate::collectables::get(scene, &id).is_some() => {
+            if let Some(crate::collectables::Asked::Deleted) = crate::collectables::inspector(ui, h, su, &sid, &id) {
+                st.sel = None;
+            }
+        }
+        Some(Sel::Prop(id)) if crate::props::get(scene, &id).is_some() => {
+            match crate::props_ui::inspector(ui, h, p, &sid, scene, &id) {
+                Some(crate::props_ui::Then::Select(new)) => st.sel = Some(Sel::Prop(new)),
+                Some(crate::props_ui::Then::Deselect) => st.sel = None,
+                Some(crate::props_ui::Then::Actor(new)) => st.sel = Some(Sel::Actor(new)),
+                None => {}
+            }
+            if st.tool == Tool::Props {
+                ui.separator();
+                crate::props_ui::palette(ui, images, p, sprites, &mut st.props);
+            }
+        }
+        _ if st.tool == Tool::Props => crate::props_ui::palette(ui, images, p, sprites, &mut st.props),
         Some(Sel::Arrival { from, trigger }) => {
             let Some(a) = model::arrivals(p, &sid).into_iter().find(|a| a.from == from && a.trigger == trigger) else {
                 st.sel = None;
@@ -1441,12 +2159,38 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| kits_menu(ui, h, p, &sid, scene, &kind));
                 }
             });
+            if crate::shelf::on_shelf(p, &sid) {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(crate::theme::icon(crate::icons::SHELF));
+                    ui.label("On the shelf: not in the game yet. A door to it, or Add to game, puts it in.");
+                    if ui.button("Add to game").clicked() {
+                        h.apply(crate::shelf::add_to_game(p, &sid), None);
+                    }
+                });
+            }
+            if let Some(c) = crate::props_ui::cost(p, scene) {
+                ui.weak(c);
+            }
             crate::theme::section(ui, "Scene", true, |ui| {
                 let mut name = scene["name"].as_str().unwrap_or("").to_owned();
                 let nr = crate::theme::row(ui, "Name", |ui| ui.add(TextEdit::singleline(&mut name).desired_width(f32::INFINITY)));
                 crate::keys::rename_target(&nr, 0);
                 if nr.changed() {
                     h.apply(model::update_scene(p, &sid, |s| s["name"] = name.clone().into()), Some(&format!("scene:{sid}:name")));
+                }
+                // showName: true (or a row and ink, kept as they are when ticked again).
+                let mut show = scene["showName"].as_bool().unwrap_or(scene["showName"].is_object());
+                let tip = "The scene's name is printed centred on the screen's bottom row as the scene starts, before On entering the scene, in a box so it reads over any picture: a room's name in an adventure. It must fit a line (31 characters).";
+                if ui.checkbox(&mut show, "Show its name at the bottom").on_hover_text(tip).changed() {
+                    h.apply(
+                        model::update_scene(p, &sid, |s| match s.as_object_mut() {
+                            Some(o) if !show => {
+                                o.remove("showName");
+                            }
+                            _ => s["showName"] = true.into(),
+                        }),
+                        None,
+                    );
                 }
                 let bgs = model::backgrounds(p);
                 let cur = scene["background"].as_str().unwrap_or("").to_owned();
@@ -1493,6 +2237,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                         })
                         .response
                 });
+                hud_row(ui, h, p, &sid, scene, st);
                 let count = |k: &str| scene[k].as_object().map_or(0, |o| o.len());
                 // In words a newcomer has: doors apart from other triggers, touch regions only
                 // where there are any (or the scene is point and click).
@@ -1544,6 +2289,46 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
     None
 }
 
+/// A HUD's band (rows `y0` to `y0 + ht` of `pens`), drawn as a strip above or below the scene
+/// canvas: the world is drawn beside the band, never under it.
+fn hud_strip(ui: &mut Ui, images: &mut Images, pens: &gc_studio::image::Pens, y0: usize, ht: usize, z: f32) {
+    let strip = pens.crop(0, y0, 200, ht);
+    let (area, r) = ui.allocate_exact_size(vec2(200.0 * z, ht as f32 * z), Sense::hover());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "The HUD's band"));
+    let tex = images.texture(ui.ctx(), &format!("scene-hud-band:{y0}"), crate::images::hash_pens(&strip), || color_image(&strip, (0, 0, 200, ht), false, false));
+    ui.painter_at(area).image(tex.id(), area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    crate::theme::hint(r, "The HUD's band: the screen's rows the world isn't drawn in (open Edit the HUD beside to change it)");
+}
+
+/// The scene's HUD: the game's, none or its own, and Edit the HUD to open it.
+fn hud_row(ui: &mut Ui, h: &mut History, p: &Project, sid: &str, scene: &Value, st: &mut SceneUi) {
+    use crate::hud::{self, Choice};
+    let c = hud::choice(scene);
+    let names = [(Choice::Game, "The game's"), (Choice::None, "None"), (Choice::Own, "Its own")];
+    crate::theme::row(ui, "HUD", |ui| {
+        ui.horizontal(|ui| {
+            ComboBox::from_id_salt("scene-hud")
+                .selected_text(names.iter().find(|n| n.0 == c).map_or("", |n| n.1))
+                .show_ui(ui, |ui| {
+                    for (k, label) in names {
+                        if ui.selectable_label(k == c, label).clicked() && k != c {
+                            h.apply(hud::set_choice(p, sid, k), None);
+                        }
+                    }
+                })
+                .response
+                .on_hover_text("The game's HUD (if it shows on scenes of this type), none, or a HUD of this scene's own: a room's name, a boss's health");
+            if c != Choice::None && ui.button("Edit the HUD").clicked() {
+                st.open_hud = Some((c == Choice::Own).then(|| sid.to_owned()));
+            }
+        })
+        .response
+    });
+    if c == Choice::Game && hud::of_scene(p, scene).is_none() && model::project_json(p)["hud"].is_object() {
+        ui.weak("The game's HUD isn't shown on scenes of this type (the HUD view's types).");
+    }
+}
+
 /// Scene kinds (scene.schema.json, type), as the inspector names them.
 const KINDS: [(&str, &str); 4] = [
     ("topdown", "Walk around: the player moves with the D-pad"),
@@ -1553,24 +2338,28 @@ const KINDS: [(&str, &str); 4] = [
 ];
 
 /// A kit: what it adds, its icon, a line about it and the whole story (its tooltip).
-struct Kit {
-    name: &'static str,
-    glyph: &'static str,
-    line: &'static str,
-    about: &'static str,
+pub struct Kit {
+    pub name: &'static str,
+    pub glyph: &'static str,
+    pub line: &'static str,
+    pub about: &'static str,
 }
 
 /// The kits of the Add to the scene menu: pieces made of ordinary events and scripts.
 fn kits(kind: &str) -> Vec<Kit> {
     let mut out = vec![
         Kit { name: "Pause menu", glyph: crate::icons::PAUSE_MENU, line: "Pause shows Resume, Restart level and Quit to title", about: "Pause opens a menu over the scene, with everything held still: Resume, Restart level and Quit to title. It goes in On entering the scene." },
-        Kit { name: "Lives", glyph: crate::icons::LIVES, line: "Lives on the screen, lost on a hit, then Game over", about: "LIVES and the number at the top left; a hit calls the script Lose a life, which takes one and flashes the player (nothing takes another for a second), and at none goes to a Game over card, then the start. Makes the lives and the card if the game has none." },
-        Kit { name: "Coin", glyph: crate::icons::COIN, line: "A coin to collect, counted on the screen", about: "A coin to collect: touching it calls the script Collect a coin, which counts it and prints COINS n at the top right, with a life every 100 in a game with lives. Click again for another, or select one and Duplicate it; drag each where you want it." },
-        Kit { name: "Checkpoint", glyph: crate::icons::CHECKPOINT, line: "Where the player comes back after a pit", about: "A trigger: entering it makes that the place the player comes back to after a pit. Drag it where you want it." },
+        Kit { name: "Lives", glyph: crate::icons::LIVES, line: "Hearts in the HUD, lost on a hit, then Game over", about: "Hearts for the lives in the game's HUD (a band at the top, made if the game has none); a hit calls the script Lose a life, which takes one and flashes the player (nothing takes another for a second), and at none goes to a Game over card, then the start. Makes the lives and the card if the game has none." },
+        Kit { name: "Coin", glyph: crate::icons::COIN, line: "A coin to collect, counted in the HUD", about: "A coin to collect: touching it counts it, shown by a coin and the count at the right of the game's HUD, with a life every 100 in a game with lives. Coins come back each time the scene starts; Game settings' Collectables changes what one does. Click again for another; drag each where you want it." },
+        Kit { name: "Checkpoint", glyph: crate::icons::CHECKPOINT, line: "Where the player comes back after a pit or hazard", about: "A trigger: entering it makes that the place the player comes back to after a pit or a hazard. Drag it where you want it." },
     ];
     if kind == "topdown" || kind == "platformer" {
+        out.insert(2, Kit { name: "Energy", glyph: crate::icons::ENERGY, line: "An energy bar in the HUD, lost on a hit, instead of lives", about: "An energy bar in the game's HUD (a band at the top, made if the game has none), 100 to start; a hit calls the script Lose energy, which takes 25 and flashes the player (nothing takes more for a second), and at none goes to a Game over card, then the start. A game has lives or energy. Makes the energy and the card if the game has none." });
+        out.push(Kit { name: "Hazard", glyph: crate::icons::HAZARD, line: "Spikes, fire or water: touching it puts the player back", about: "A trigger to drag and size over something deadly: touching it puts the player back where it came into the scene (or at the last checkpoint), and takes a life, or energy, in a game that counts them." });
+    }
+    if kind == "topdown" || kind == "platformer" {
         out.splice(0..0, [
-            Kit { name: "Character", glyph: crate::icons::PERSON, line: "Someone who talks when the player talks to them", about: "A character with a sprite of the game's, who says Hello! when the player walks up and presses A. Change what they say, and their sprite, in the inspector. Drag them where you want them." },
+            Kit { name: "Character", glyph: crate::icons::PERSON, line: "Someone the player can talk to", about: "A character with a sprite of the game's, who says Hello! when the player walks up and presses A. Change what they say, and their sprite, in the inspector. Drag them where you want them." },
             Kit { name: "Door", glyph: crate::icons::DOOR, line: "A way to another scene", about: "A door: walking into it goes to another scene (the first other one; change it in the inspector), arriving by a door there if it has one. Drag it where you want it." },
         ]);
     }
@@ -1578,7 +2367,7 @@ fn kits(kind: &str) -> Vec<Kit> {
         out.extend([
             Kit { name: "Sword", glyph: crate::icons::SWORD, line: "B swings a sword that hurts enemies", about: "B swings a sword: the script Swing the sword sends a slash the way the player faces. Enemies are hurt by it; the player is hurt by enemies only." },
             Kit { name: "Enemy", glyph: crate::icons::ENEMY, line: "A wandering slime with 3 health", about: "A slime that wanders, with 3 health: each slash of the sword takes one, and at none it goes. Its touch takes a life (the scene gets lives if it has none). Drag it where you want it." },
-            Kit { name: "Key", glyph: crate::icons::KEY, line: "A key to pick up, for a locked door", about: "A key to pick up: KEYS and the number on the second row. Each opens one locked door. Drag it where you want it." },
+            Kit { name: "Key", glyph: crate::icons::KEY, line: "A key to pick up, for a locked door", about: "A key to pick up, shown by a key and the count in the game's HUD. Each opens one locked door. Drag it where you want it." },
             Kit { name: "Locked door", glyph: crate::icons::LOCK, line: "A door that needs a key", about: "A door that blocks the way until the player walks into it with a key, which it uses. Without one it says it's locked. Drag it where you want it." },
             Kit { name: "Heart", glyph: crate::icons::HEART, line: "Gives back a life", about: "A heart to pick up: it gives back a life, up to as many as the game starts with (the scene gets lives if it has none). Drag it where you want it." },
         ]);
@@ -1589,39 +2378,24 @@ fn kits(kind: &str) -> Vec<Kit> {
     out
 }
 
+/// The kits that put an actor in the scene: the ones Place an actor offers too. (Not Coin:
+/// a coin is a collectable, listed under the sidebar's Collectables, not an actor.)
+pub const ACTOR_KITS: [&str; 5] = ["Character", "Enemy", "Key", "Locked door", "Heart"];
+
+/// The actor kits for a scene of `kind`, in the menu's order.
+pub fn actor_kits(kind: &str) -> Vec<Kit> {
+    kits(kind).into_iter().filter(|k| ACTOR_KITS.contains(&k.name)).collect()
+}
+
+pub use crate::template::{apply_kit, kit_has};
+
 /// Add to the scene: the kits, each with its icon and a line, greyed when the scene has it.
 fn kits_menu(ui: &mut Ui, h: &mut History, p: &Project, sid: &str, scene: &Value, kind: &str) {
     let m = ui.menu_button((crate::theme::icon(crate::icons::PLUS), "Add to the scene"), |ui| {
         ui.set_width(330.0);
         for k in kits(kind) {
-            let has = match k.name {
-                "Pause menu" => crate::template::has_pause_menu(scene).then_some("The scene has one: Pause is attached in On entering the scene."),
-                "Lives" => crate::template::has_lives(p, scene).then_some("The scene has them: When the player is hit calls Lose a life."),
-                "Sword" => crate::template::has_sword(p, scene).then_some("The scene has one: B is attached in On entering the scene."),
-                "Pit" => crate::template::has_pit(scene).then_some("The scene has one: the Pit trigger along its bottom."),
-                "Character" => model::sprites(p).iter().all(crate::areas::is_area).then_some("Add a sprite first: a character needs one."),
-                _ => None,
-            };
-            if kit_row(ui, &k, has).clicked() {
-                let (x, y) = model::free_spot(p, sid);
-                let q = match k.name {
-                    "Character" => match crate::template::add_character(p, sid, x, y) {
-                        Some((q, _)) => q,
-                        None => p.clone(), // no sprite: greyed, so not reached
-                    },
-                    "Door" => crate::template::add_door(p, sid, x - 8, y - 24).0,
-                    "Pause menu" => crate::template::add_pause_menu(p, sid),
-                    "Lives" => crate::template::add_lives(p, sid),
-                    "Coin" => crate::template::add_coin(p, sid, x, y),
-                    "Checkpoint" => crate::template::add_checkpoint(p, sid, x - 8, y - 24),
-                    "Sword" => crate::template::add_sword(p, sid),
-                    "Enemy" => crate::template::add_enemy(p, sid, x, y),
-                    "Key" => crate::template::add_key(p, sid, x, y),
-                    "Locked door" => crate::template::add_locked_door(p, sid, x, y),
-                    "Heart" => crate::template::add_heart(p, sid, x, y),
-                    _ => crate::template::add_pit(p, sid),
-                };
-                h.apply(q, None);
+            if kit_row(ui, &k, kit_has(p, scene, k.name)).clicked() {
+                h.apply(apply_kit(p, sid, k.name), None);
                 ui.close();
             }
         }
@@ -1631,7 +2405,7 @@ fn kits_menu(ui: &mut Ui, h: &mut History, p: &Project, sid: &str, scene: &Value
 }
 
 /// A kit in the menu: its icon, its name and its line; `has` says why it's greyed.
-fn kit_row(ui: &mut Ui, k: &Kit, has: Option<&str>) -> egui::Response {
+pub fn kit_row(ui: &mut Ui, k: &Kit, has: Option<&str>) -> egui::Response {
     let pal = crate::theme::palette(ui);
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), if has.is_some() { Sense::hover() } else { Sense::click() });
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, has.is_none(), k.name));
@@ -1643,7 +2417,9 @@ fn kit_row(ui: &mut Ui, k: &Kit, has: Option<&str>) -> egui::Response {
     ui.painter().text(rect.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, k.glyph, icon, if has.is_some() { weak } else { pal.accent });
     let semibold = FontId::new(crate::theme::size::BODY, egui::FontFamily::Name(crate::theme::SEMIBOLD.into()));
     ui.painter().text(rect.left_top() + vec2(38.0, 3.0), Align2::LEFT_TOP, k.name, semibold, text);
-    ui.painter().text(rect.left_top() + vec2(38.0, 20.0), Align2::LEFT_TOP, k.line, FontId::proportional(crate::theme::size::SMALL), weak);
+    let small = FontId::proportional(crate::theme::size::SMALL);
+    let line = crate::picker::fit(ui, k.line, rect.width() - 42.0, &small);
+    ui.painter().text(rect.left_top() + vec2(38.0, 20.0), Align2::LEFT_TOP, line, small, weak);
     match has {
         Some(why) => r.on_hover_text(why),
         None => r.on_hover_text(k.about),
@@ -1685,6 +2461,6 @@ pub fn menu_layout(e: &Value) -> Option<(gc_studio::script::MenuLayout, Vec<Stri
     }
     let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
     let column = e["column"].as_u64().map(|c| c as usize);
-    let m = gc_studio::script::menu_place(&refs, column, e["row"].as_u64().unwrap_or(0) as usize, e["columns"].as_i64() == Some(2), e["spacing"].as_i64().unwrap_or(1) as usize).ok()?;
+    let m = gc_studio::script::menu_place_boxed(&refs, column, e["row"].as_u64().unwrap_or(0) as usize, e["columns"].as_i64() == Some(2), e["spacing"].as_i64().unwrap_or(1) as usize, e["box"] == true).ok()?;
     Some((m, texts))
 }

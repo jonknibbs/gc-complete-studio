@@ -73,8 +73,9 @@ OP_APAL = 51                    ; actor, DMPL, ticks: draw it with that pen map 
                                 ; from now on; else a flash for that many ticks)
 OP_AWAITSIG = 52                ; actor, signal: wait until its animation sends the signal
 OP_AEND = 53                    ; actor, script (word): its animation-end script (0: none)
-OP_AMOVET = 54                  ; actor, type, speed (word), width: how it moves itself
-                                ; (MOVE_*; width: a zigzag's sway)
+OP_AMOVET = 54                  ; actor, type, speed (word; 0: as it was), width: how it moves
+                                ; itself (MOVE_*; width: a zigzag's sway, a patrol's or a
+                                ; platform's range)
 OP_ASPEED = 55                  ; actor, speed (word): pixels a tick, 8.8 (the player's too)
 OP_AHIT = 56                    ; actor, group, hit-by groups, script (word), stomped script
                                 ; (word): its collision group, what starts its hit script,
@@ -101,13 +102,47 @@ OP_MENU = 68                    ; actor, count, column, column 2, row, flags (MN
                                 ; the options shown (bit n: option n); push the option picked
 OP_LEVEL = 69                   ; pop n: go to level n (cur_level = n) or, if n is 0 or past the
                                 ; last, to the scene after the last (cur_level = 0)
-VM_OP_COUNT = 70
+OP_OBJAT = 70                   ; object, room, cell x, cell y: the object goes there (room
+                                ; OB_GONE: out of the world; save.s, ob_at)
+OP_OBJWHERE = 71                ; object: push its room (a scene's index, OB_CARRIED, OB_GONE)
+OP_OBJNEAR = 72                 ; object, pixels: push 1 if it's in this scene within that many
+                                ; pixels of the player, else 0
+OP_OBJRESET = 73                ; every object back at its home
+OP_OBJDROP = 74                 ; object ($FF: the one last picked in the inventory): put it
+                                ; where the player stands; push 1, or 0 if no slot is free
+OP_INVMENU = 75                 ; actor, column, column 2, row, flags, cancel: MENU of the
+                                ; objects carried (save.s, iv_menu); push the option picked
+OP_INV = 76                     ; what: push 0 the objects carried, 1 the one last picked
+OP_INVPICK = 77                 ; pop the inventory menu's pick: the object last picked
+OP_USEON = 78                   ; kind, n: push 1 if the player faces actor n (kind 0, as
+                                ; talking needs) or stands in trigger n (kind 1), else 0
+OP_TAP = 79                     ; what the last tap was on (save.s, ob_tap: tap_res, tap_actor);
+                                ; an actor: the player turns to face it
+OP_TALK = 80                    ; the actor TAP found starts its talk script, as the talk button
+                                ; starts it
+OP_HUDSHOW = 81                 ; element: show the HUD's elements with that id (hud_ids), or
+                                ;   with $FF the whole HUD (hud.s, hud_vis)
+OP_HUDHIDE = 82                 ; element: hide them, or the whole HUD
+OP_ASENSE = 83                  ; actor, distance, flags (S_AHEAD, S_RETURN, S_FASTER), type,
+                                ;   give up (S_BEAT + 1 ticks; 0: never), script (word): it
+                                ;   notices the player within distance pixels (0: never), then
+                                ;   moves by type and starts the script
+OP_APATH = 84                   ; actor, point (word): where its path (MOVE_PATH) starts
+OP_ANEAR = 85                   ; actor, pixels, flags (S_AHEAD) -> 1 if the player is within
+                                ;   pixels of it (in front of it with S_AHEAD), else 0
+OP_LINK = 86                    ; which (0 open, then the scene if lost (word); 1 wait while
+                                ; searching; 2 close): link play (link.s, lk_op), with LINK
+VM_OP_COUNT = 86 + LINK         ; LINK only with link play
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
 ENGINE_TICK = 2                 ; ticks since power-on
 ENGINE_SCENE = 3                ; the scene playing (its word)
 ENGINE_CHOICE = 4               ; the option last picked in a choice
 ENGINE_LEVEL = 5                ; the level playing (1-based; 0 before any or after the last)
+ENGINE_ROOM = 6                 ; the scene playing's index, the room objects name
+ENGINE_HELD = 7                 ; 1 while the stylus is held, else 0
+ENGINE_TAP = 8                  ; what the last TAP found (tap_res)
+ENGINE_LINK = 9                 ; the link's state (lk_state, LK_*), with LINK
 
 ; ALU operations (OP_ALU operand). Comparisons are signed and push 1 or 0. Division
 ; truncates towards zero and the remainder takes the dividend's sign (x / 0 = 0,
@@ -325,7 +360,12 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_music, op_sfx, op_pwshow, op_pwenter, op_aanim, op_arelease, op_apal
         .dw op_awaitsig, op_aend, op_amovet, op_aspeed, op_ahit, op_alaunch, op_aremove
         .dw op_texttop, op_choiceg, op_number, op_attach, op_detach, op_trans, op_shake
-        .dw op_print, op_cleartxt, op_menu, op_level
+        .dw op_print, op_cleartxt, op_menu, op_level, op_objat, op_objwhere, op_objnear
+        .dw op_objreset, op_objdrop, op_invmenu, op_inv, op_invpick, op_useon, op_tap
+        .dw op_talk, op_hudshow, op_hudhide, op_asense, op_apath, op_anear
+        .if LINK
+        .dw op_link
+        .endif
 
 ; rr10 = the actor named by the byte operand at the PC (SELF: the owner, or the player).
 vm_actor:
@@ -988,6 +1028,11 @@ op_starta:
 op_engine:
         mov r4, (rr12)+
         clr r0
+        .if LINK
+        mov r1, lk_state
+        cmp r4, #ENGINE_LINK
+        jmp z, push_next
+        .endif
         mov r1, touch_col
         cmp r4, #ENGINE_TOUCH_COL
         jmp z, push_next
@@ -997,6 +1042,20 @@ op_engine:
         mov r1, last_choice
         cmp r4, #ENGINE_CHOICE
         jmp z, push_next
+        mov r1, cur_room
+        cmp r4, #ENGINE_ROOM
+        jmp z, push_next
+        mov r1, tap_res
+        cmp r4, #ENGINE_TAP
+        jmp z, push_next
+        cmp r4, #ENGINE_HELD
+        br nz, .scene
+        clr r1
+        mov r2, pad2
+        bbc r2, #PAD2_TAP, .up
+        inc r1
+.up:    jmp push_next
+.scene:
         movw rr0, cur_scene
         cmp r4, #ENGINE_SCENE
         jmp z, push_next
@@ -1120,20 +1179,6 @@ op_aend:
         call vm_actor
         call vm_word
         movw A_ENDSCR(rr10), rr0
-        jmp vm_next
-
-op_amovet:
-        call vm_actor
-        mov r0, (rr12)+
-        mov A_MOVE(rr10), r0
-        call vm_word
-        movw A_SPEED(rr10), rr0
-        mov r0, (rr12)+         ; zigzag: the sway's width
-        mov A_LIFE(rr10), r0
-        clr r0
-        mov A_MTIMER(rr10), r0  ; a wanderer chooses at once
-        mov r0, #$FF            ; standing until it first steps
-        mov A_MDIR(rr10), r0
         jmp vm_next
 
 op_aspeed:

@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/hud/hud_gem",
+  "name": "HUD gem",
+  "kind": "sprite",
+  "category": "hud",
+  "tags": [
+    "platformer",
+    "top-down"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "hud_gem.png": "sprites/hud_gem.png",
+    "hud_gem.json": "sprites/hud_gem.json"
+  }
+}

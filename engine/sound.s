@@ -343,6 +343,15 @@ SMP_RAMP = 4                    ; DAC steps a sample while ramping
 
 ; Play the sample whose header is at rr8.
 smp_start:
+        .if LINK
+        mov r0, lk_state        ; the link has Timer0 (searching or linked): samples are silent
+        cmp r0, #LK_SEARCH
+        br c, .go
+        cmp r0, #LK_LOST
+        br nc, .go              ; (and LK_DESYNC)
+        ret
+.go:
+        .endif
         mov TM0C, #0
         clr r0
         mov smp_state, r0

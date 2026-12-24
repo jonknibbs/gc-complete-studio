@@ -70,6 +70,10 @@ fn the_library_validates() {
         if a["id"] != rel.as_str() {
             failures.push(format!("{rel}/asset.json: its id is {}, not its folder", a["id"]));
         }
+        // The schema lets My library leave these out; the studio's library always gives them.
+        if !a["credit"].is_string() || a["licence"] != "CC0-1.0" {
+            failures.push(format!("{rel}/asset.json: a credit and the CC0-1.0 licence"));
+        }
         let mut on_disk: Vec<String> = std::fs::read_dir(dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -114,6 +118,19 @@ fn broken_copies_are_rejected() {
     let house = "scenes/house.json";
     let cases: Vec<(&str, Value)> = vec![
         ("unknown event type", broken(house, |d| push(d, TALK, json!({ "id": "x", "type": "actor.fly" })))),
+        ("object move without a scene", broken(house, |d| push(d, TALK, json!({ "id": "x", "type": "object.move", "object": "o_torch", "x": 1, "y": 1 })))),
+        (
+            "object condition both in and near",
+            broken(house, |d| {
+                push(d, TALK, json!({ "id": "x", "type": "var.set", "var": "v_coins", "value": { "object": "o_torch", "in": "here", "near": 8 } }))
+            }),
+        ),
+        (
+            "object use that ends neither kept, taken nor swapped",
+            broken("project.json", |d| {
+                set(d, "/objects/o_torch", "uses", json!([{ "on": "anywhere", "then": "eat" }]))
+            }),
+        ),
         ("event missing a field", broken(house, |d| push(d, TALK, json!({ "id": "x", "type": "var.set", "var": "v_coins" })))),
         (
             "event with a stray field",
@@ -185,8 +202,61 @@ fn broken_copies_are_rejected() {
             }),
         ),
         ("path escaping the project", broken("backgrounds/house.json", |d| set(d, "", "source", json!("../house.png")))),
+        ("no layers", broken("backgrounds/house.json", |d| set(d, "", "layers", json!([])))),
+        ("layer without a name", broken("backgrounds/house.json", |d| remove(d, "/layers/1", "name"))),
+        ("layer with a picture and stamps", broken("backgrounds/house.json", |d| set(d, "/layers/1", "stamps", json!([])))),
+        ("layer with neither", broken("backgrounds/house.json", |d| remove(d, "/layers/1", "picture"))),
+        ("stamp layer with import settings", broken("backgrounds/house.json", |d| set(d, "/layers/2", "import", json!({})))),
+        ("placed stamp without a place", broken("backgrounds/house.json", |d| remove(d, "/layers/2/stamps/0", "x"))),
+        ("placed stamp not a PNG", broken("backgrounds/house.json", |d| set(d, "/layers/2/stamps/0", "stamp", json!("stamps/table.aseprite")))),
+        ("wall stamp without a name", broken("walls/doorway.json", |d| remove(d, "", "name"))),
+        ("wall stamp with no rows", broken("walls/doorway.json", |d| set(d, "", "walls", json!([])))),
+        ("wall stamp with a letter in a row", broken("walls/doorway.json", |d| set(d, "", "walls", json!(["#x#"])))),
     ];
     let schemas = Schemas::load();
     let accepted: Vec<&str> = cases.iter().filter(|(_, doc)| schemas.errors(doc).is_empty()).map(|(label, _)| *label).collect();
     assert!(accepted.is_empty(), "the schemas accept broken files: {}", accepted.join(", "));
+}
+
+/// HUDs (phase 27): the game's, a scene's own and `none`, every kind of element, and the
+/// events validate; a mistake in each is rejected.
+#[test]
+fn huds_validate() {
+    let schemas = Schemas::load();
+    let hud = json!({ "place": "bottom", "height": 16, "paper": 1, "scenes": ["topdown"], "elements": [
+        { "id": "score", "kind": "text", "text": "Score {$v_coins}", "x": 0, "y": 4 },
+        { "id": "coins", "kind": "number", "var": "v_coins", "digits": 3, "pad": "space", "x": 80, "y": 4, "ink": "light" },
+        { "id": "hp", "kind": "bar", "var": "v_coins", "max": 50, "length": 40, "from": "right", "segments": 5, "full": 2, "empty": 0, "x": 110, "y": 2,
+          "when": { "op": ">", "args": [{ "var": "v_coins" }, 0] } },
+        { "id": "hearts", "kind": "icons", "var": "v_coins", "max": 3, "icon": "sp_heart", "empty": { "sprite": "sp_heart", "frame": 1 }, "half": true, "x": 160, "y": 1 },
+        { "id": "count", "kind": "icons", "var": "v_coins", "icon": "sp_coin", "beside": true, "digits": 2, "x": 160, "y": 9 },
+        { "id": "logo", "kind": "picture", "picture": { "sprite": "sp_logo", "animation": "spin", "frame": 2 }, "x": 60, "y": 0, "shown": false }
+    ] });
+    let project = broken("project.json", |d| set(d, "", "hud", hud.clone()));
+    assert_eq!(schemas.errors(&project), Vec::<String>::new());
+    let house = "scenes/house.json";
+    let mut own = hud.clone();
+    own.as_object_mut().unwrap().remove("scenes");
+    for h in [json!("none"), json!("game"), own] {
+        let scene = broken(house, |d| {
+            set(d, "", "hud", h.clone());
+            push(d, "/actors/a_old_man/scripts/interact", json!({ "id": "h1", "type": "hud.hide", "element": "hp" }));
+            push(d, "/actors/a_old_man/scripts/interact", json!({ "id": "h2", "type": "hud.show" }));
+        });
+        assert_eq!(schemas.errors(&scene), Vec::<String>::new(), "{h}");
+    }
+    let bad = |what: &str, change: &dyn Fn(&mut Value)| {
+        let mut h = hud.clone();
+        change(&mut h);
+        let doc = broken("project.json", |d| set(d, "", "hud", h));
+        assert!(!schemas.errors(&doc).is_empty(), "{what} passed");
+    };
+    bad("a kind that isn't", &|h| h["elements"][0]["kind"] = json!("sprite"));
+    bad("a band 12 tall", &|h| h["height"] = json!(12));
+    bad("a bar without a maximum", &|h| {
+        h["elements"][2].as_object_mut().unwrap().remove("max");
+    });
+    bad("a stray field", &|h| h["elements"][1]["colour"] = json!(3));
+    let doc = broken(house, |d| push(d, "/actors/a_old_man/scripts/interact", json!({ "id": "h1", "type": "hud.hide", "element": "hp", "now": true })));
+    assert!(!schemas.errors(&doc).is_empty(), "hud.hide with a stray field passed");
 }

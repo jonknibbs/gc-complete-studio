@@ -5,6 +5,7 @@
         .program_id 0
         .chip 256K
 
+LINK = 0                        ; no link play (link.s)
         .include "ram.s"
 
         .bank $20
@@ -27,6 +28,8 @@ ANIM_CLIMB = 0
 ANIM_RUN = ANIM_WALK
 RUN_MASK = 0                    ; no run button
 RUN_SPEED = $0200
+JUMP_FIXED = 0
+ANIM_ROLL = ANIM_JUMP
 ; A shmup's shot (engine.s, fire): none here
 SHOT_SPRITE = $FF
 SHOT_DIR = DIR_UP
@@ -55,31 +58,39 @@ fp_man_talk:   farptr man_talk
 scene_room:
         .dw scene_room_end - scene_room - 2
         .dw SCREEN_W, SCREEN_H  ; one screen: one background block, its image bank
+        .db 0                  ; its index (the room objects name)
         .db 1, ROOM
         farptr room_grid
         .dw fp_room_init
+        .dw 0                   ; no HUD
+        .dw 0                   ; no scenery in front
         .db 1                   ; triggers: x, y, w, h (words), enter script, leave script
         .dw 196, 64, 4, 32
         .dw fp_to_garden, 0
-        .db 2                   ; actors: flags, sprite, x, y (words), facing, talk script
-        .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO
+        .db 2                   ; actors: flags, sprite, x, y (words), facing, talk script,
+        .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO ;   depth
         .dw 40, 80
         .db DIR_DOWN
         .dw 0
+        .db DEPTH_FEET
         .db F_ACTIVE | F_VISIBLE | F_SOLID, SPR_MAN
         .dw 140, 60
         .db DIR_DOWN
         .dw fp_man_talk
-        .dw 0                   ; touch: no script for a tap, no touch regions
+        .db DEPTH_FEET
+        .dw 0, 0                ; touch: no script for a tap or a let-go, no touch regions
         .db 0
 scene_room_end:
 
 scene_garden:
         .dw scene_garden_end - scene_garden - 2
         .dw SCREEN_W, SCREEN_H
+        .db 1                  ; its index (the room objects name)
         .db 1, GARDEN
         farptr garden_grid
         .dw 0
+        .dw 0                   ; no HUD
+        .dw 0                   ; no scenery in front
         .db 1
         .dw 0, 64, 4, 32
         .dw fp_to_room, 0
@@ -88,6 +99,7 @@ scene_garden:
         .dw 100, 130
         .db DIR_DOWN
         .dw 0
+        .db DEPTH_FEET
         .dw 0
         .db 0
 scene_garden_end:
@@ -153,9 +165,12 @@ msg_no:    .db "AS YOU WISH.", 0
 PT_FONT_BANK = 0                ; no printed text here (text.s, print_draw)
 PT_FONT_X = 0
 PT_FONT_Y = 0
+PANEL_BANK = 0                  ; nor panels (text.s, pt_panel)
+PANEL_X = 0
+PANEL_Y = 0
 
 ; ---------------------------------------------------------------- the motion bank
-        .bank $2B               ; run at 6000 through MMU3 (engine.s, move_actor)
+        .bank $2B               ; run at 6000 through MMU3 (engine.s, update)
         .org $6000
         .include "motion.s"
 
@@ -163,3 +178,4 @@ PT_FONT_Y = 0
         .bank $2C               ; run at 6000 through MMU3 (engine.s, op_save)
         .org $6000
         .include "save.s"
+g_obj:  .db 0                   ; no objects

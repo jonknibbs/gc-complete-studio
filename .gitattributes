@@ -1,0 +1,4 @@
+# The open BIOS release as published: no line-ending changes (the images are mostly FF and
+# can pass for text; SHA256SUMS checks the bytes).
+/bios/complete/** -text
+/bios/complete/*.bin binary

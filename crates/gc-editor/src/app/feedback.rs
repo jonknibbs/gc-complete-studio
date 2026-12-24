@@ -18,8 +18,8 @@ pub(super) enum Act {
     Undo(Project),
     /// Open the folder a file is in (an exported cart).
     ShowInFolder(PathBuf),
-    /// Choose the BIOS folder.
-    ChooseBios,
+    /// Go back to the open BIOS (the dumps chosen can't be read).
+    UseOpenBios,
 }
 
 /// A message. Information and done notices pass (after a few seconds, or
@@ -38,6 +38,22 @@ pub(super) struct Notice {
 pub(super) struct Building {
     project: Project,
     result: std::sync::mpsc::Receiver<Result<gc_studio::Build, gc_studio::Failed>>,
+    thread: std::thread::JoinHandle<()>,
+}
+
+/// `hint` as it fits in `width`: whole, else its first sentences that fit (cut at ". "),
+/// else as it is (the layout cuts it with "…").
+fn fitting(ui: &Ui, hint: &str, font: &egui::FontId, width: f32) -> String {
+    sentences_that_fit(hint, width, |t| ui.fonts_mut(|f| f.layout_no_wrap(t.to_owned(), font.clone(), egui::Color32::WHITE).size().x))
+}
+
+/// `text` whole if `w` of it is at most `width`, else its first sentences that are.
+pub(crate) fn sentences_that_fit(text: &str, width: f32, w: impl Fn(&str) -> f32) -> String {
+    if w(text) <= width {
+        return text.to_owned();
+    }
+    let ends: Vec<usize> = text.match_indices(". ").map(|(i, _)| i + 1).collect();
+    ends.iter().rev().map(|&e| &text[..e]).find(|t| w(t) <= width).unwrap_or(text).to_owned()
 }
 
 impl App {
@@ -133,7 +149,7 @@ impl App {
                             let button = match &n.act {
                                 Some(Act::Undo(u)) if u.same(&present) => Some("Undo"),
                                 Some(Act::ShowInFolder(_)) => Some("Show in folder"),
-                                Some(Act::ChooseBios) => Some("BIOS..."),
+                                Some(Act::UseOpenBios) => Some("Use the open BIOS"),
                                 _ => None,
                             };
                             if let Some(b) = button
@@ -185,7 +201,7 @@ impl App {
                         self.say_error(format!("Couldn't open the folder: {e}"));
                     }
                 }
-                Some(Act::ChooseBios) => self.choose_bios(),
+                Some(Act::UseOpenBios) => self.use_open_bios(),
                 None => {}
             }
         }
@@ -202,13 +218,16 @@ impl App {
         let button = match &n.act {
             Some(Act::Undo(u)) if u.same(&present) => Some("Undo"),
             Some(Act::ShowInFolder(_)) => Some("Show in folder"),
-            Some(Act::ChooseBios) => Some("BIOS..."),
+            Some(Act::UseOpenBios) => Some("Use the open BIOS"),
             _ => None,
         };
         let text = n.text.clone();
         let (mut act, mut close) = (false, false);
         // Left to right in the room left: the text (cut to leave room), its button, close.
-        let r = ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        // An id of its own: a build finishing changes what's beside it, and with ids by order a
+        // click under way on its button would be lost.
+        let own = egui::UiBuilder::new().scope_id(egui::Id::unique("status-notice")).layout(egui::Layout::left_to_right(egui::Align::Center));
+        let r = ui.scope_builder(own, |ui| {
             ui.label(theme::icon(glyph).color(colour));
             let room = (ui.available_width() - 130.0).max(40.0);
             ui.scope(|ui| {
@@ -244,14 +263,14 @@ impl App {
         if self.building.is_some() {
             return;
         }
-        let files = p.mem_files();
+        let files = p.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = ctx.clone();
-        std::thread::spawn(move || {
+        let thread = std::thread::spawn(move || {
             let _ = tx.send(gc_studio::build(&files));
             ctx.request_repaint(); // the window takes it on its next frame
         });
-        self.building = Some(Building { project: p.clone(), result: rx });
+        self.building = Some(Building { project: p.clone(), result: rx, thread });
     }
 
     /// Take the background build's result when it is in.
@@ -279,6 +298,13 @@ impl App {
     /// Whether a build is under way (for tests).
     pub fn building(&self) -> bool {
         self.building.is_some()
+    }
+
+    /// Wait for the build under way to finish; the next frame takes its result (for tests).
+    pub fn wait_for_build(&self) {
+        while self.building.as_ref().is_some_and(|b| !b.thread.is_finished()) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     /// Whether the last build is of the game as it is now, and none is under way (for tests).
@@ -364,6 +390,7 @@ impl App {
                 // already (its tooltip, its accessible name).
                 let rect = ui.available_rect_before_wrap();
                 let font = egui::FontId::proportional(theme::size::SMALL);
+                let hint = fitting(ui, &hint, &font, rect.width());
                 let mut job = egui::text::LayoutJob::simple_singleline(hint, font, p.weak);
                 job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width());
                 let galley = ui.painter().layout_job(job);
@@ -378,6 +405,7 @@ impl App {
     pub(super) fn problems_panel(&mut self, ui: &mut Ui) {
         let p = theme::palette(ui);
         let mut go = None;
+        let mut add = None;
         ui.horizontal(|ui| {
             ui.label(RichText::new("Problems").family(egui::FontFamily::Name(theme::SEMIBOLD.into())));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -414,7 +442,19 @@ impl App {
                                 });
                             }
                             None => {
-                                theme::message(ui, Tone::Error, e.to_string());
+                                // A shelved asset is named for people, not by its id.
+                                let text = match crate::shelf::named_by(&e.message).and_then(|id| crate::shelf::item(self.project(), id)) {
+                                    Some(i) => format!("{}: {} is on the shelf", e.file, i.name),
+                                    None => e.to_string(),
+                                };
+                                theme::message(ui, Tone::Error, text);
+                            }
+                        }
+                        // Something on the shelf in use: its fix adds it to the game.
+                        if let Some(id) = crate::shelf::named_by(&e.message) {
+                            let name = crate::shelf::item(self.project(), id).map_or(id.to_owned(), |i| i.name);
+                            if theme::icon_text(ui, icons::PLUS, &format!("Add {name} to game")).on_hover_text("Take it off the shelf (Undo puts it back)").clicked() {
+                                add = Some(id.to_owned());
                             }
                         }
                     }
@@ -429,6 +469,9 @@ impl App {
         });
         if let Some(l) = go {
             self.go_to_problem(l);
+        }
+        if let Some(id) = add {
+            self.add_to_game(&id);
         }
     }
 }
@@ -446,7 +489,7 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
         kib(u.code_limit.saturating_sub(u.code)),
     );
     let share = |a: usize, b: usize| a as f32 / b.max(1) as f32;
-    let meters = [
+    let mut meters = vec![
         ("Code", share(u.code, u.code_limit), game_share, format!("{} / {} KiB", kib(u.code), kib(u.code_limit)), code_hint),
         (
             "Banks",
@@ -471,6 +514,39 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
             "The variables ticked \"saved\": a flag takes 1 bit, a number 16, or fewer with a range.".to_owned(),
         ),
     ];
+    // The HUD's room in the engine, shown when the game has one: the fuller of its elements
+    // and its bytes, in the HUD that takes the most.
+    if u.hud_elements > 0 {
+        let full = share(u.hud_elements, u.hud_element_limit).max(share(u.hud_bytes, u.hud_byte_limit));
+        let frame = u.hud_worst_cycles as f64 / gc_studio::engine::FRAME_CYCLES as f64 * 100.0;
+        meters.push((
+            "HUD",
+            full,
+            full,
+            format!("{} / {} elements, {} / {} bytes", u.hud_elements, u.hud_element_limit, u.hud_bytes, u.hud_byte_limit),
+            format!(
+                "The HUD with the most in it: its elements (each value in a text, and a number beside an icon, is one more) and the bytes its text and pictures take (a character 1, a picture 7, a bar or icons 13). If everything in it that can change did at once, drawing it again would take about {frame:.0}% of a frame."
+            ),
+        ));
+    }
+    // Scenery in front of characters (phase 30), shown when the game has some: the most
+    // pictures of it a scene shows at once against the engine's room, or the time drawing it
+    // over the actors may take, whichever is fuller.
+    if u.front_pictures > 0 {
+        let frame = u.front_worst_cycles as f32 / gc_studio::engine::FRAME_CYCLES as f32;
+        let warn_at = gc_studio::front::WARN_PERCENT as f32 / 100.0;
+        let full = share(u.front_pictures, u.front_picture_limit).max(frame / warn_at * 0.9);
+        meters.push((
+            "Depth",
+            full.min(1.0),
+            full,
+            format!("{} / {} pictures on the screen, up to {:.0}% of a frame", u.front_pictures, u.front_picture_limit, frame * 100.0),
+            format!(
+                "Scenery that stands in front of characters: the most pictures of it any scene shows at once (each piece of up to 128 pixels each way, two for one in all four shades), and about how much of a frame drawing it over the actors can take in the scene where that's most. Past {}% the game may slow down there.",
+                gc_studio::front::WARN_PERCENT
+            ),
+        ));
+    }
     // Right to left: the last meter first.
     for (name, full, warn, text, about) in meters.into_iter().rev() {
         let colour = if warn >= 0.9 {
@@ -492,5 +568,18 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
         theme::hint(bar.on_hover_text(&tip), &format!("{name}: {text}"));
         theme::hint(l.on_hover_text(&tip), &format!("{name}: {text}"));
         ui.add_space(theme::space::S);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_hint_keeps_the_whole_sentences_that_fit() {
+        let w = |t: &str| t.len() as f32;
+        let hint = "Drag a rectangle. Something happens. For a door, pick where.";
+        assert_eq!(super::sentences_that_fit(hint, 100.0, w), hint);
+        assert_eq!(super::sentences_that_fit(hint, 40.0, w), "Drag a rectangle. Something happens.");
+        assert_eq!(super::sentences_that_fit(hint, 20.0, w), "Drag a rectangle.");
+        assert_eq!(super::sentences_that_fit(hint, 5.0, w), hint, "none fits: the layout cuts it");
     }
 }

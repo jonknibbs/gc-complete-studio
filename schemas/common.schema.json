@@ -3,6 +3,17 @@
   "$id": "https://schemas.gcstudio.invalid/v1/common.schema.json",
   "title": "GC COMplete Studio: shared definitions",
   "$defs": {
+    "from": {
+      "description": "Where a copy from a library came from: the studio's library or My library, the asset's id there, and its revision when copied. Update from the library is offered when the library's revision is higher. docs/studio.md, My library.",
+      "type": "object",
+      "properties": {
+        "library": { "enum": ["studio", "mine"] },
+        "asset": { "type": "string", "pattern": "^[a-z0-9_]+(/[a-z0-9_]+)*$" },
+        "revision": { "type": "integer", "minimum": 1 }
+      },
+      "required": ["library", "asset", "revision"],
+      "additionalProperties": false
+    },
     "id": {
       "description": "Stable id, unique across the whole project. The editor generates these; references always use ids, never names.",
       "type": "string",
@@ -74,10 +85,26 @@
       "minimum": 0.0625,
       "maximum": 8
     },
+    "stampWalls": {
+      "description": "A stamp's walls: a row of cells per 8 pixels of its height, a cell per 8 pixels of its width, as a scene's collision writes them (. open, # solid, - one-way, H ladder; the last two in platformers only). Stamping in a scene's background paints them into its collision.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "pattern": "^[.#H-]+$" }
+    },
+    "stampVariants": {
+      "description": "How many pictures of one size a stamp's PNG holds side by side (its width divides by it). Each stamp painted is one of them, chosen by where it lands, so a field doesn't look tiled.",
+      "type": "integer",
+      "minimum": 2,
+      "maximum": 32
+    },
+    "stampTerrain": {
+      "description": "The stamp is a terrain (a path, water), painted with the terrain brush: its picture (each variant's) is a sheet of 5 by 3 square cells, the outer corners, edges and middle as a 3x3 block on the left, the inner corners as a 2x2 block round a hole on the right. Each cell painted is drawn in four quarters, each fitted to the cells beside it.",
+      "const": true
+    },
     "actorRef": {
-      "description": "An actor id in the current scene, or $self (the actor whose script this is) or $player.",
+      "description": "An actor id in the current scene, or $self (the actor whose script this is), $player or $player2 (player 2's actor in link play).",
       "type": "string",
-      "pattern": "^(\\$self|\\$player|[A-Za-z0-9_]{1,40})$"
+      "pattern": "^(\\$self|\\$player2?|[A-Za-z0-9_]{1,40})$"
     },
     "imageImport": {
       "description": "How a source image becomes four pens. It is first cropped and scaled (crop, size, scale). Then a picture with 4 or fewer opaque colours maps exactly by brightness (or by colourOrder); anything else is quantised by luminance after brightness, contrast, gamma, invert and sharpen, cut into shades at the levels, optionally dithered. Alpha becomes the fill pen (0 unless set; sprites draw pen 0 as see-through).",
@@ -192,8 +219,33 @@
         { "$ref": "#/$defs/exprConst" },
         { "$ref": "#/$defs/exprEngine" },
         { "$ref": "#/$defs/exprActor" },
+        { "$ref": "#/$defs/exprObject" },
+        { "$ref": "#/$defs/exprCollectable" },
         { "$ref": "#/$defs/exprOp" }
       ]
+    },
+    "exprObject": {
+      "description": "1 or 0: whether an object is in a scene (its id; here, the scene playing; carried; nowhere, out of the world), in the scene playing with its hitbox within near pixels of the player's, or the one last picked in the inventory (used).",
+      "type": "object",
+      "properties": {
+        "object": { "$ref": "#/$defs/id" },
+        "in": { "$ref": "#/$defs/id" },
+        "near": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "used": { "const": true }
+      },
+      "required": ["object"],
+      "oneOf": [{ "required": ["in"] }, { "required": ["near"] }, { "required": ["used"] }],
+      "additionalProperties": false
+    },
+    "exprCollectable": {
+      "description": "A count of a kind of collectable: taken (the default; in the world, kept in the save), total (placed in the world), left (in the world, not taken) or here (left in the scene playing). Text prints them as {$kind}, {$kind.total}, {$kind.left} and {$kind.here}.",
+      "type": "object",
+      "properties": {
+        "collectable": { "$ref": "#/$defs/id" },
+        "count": { "enum": ["taken", "total", "left", "here"], "default": "taken" }
+      },
+      "required": ["collectable"],
+      "additionalProperties": false
     },
     "exprVar": {
       "description": "Any variable or flag: global, scene, actor or script parameter.",
@@ -210,24 +262,27 @@
       "additionalProperties": false
     },
     "exprEngine": {
-      "description": "Read-only values the engine keeps: scene (the scene playing), tick (ticks since power-on), touch_col and touch_row (the last tap's cell), choice (the option last picked in a choice or menu, the cancel too), saved (1 if there is a save), level (the level playing: 1 for the first of levels.list, 0 before any and after the last).",
+      "description": "Read-only values the engine keeps: scene (the scene playing), room (its index, as objects name it), carried (how many objects the player carries), tick (ticks since power-on), touch_col and touch_row (the last tap's cell), touch_held (1 while the stylus is on the screen), choice (the option last picked in a choice or menu, the cancel too), saved (1 if there is a save), level (the level playing: 1 for the first of levels.list, 0 before any and after the last), linked (1 while linked to player 2's console), link (the link's state: 0 none, 1 searching, 2 linked, 3 searching and the console that answered has another game, 4 another build of this one, 5 given up or lost, 6 the consoles fell out of step), who (in link play, 1 or 2: the player whose action started this script).",
       "type": "object",
       "properties": {
         "engine": {
-          "enum": ["scene", "tick", "touch_col", "touch_row", "choice", "saved", "level"]
+          "enum": ["scene", "room", "carried", "tick", "touch_col", "touch_row", "touch_held", "choice", "saved", "level", "linked", "link", "who"]
         }
       },
       "required": ["engine"],
       "additionalProperties": false
     },
     "exprActor": {
-      "description": "A property of an actor (including $player).",
+      "description": "A property of an actor (including $player), or 1 or 0: whether the player is within near pixels of it (between their hitboxes, across and up or down; ahead: and in front of it, the way it faces).",
       "type": "object",
       "properties": {
         "actor": { "$ref": "#/$defs/actorRef" },
-        "prop": { "enum": ["x", "y", "direction", "visible"] }
+        "prop": { "enum": ["x", "y", "direction", "visible"] },
+        "near": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "ahead": { "type": "boolean", "default": false }
       },
-      "required": ["actor", "prop"],
+      "required": ["actor"],
+      "oneOf": [{ "required": ["prop"], "not": { "required": ["ahead"] } }, { "required": ["near"], "not": { "required": ["prop"] } }],
       "additionalProperties": false
     },
     "exprOp": {
@@ -273,13 +328,18 @@
             "var.set", "var.add", "var.random", "flag.set", "flag.toggle",
             "actor.move_to", "actor.move_by", "actor.set_position", "actor.face",
             "actor.set_animation", "actor.release_animation", "actor.show", "actor.hide",
-            "actor.set_palette", "actor.set_speed", "actor.wait_signal",
-            "actor.launch", "actor.remove",
+            "actor.set_palette", "actor.set_speed", "actor.set_movement", "actor.wait_signal",
+            "actor.launch", "actor.remove", "actor.stop_hits", "player.hold", "player.release",
             "text.show", "text.choice", "text.number", "text.print", "text.clear", "menu",
+            "hud.show", "hud.hide",
+            "link.wait", "link.close", "link.turn",
             "scene.change", "scene.shake", "level.next", "level.go",
             "input.wait", "input.attach", "input.detach",
             "sound.music", "sound.stop_music", "sound.effect",
             "save.save", "save.load", "save.if_saved", "save.erase",
+            "object.move", "object.remove", "object.reset", "object.carry", "object.drop", "object.use",
+            "inventory.open", "inventory.tap",
+            "collectable.if_all", "collectable.reset",
             "password.show", "password.enter",
             "raw.bytecode"
           ]
@@ -314,12 +374,28 @@
         { "if": { "properties": { "type": { "enum": ["actor.release_animation", "actor.show", "actor.hide"] } } }, "then": { "$ref": "#/$defs/ev_actor" } },
         { "if": { "properties": { "type": { "const": "actor.set_palette" } } }, "then": { "$ref": "#/$defs/ev_actor_palette" } },
         { "if": { "properties": { "type": { "const": "actor.set_speed" } } }, "then": { "$ref": "#/$defs/ev_actor_speed" } },
+        { "if": { "properties": { "type": { "const": "actor.set_movement" } } }, "then": { "$ref": "#/$defs/ev_actor_movement" } },
         { "if": { "properties": { "type": { "const": "actor.launch" } } }, "then": { "$ref": "#/$defs/ev_actor_launch" } },
         { "if": { "properties": { "type": { "const": "actor.remove" } } }, "then": { "$ref": "#/$defs/ev_actor" } },
+        { "if": { "properties": { "type": { "const": "actor.stop_hits" } } }, "then": { "$ref": "#/$defs/ev_actor_stop_hits" } },
+        { "if": { "properties": { "type": { "enum": ["player.hold", "player.release"] } } }, "then": { "$ref": "#/$defs/ev_player_hold" } },
+        { "if": { "properties": { "type": { "const": "object.move" } } }, "then": { "$ref": "#/$defs/ev_object_move" } },
+        { "if": { "properties": { "type": { "const": "object.remove" } } }, "then": { "$ref": "#/$defs/ev_object" } },
+        { "if": { "properties": { "type": { "const": "object.carry" } } }, "then": { "$ref": "#/$defs/ev_object" } },
+        { "if": { "properties": { "type": { "const": "object.drop" } } }, "then": { "$ref": "#/$defs/ev_object_drop" } },
+        { "if": { "properties": { "type": { "const": "object.use" } } }, "then": { "$ref": "#/$defs/ev_object_use" } },
+        { "if": { "properties": { "type": { "const": "inventory.open" } } }, "then": { "$ref": "#/$defs/ev_inventory_open" } },
+        { "if": { "properties": { "type": { "const": "inventory.tap" } } }, "then": { "$ref": "#/$defs/ev_inventory_tap" } },
+        { "if": { "properties": { "type": { "const": "collectable.if_all" } } }, "then": { "$ref": "#/$defs/ev_collectable_if_all" } },
+        { "if": { "properties": { "type": { "const": "collectable.reset" } } }, "then": { "$ref": "#/$defs/ev_collectable_reset" } },
         { "if": { "properties": { "type": { "const": "actor.wait_signal" } } }, "then": { "$ref": "#/$defs/ev_actor_signal" } },
         { "if": { "properties": { "type": { "const": "text.show" } } }, "then": { "$ref": "#/$defs/ev_text_show" } },
         { "if": { "properties": { "type": { "const": "text.print" } } }, "then": { "$ref": "#/$defs/ev_text_print" } },
         { "if": { "properties": { "type": { "const": "text.clear" } } }, "then": { "$ref": "#/$defs/ev_text_clear" } },
+        { "if": { "properties": { "type": { "const": "hud.show" } } }, "then": { "$ref": "#/$defs/ev_hud" } },
+        { "if": { "properties": { "type": { "const": "hud.hide" } } }, "then": { "$ref": "#/$defs/ev_hud" } },
+        { "if": { "properties": { "type": { "const": "link.wait" } } }, "then": { "$ref": "#/$defs/ev_link_wait" } },
+        { "if": { "properties": { "type": { "const": "link.turn" } } }, "then": { "$ref": "#/$defs/ev_link_turn" } },
         { "if": { "properties": { "type": { "const": "menu" } } }, "then": { "$ref": "#/$defs/ev_menu" } },
         { "if": { "properties": { "type": { "const": "text.choice" } } }, "then": { "$ref": "#/$defs/ev_text_choice" } },
         { "if": { "properties": { "type": { "const": "text.number" } } }, "then": { "$ref": "#/$defs/ev_text_number" } },
@@ -410,6 +486,67 @@
       "properties": { "actor": { "$ref": "#/$defs/actorRef" } },
       "required": ["actor"]
     },
+    "ev_actor_stop_hits": {
+      "description": "Nothing hits the actor and it hits nothing for the rest of the scene (it can't be stomped either): for one that is dying.",
+      "properties": { "actor": { "$ref": "#/$defs/actorRef" } },
+      "required": ["actor"]
+    },
+    "ev_player_hold": {
+      "description": "player.hold: the buttons don't move the player or start scripts until player.release, or the script that held them ends."
+    },
+    "ev_object": {
+      "description": "object.remove: the object goes out of the world (engine/ram.s OB_GONE) until it is moved or reset. object.carry: the player carries it (past the inventory's size, it isn't listed in the inventory's menu).",
+      "properties": { "object": { "$ref": "#/$defs/id" } },
+      "required": ["object"]
+    },
+    "ev_object_use": {
+      "description": "The object (or $used, the one last picked in the inventory; nothing when none was) is used: the first of its uses that fits, in order, runs (an actor the player faces within reach, a trigger the player is in, or anywhere), then it is kept, taken or swapped. When none fits, the inventory's useText shows.",
+      "properties": {
+        "object": { "type": "string", "pattern": "^(\\$used|[A-Za-z0-9_]{1,40})$" }
+      },
+      "required": ["object"]
+    },
+    "ev_object_drop": {
+      "description": "The object (or $used, the one last picked in the inventory) goes where the player stands in the scene playing, its hitbox's bottom on the player's. With no actor slot free it stays where it was, and the inventory's noRoomText shows.",
+      "properties": {
+        "object": { "type": "string", "pattern": "^(\\$used|[A-Za-z0-9_]{1,40})$" }
+      },
+      "required": ["object"]
+    },
+    "ev_inventory_open": {
+      "description": "A menu of the objects carried, in the order they were picked up, where project.json's inventory says. The one picked is the object last used (the condition { object, used }); B cancels unless cancel is false, and then none is.",
+      "properties": {
+        "cancel": { "type": "boolean", "default": true }
+      }
+    },
+    "ev_inventory_tap": {
+      "description": "The adventure's tap, for a scene's touch script: on the player, the inventory (with an object in hand, put it down there); on an actor the player reaches once it faces it, talk to it, or use the object in hand on it; elsewhere, use the object in hand there. A use or a put-down empties the hand. Needs objects. docs/engine.md, Touch.",
+      "properties": {}
+    },
+    "ev_collectable_if_all": {
+      "description": "If all of a kind of collectable are taken: those placed in the scene playing, or in the whole world.",
+      "properties": {
+        "kind": { "$ref": "#/$defs/id" },
+        "in": { "enum": ["scene", "world"], "default": "world" },
+        "then": { "$ref": "#/$defs/script" },
+        "else": { "$ref": "#/$defs/script" }
+      },
+      "required": ["kind", "then"]
+    },
+    "ev_collectable_reset": {
+      "description": "Every collectable of a kind (or of every kind, with no kind) is back where it was placed and none are counted taken. Those in the scene playing come back when it next starts.",
+      "properties": { "kind": { "$ref": "#/$defs/id" } }
+    },
+    "ev_object_move": {
+      "description": "The object goes to a scene, its sprite's origin at x, y there (kept by the 8x8 cell its hitbox's top-left is nearest). In the scene playing it appears, or goes, at once. docs/engine.md, Objects.",
+      "properties": {
+        "object": { "$ref": "#/$defs/id" },
+        "scene": { "$ref": "#/$defs/id" },
+        "x": { "$ref": "#/$defs/int16" },
+        "y": { "$ref": "#/$defs/int16" }
+      },
+      "required": ["object", "scene", "x", "y"]
+    },
     "ev_actor_move_to": {
       "properties": {
         "actor": { "$ref": "#/$defs/actorRef" },
@@ -453,7 +590,8 @@
       "properties": {
         "actor": { "$ref": "#/$defs/actorRef" },
         "animation": { "$ref": "#/$defs/identifier" },
-        "wait": { "description": "Wait for a once animation to end.", "type": "boolean", "default": false }
+        "wait": { "description": "Wait for a once animation to end.", "type": "boolean", "default": false },
+        "optional": { "description": "Skip this event if the actor's sprite has no such animation, or it goes round for ever (not once or hold), instead of an error. Not for $self in a custom script.", "type": "boolean", "default": false }
       },
       "required": ["actor", "animation"]
     },
@@ -468,9 +606,20 @@
       "description": "The speed of the actor's movement and scripted walks, or of the player's walking.",
       "properties": {
         "actor": { "$ref": "#/$defs/actorRef" },
-        "speed": { "$ref": "#/$defs/speed" }
+        "speed": { "description": "Left out: back to its own (its movement's in its scene; the player's in the project). Not for $self in a custom script.", "$ref": "#/$defs/speed" }
       },
-      "required": ["actor", "speed"]
+      "required": ["actor"]
+    },
+    "ev_actor_movement": {
+      "description": "How the actor moves itself from now on (a scene actor's movement; not the player's). One that notices the player still does; if it has noticed them, it moves this way now and goes back to it when it gives up. path: on along its own path (its movement's points in its scene), from where it was on it.",
+      "properties": {
+        "actor": { "$ref": "#/$defs/actorRef" },
+        "movement": { "enum": ["static", "wander", "follow", "flee", "patrol", "path", "fly", "zigzag"] },
+        "speed": { "description": "Left out: the speed it has (half a pixel a tick if it has none: a static actor).", "$ref": "#/$defs/speed" },
+        "range": { "description": "patrol: the pixels from where it is, the way it faces, to where it turns back (left out: only walls turn it).", "type": "integer", "minimum": 1, "maximum": 255 },
+        "width": { "description": "zigzag: the pixels of each sway.", "type": "integer", "minimum": 1, "maximum": 255, "default": 24 }
+      },
+      "required": ["actor", "movement"]
     },
     "ev_actor_launch": {
       "description": "A projectile from the actor's centre, flying straight until it hits something whose hitBy has its group, a wall or the screen's edge, or its lifetime ends. It takes a free actor slot (none free: nothing happens).",
@@ -505,9 +654,104 @@
         "text": { "$ref": "#/$defs/text" },
         "row": { "type": "integer", "minimum": 0, "maximum": 12 },
         "column": { "description": "The first cell, or center.", "oneOf": [{ "type": "integer", "minimum": 0, "maximum": 32 }, { "const": "center" }], "default": "center" },
-        "ink": { "description": "dark draws the letters black, light white.", "enum": ["dark", "light"], "default": "dark" }
+        "ink": { "description": "dark draws the letters black, light white.", "enum": ["dark", "light"], "default": "dark" },
+        "box": { "description": "In a panel: a box with rounded corners behind the text, its edges a cell each side, so it reads over any picture. Dark ink is on a light panel, light ink on a black one.", "type": "boolean", "default": false }
       },
       "required": ["text", "row"]
+    },
+    "ev_link_wait": {
+      "description": "Wait for player 2 (link play): open the link port and wait until the other console, playing the same build of this game on a Compete.com cable, answers; B gives up. Then the script goes on: engine.linked says whether they are linked. While it searches, the scene goes on (it can show engine.link), and sample effects are silent until link.close. link.close closes the link and goes back to one player.",
+      "properties": {
+        "lost": { "description": "The scene to go to if B gives up, or the link is lost later (the cable pulled, or the other console gone quiet for two seconds).", "$ref": "#/$defs/id" }
+      }
+    },
+    "ev_link_turn": {
+      "description": "Whose turn (link play): from here, this script's text boxes, choices, menus, number and password entries and button waits take player 1's or player 2's buttons. A script started by player 2 (talking, a trigger, a tap or a button of theirs) is theirs already; this hands a scene's own script, such as a turn-based game's, from one player to the other.",
+      "properties": {
+        "player": { "description": "1 or 2.", "enum": [1, 2] }
+      },
+      "required": ["player"]
+    },
+    "ev_hud": {
+      "description": "hud.show and hud.hide: show or hide the whole HUD, or with element, the element with that id in the HUD the scene shows (each part of a text with values, and a number beside an icon, with it). A hidden element's place is the band's paper, or the scene. An element hidden while the whole HUD is hidden shows when the HUD shows again; one with a condition (when) is shown and hidden by its condition.",
+      "properties": {
+        "element": { "description": "An element's id, in any of the game's HUDs.", "$ref": "#/$defs/id" }
+      }
+    },
+    "hud": {
+      "description": "A HUD (heads-up display): elements the engine keeps up to date, each drawn again when its value changes, with no script. In a band at the top or bottom of the screen that the world isn't drawn in (the camera keeps the player in the rest), or over the scene.",
+      "type": "object",
+      "properties": {
+        "place": { "enum": ["top", "bottom", "over"], "default": "top" },
+        "height": { "description": "The band's height in pixels, a multiple of 8.", "enum": [8, 16, 24, 32], "default": 16 },
+        "paper": { "description": "The band's shade.", "$ref": "#/$defs/pen", "default": 0 },
+        "scenes": {
+          "description": "project.json's only: the scene types that show the game's HUD (all of them when left out).",
+          "type": "array",
+          "items": { "enum": ["topdown", "pointclick", "platformer", "shmup"] },
+          "uniqueItems": true
+        },
+        "elements": {
+          "description": "Up to 16, and 144 bytes of text and pictures (a character takes 1, a picture 7, a bar or icons 13). Elements may not be over each other.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/hudElement" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "hudPicture": {
+      "description": "A sprite's id (its idle animation's first frame, or its first animation's), or a frame of it. Pen 0 is see-through: the band's paper, or the scene.",
+      "oneOf": [
+        { "$ref": "#/$defs/id" },
+        {
+          "type": "object",
+          "properties": {
+            "sprite": { "$ref": "#/$defs/id" },
+            "animation": { "type": "string" },
+            "frame": { "type": "integer", "minimum": 0, "maximum": 255, "default": 0 }
+          },
+          "required": ["sprite"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "hudElement": {
+      "type": "object",
+      "properties": {
+        "id": { "description": "For hud.show and hud.hide; unique in its HUD.", "$ref": "#/$defs/id" },
+        "kind": { "enum": ["text", "number", "bar", "icons", "picture"] },
+        "x": { "description": "Its left edge: on the screen.", "type": "integer", "minimum": 0, "maximum": 199 },
+        "y": { "description": "Its top edge: in the band, or on the screen over the scene.", "type": "integer", "minimum": 0, "maximum": 159 },
+        "shown": { "description": "Shown from the start (else hidden until hud.show).", "type": "boolean", "default": true },
+        "when": { "description": "Shown only while this condition holds, as control.if takes it: looked at every tick by a script of the scene's own.", "$ref": "#/$defs/expr" },
+        "ink": { "description": "text and number: dark (pen 3) or light (pen 0) characters.", "enum": ["dark", "light"], "default": "dark" },
+        "text": { "description": "text: its words, with {$id} values (6 characters each).", "type": "string" },
+        "var": { "description": "number, bar and icons: the variable shown.", "$ref": "#/$defs/id" },
+        "digits": { "description": "number, and icons beside a number: its characters (5 for a number, 2 beside icons).", "type": "integer", "minimum": 1, "maximum": 6 },
+        "pad": { "description": "number: zeros (zero, the default) or spaces before it, or none (the value, then spaces); beside icons, none by default.", "enum": ["zero", "space", "none"] },
+        "max": { "description": "bar: its maximum, a number or a variable; icons: how many.", "oneOf": [{ "type": "integer", "minimum": 1, "maximum": 32767 }, { "$ref": "#/$defs/id" }] },
+        "length": { "description": "bar: pixels along where it fills from.", "type": "integer", "minimum": 2, "maximum": 200, "default": 48 },
+        "thickness": { "type": "integer", "minimum": 1, "maximum": 32, "default": 6 },
+        "from": { "description": "bar: where it fills from.", "enum": ["left", "right", "bottom"], "default": "left" },
+        "full": { "description": "bar: the filled part's shade.", "$ref": "#/$defs/pen", "default": 3 },
+        "empty": { "description": "bar: the rest's shade; icons: the picture for the rest (nothing when left out).", "oneOf": [{ "$ref": "#/$defs/pen" }, { "$ref": "#/$defs/hudPicture" }] },
+        "border": { "description": "bar: a dark border round it.", "type": "boolean", "default": true },
+        "segments": { "description": "bar: in this many segments (0: a pixel's steps).", "type": "integer", "minimum": 0, "maximum": 100, "default": 0 },
+        "icon": { "description": "icons: the picture for each one.", "$ref": "#/$defs/hudPicture" },
+        "half": { "description": "icons: the variable counts half icons.", "type": "boolean", "default": false },
+        "gap": { "description": "icons: pixels between them.", "type": "integer", "minimum": 0, "maximum": 16, "default": 1 },
+        "beside": { "description": "icons: one icon, then the variable as a number.", "type": "boolean", "default": false },
+        "picture": { "description": "picture: what it shows.", "$ref": "#/$defs/hudPicture" }
+      },
+      "required": ["id", "kind", "x", "y"],
+      "additionalProperties": false,
+      "allOf": [
+        { "if": { "properties": { "kind": { "const": "text" } } }, "then": { "required": ["text"] } },
+        { "if": { "properties": { "kind": { "const": "number" } } }, "then": { "required": ["var"] } },
+        { "if": { "properties": { "kind": { "const": "bar" } } }, "then": { "required": ["var", "max"] } },
+        { "if": { "properties": { "kind": { "const": "icons" } } }, "then": { "required": ["var", "icon"] } },
+        { "if": { "properties": { "kind": { "const": "picture" } } }, "then": { "required": ["picture"] } }
+      ]
     },
     "ev_text_clear": {
       "description": "Clear the printed text in rows from to to (all of them by default).",
@@ -547,6 +791,7 @@
         "wrap": { "description": "The cursor goes round from the last option to the first, and back.", "type": "boolean", "default": false },
         "pause": { "description": "The game holds still while the menu is open: actors, their animations, waits and other scripts, hits and buttons. Pause, as B, picks the cancel option.", "type": "boolean", "default": false },
         "ink": { "enum": ["dark", "light"], "default": "dark" },
+        "box": { "description": "In a panel round the options, from the cell before the cursors to the one after the widest option, so it reads over any picture (with the > cursor, not a cursor actor).", "type": "boolean", "default": false },
         "cursor": { "description": "An actor to use as the cursor, moved beside the option. Left out: a > glyph.", "$ref": "#/$defs/actorRef" },
         "var": { "$ref": "#/$defs/id" }
       },
@@ -620,7 +865,8 @@
           "minItems": 1,
           "uniqueItems": true
         },
-        "touch": { "description": "A tap anywhere also counts.", "type": "boolean", "default": false }
+        "touch": { "description": "A tap anywhere also counts.", "type": "boolean", "default": false },
+        "release": { "description": "Letting go of the stylus also counts.", "type": "boolean", "default": false }
       },
       "required": ["buttons"]
     },

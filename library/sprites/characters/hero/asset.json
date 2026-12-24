@@ -6,11 +6,12 @@
   "kind": "sprite",
   "category": "character",
   "tags": [
-    "top-down"
+    "top-down",
+    "player"
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 1,
+  "revision": 2,
   "files": {
     "hero.png": "sprites/hero.png",
     "hero.json": "sprites/hero.json"

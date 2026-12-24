@@ -123,6 +123,30 @@ pub fn dir(n: &N) -> Result<Dir, String> {
     }
 }
 
+/// Where an actor or an animated area is drawn among the others (`depth`; engine/ram.s
+/// `DEPTH_*`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Depth {
+    /// By its feet: in top-down and point-and-click scenes the one lower on the screen is in
+    /// front; in the others, by slot.
+    Feet = 0,
+    /// Under every other actor: a rug, a shadow, a pressure plate.
+    Behind = 1,
+    /// Over every other actor: a bird, a cloud.
+    Front = 2,
+}
+
+/// An actor's or area's `depth`, `default` when it's left out.
+pub fn depth(n: Option<N<'_>>, default: Depth) -> Result<Depth, String> {
+    let Some(n) = n else { return Ok(default) };
+    match n.str()? {
+        "feet" => Ok(Depth::Feet),
+        "behind" => Ok(Depth::Behind),
+        "front" => Ok(Depth::Front),
+        s => Err(n.err(format!("\"{s}\" is not a depth (feet, behind or front)"))),
+    }
+}
+
 /// A script: a list of events, kept as JSON until compiled.
 #[derive(Clone)]
 pub struct Script {
@@ -166,6 +190,77 @@ pub fn arrival(n: &N) -> Result<Arrival, String> {
     Ok(Arrival { scene: n.req("scene")?.str()?.to_owned(), at, dir: n.get("direction").map(|d| dir(&d)).transpose()? })
 }
 
+/// Something that stays where it was left, across scenes and in the save (project.json
+/// `objects`; docs/engine.md, Objects).
+pub const NOWHERE: &str = "nowhere";
+
+pub struct Object {
+    pub id: String,
+    pub name: String,
+    pub sprite: String,
+    /// Where it starts: a scene, and its sprite's origin there; or `NOWHERE`, out of the
+    /// world until something gives it (`object.carry`, a Use entry's swap, `object.move`).
+    pub scene: String,
+    pub x: i32,
+    pub y: i32,
+    pub solid: bool,
+    /// Its place is kept in the save (when something moves it).
+    pub saved: bool,
+    /// The player picks it up (the talk button, near it).
+    pub carry: bool,
+    /// What using it does (`object.use`), the first that fits.
+    pub uses: Vec<Use>,
+}
+
+/// One entry of an object's Use table: what it is used on, the script, and what becomes of it.
+pub struct Use {
+    pub on: UseOn,
+    pub script: Option<Script>,
+    pub then: UseThen,
+}
+
+pub enum UseOn {
+    /// An actor (by id, in its scene) the player faces, as talking needs.
+    Actor(String),
+    /// A trigger (by id, in its scene) the player stands in.
+    Trigger(String),
+    Anywhere,
+}
+
+pub enum UseThen {
+    Keep,
+    /// It goes out of the world.
+    Take,
+    /// It goes out of the world, and the player carries this one.
+    Swap(String),
+}
+
+/// What the player carries (project.json `inventory`; docs/engine.md, Objects).
+pub struct Inventory {
+    /// The most objects carried, 1-8.
+    pub size: u8,
+    /// With full hands, picking one up asks which to put down in its place.
+    pub swap: bool,
+    /// Said when the hands are full (and `swap` is off).
+    pub full_text: String,
+    /// Said when an object can't be put down: no actor slot is free here.
+    pub no_room_text: String,
+    /// Said when using an object fits none of its Use table.
+    pub use_text: String,
+    /// Where the inventory's menu is: its row, its column (None: centred), two columns.
+    pub row: u8,
+    pub column: Option<u8>,
+    pub two: bool,
+    /// The menu in a panel, so it reads over any scene (`box`, on unless false).
+    pub boxed: bool,
+}
+
+impl Default for Inventory {
+    fn default() -> Self {
+        Inventory { size: 3, swap: false, full_text: "Your hands are full.".into(), no_room_text: "There's no room to put it down.".into(), use_text: "That doesn't help.".into(), row: 1, column: None, two: false, boxed: true }
+    }
+}
+
 pub struct Project {
     pub title: String,
     pub program_id: u16,
@@ -182,6 +277,13 @@ pub struct Project {
     /// A shmup player's shot, fired with A.
     pub shot: Option<Shot>,
     pub vars: Vec<Var>,
+    /// In the order of the engine's table (`g_obj`).
+    pub objects: Vec<Object>,
+    pub inventory: Inventory,
+    /// The kinds of collectable, in project.json's order.
+    pub collectables: Vec<Kind>,
+    /// Each kind's numbers, made by `load` (expand_collectables).
+    pub kinds: BTreeMap<String, KindInfo>,
     /// Written into the save record; old saves with another version read as no save.
     pub save_version: u8,
     /// The variables a password holds (save.password), in order.
@@ -200,11 +302,18 @@ pub struct Project {
     pub backgrounds: Vec<Background>,
     pub customs: Vec<Custom>,
     pub sounds: Vec<crate::sound::Sound>,
+    /// The ids on the shelf (`shelf` in project.json): their files are in the project but
+    /// not in the game, so `load` skips them (docs/studio.md, The shelf).
+    pub shelf: Vec<String>,
+    /// The game's HUD (`hud`), which every scene of its types shows unless it has its own.
+    pub hud: Option<crate::hud::Hud>,
 }
 
 pub struct Scene {
     pub file: String,
     pub id: String,
+    /// Its name, for people (the id when it has none).
+    pub name: String,
     pub background: String,
     /// `grid_cols` x `grid_rows` cells, row by row (CELL_*). Empty when the scene has no
     /// collision: open cells the size of its background.
@@ -216,15 +325,26 @@ pub struct Scene {
     pub triggers: Vec<Trigger>,
     pub areas: Vec<Area>,
     pub init: Option<Script>,
+    /// `showName`: printing the scene's name as it starts, before `init` (a text.print).
+    pub show_name: Option<Script>,
     pub update: Option<Script>,
     pub kind: SceneKind,
     pub touch_regions: Vec<TouchRegion>,
     /// Runs on a tap outside every touch region.
     pub touch: Option<Script>,
+    /// Runs when the stylus is let go outside every touch region.
+    pub release: Option<Script>,
     /// Runs when an actor of a group in `player_hit_by` starts to touch the player.
     pub player_hit: Option<Script>,
     /// GROUP_* bits.
     pub player_hit_by: u8,
+    /// Its props in drawing order, each with whether it's still (drawn into the background);
+    /// the animated ones are in `areas` too.
+    pub props: Vec<(crate::props::Prop, bool)>,
+    /// The collectables placed in it (made actors by `load`).
+    pub collectables: Vec<Placed>,
+    /// Its `hud`: the game's, none or its own.
+    pub hud: crate::hud::SceneHud,
 }
 
 /// Collision groups (engine/ram.s, GROUP_*): bits of an actor's group and hit-by mask.
@@ -269,12 +389,64 @@ pub enum MoveKind {
     Zigzag = 6,
     /// A moving platform: back and forth through everything, carrying the player.
     Platform = 7,
+    /// Walks away from the player.
+    Flee = 8,
+    /// Walks from point to point of its path (`Actor::path`).
+    Path = 9,
 }
 
 impl MoveKind {
     /// Walks (and in a platformer falls), rather than flying through everything.
     pub fn walks(self) -> bool {
-        matches!(self, MoveKind::Wander | MoveKind::Follow | MoveKind::Patrol)
+        matches!(self, MoveKind::Wander | MoveKind::Follow | MoveKind::Patrol | MoveKind::Flee | MoveKind::Path)
+    }
+
+    /// From its name in a scene file (scene.schema.json, actor movement).
+    pub fn named(s: &str) -> Option<MoveKind> {
+        Some(match s {
+            "static" => MoveKind::Static,
+            "wander" => MoveKind::Wander,
+            "follow" => MoveKind::Follow,
+            "flee" => MoveKind::Flee,
+            "patrol" => MoveKind::Patrol,
+            "fly" => MoveKind::Fly,
+            "zigzag" => MoveKind::Zigzag,
+            "platform" => MoveKind::Platform,
+            "path" => MoveKind::Path,
+            _ => return None,
+        })
+    }
+}
+
+/// How an actor notices the player (scene.schema.json, actor `notice`; engine/ram.s, S_*).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Notice {
+    /// Pixels between its hitbox and the player's (1-255).
+    pub distance: u8,
+    /// How it moves once it has noticed the player.
+    pub movement: MoveKind,
+    /// Only the player in front of it (the way it faces).
+    pub ahead: bool,
+    /// Far enough again, it walks back and moves as before.
+    pub returns: bool,
+    /// Twice its speed while it has noticed the player.
+    pub faster: bool,
+    /// After how long it gives up, in beats (engine/ram.s, S_BEAT: 16 ticks; 0: never).
+    pub give_up: u8,
+}
+
+/// The ticks in each of the engine's beats, which s_time counts (engine/ram.s, S_BEAT + 1).
+pub const BEAT_TICKS: u32 = 16;
+
+/// Seconds (`giveUp`) as the engine's beats, rounded up: 60 ticks a second.
+pub fn beats(seconds: u32) -> u8 {
+    (seconds * 60).div_ceil(BEAT_TICKS).min(255) as u8
+}
+
+impl Notice {
+    /// ASENSE's flags byte (S_AHEAD, S_RETURN, S_FASTER).
+    pub fn flags(&self) -> u8 {
+        self.ahead as u8 | (self.returns as u8) << 1 | (self.faster as u8) << 2
     }
 }
 
@@ -345,11 +517,13 @@ pub struct Platform {
     pub run_button: u8,
     /// The player's speed while it runs, 8.8.
     pub run_speed: u16,
+    /// `jump: "fixed"`: a jump keeps the way it started, at its whole height, rolling.
+    pub jump_fixed: bool,
 }
 
 impl Default for Platform {
     fn default() -> Self {
-        Platform { jump_height: 32, gravity: 0x40, max_fall: 0x400, run_button: 0, run_speed: 0x200 }
+        Platform { jump_height: 32, gravity: 0x40, max_fall: 0x400, run_button: 0, run_speed: 0x200, jump_fixed: false }
     }
 }
 
@@ -385,6 +559,8 @@ pub struct TouchRegion {
     pub cols: u8,
     pub rows: u8,
     pub tap: Option<Script>,
+    /// Runs when the stylus is let go, the cell last touched in the region.
+    pub release: Option<Script>,
 }
 
 pub const TOUCH_COLS: u8 = 13;
@@ -399,6 +575,7 @@ pub struct Actor {
     pub animation: Option<String>,
     pub solid: bool,
     pub visible: bool,
+    pub depth: Depth,
     pub vars: Vec<(String, i32)>,
     /// DMPL and flash ticks to draw it with, when not 1:1 (`palette`).
     pub palette: Option<(u8, u8)>,
@@ -419,8 +596,35 @@ pub struct Actor {
     pub group: u8,
     /// GROUP_* bits that set off `hit`.
     pub hit_by: u8,
-    /// A zigzag's sway, in pixels.
+    /// A zigzag's sway, a platform's range or a patrol's (0: walls turn it), in pixels.
     pub width: u8,
+    /// Noticing the player (`notice`), and the script it starts then (`scripts.notice`).
+    pub notice: Option<Notice>,
+    pub on_notice: Option<Script>,
+    /// Its path's points after where it starts (`movement.points`, kept with any movement
+    /// for a Set movement event's path), in scene pixels as x and y are, and whether it goes
+    /// round (`movement.loop`) rather than back the way it came.
+    pub path: Vec<(i32, i32)>,
+    pub path_loop: bool,
+}
+
+/// The most points a path has after where the actor starts.
+pub const MAX_PATH_POINTS: usize = 16;
+
+impl Actor {
+    /// The points its path walks to, in order, once round: on to each point and back to
+    /// where it starts, round (loop) or the way it came. Empty: it has no path.
+    pub fn path_round(&self) -> Vec<(i32, i32)> {
+        if self.path.is_empty() {
+            return vec![];
+        }
+        let mut v = self.path.clone();
+        if !self.path_loop {
+            v.extend(self.path.iter().rev().skip(1));
+        }
+        v.push((self.x, self.y));
+        v
+    }
 }
 
 pub struct Trigger {
@@ -439,6 +643,8 @@ pub struct Area {
     pub animation: String,
     /// Drawn on the scene's background (and so in every scene using it), not the scene's own.
     pub shared: bool,
+    /// Behind every actor unless it says otherwise: it's part of the background.
+    pub depth: Depth,
 }
 
 /// A scene's or background's `animatedAreas`.
@@ -453,6 +659,7 @@ fn areas(n: &N) -> Result<Vec<Area>, String> {
                 sprite: a.req("sprite")?.str()?.to_owned(),
                 animation: a.req("animation")?.str()?.to_owned(),
                 shared: false,
+                depth: depth(a.get("depth"), Depth::Behind)?,
             });
         }
     }
@@ -483,6 +690,13 @@ pub struct Anim {
     pub then: Option<String>,
     /// Frames per facing set: all, down, up, side, left.
     pub facings: BTreeMap<String, Vec<Frame>>,
+}
+
+impl Anim {
+    /// Whether it comes to an end: played once or held, not round and round.
+    pub fn ends(&self) -> bool {
+        matches!(self.mode, Loop::Once | Loop::Hold)
+    }
 }
 
 pub struct Frame {
@@ -560,6 +774,216 @@ pub struct Background {
     pub import: Import,
     /// Animated areas drawn on it: every scene using it shows them, before its own.
     pub areas: Vec<Area>,
+    /// Its shown layers that stand in front of characters (phase 30), bottom first.
+    pub front_layers: Vec<FrontLayer>,
+}
+
+/// A background layer marked `front`: its pieces stand in front of characters whose feet
+/// are above their foot lines, or, `always`, in front of every actor not itself in front.
+pub struct FrontLayer {
+    pub id: String,
+    pub always: bool,
+    pub what: LayerKind,
+    /// A picture layer's parts' own foot lines (`pieces`): each part's top-left (x, y) and
+    /// its foot line.
+    pub feet: Vec<(i32, i32, i32)>,
+}
+
+pub enum LayerKind {
+    /// A picture the background's size: each part joined by painted pixels is a piece.
+    Picture { path: String, import: Import },
+    /// Stamps placed as items: each is a piece.
+    Stamps(Vec<PlacedStamp>),
+}
+
+pub struct PlacedStamp {
+    pub stamp: String,
+    pub x: i32,
+    pub y: i32,
+    pub flip: bool,
+    pub variant: usize,
+    /// Its foot line (`footLine`), the stamp's bottom unless given.
+    pub foot_line: Option<i32>,
+}
+
+/// A background's shown layers marked `front`.
+fn front_layers(n: &N) -> Result<Vec<FrontLayer>, String> {
+    let mut out = vec![];
+    let Some(layers) = n.get("layers") else { return Ok(out) };
+    for l in layers.arr()? {
+        let always = match l.get("front") {
+            None => continue,
+            Some(f) => match f.str() {
+                Ok("always") => true,
+                Ok(s) => return Err(f.err(format!("front is true, false or \"always\", not \"{s}\""))),
+                Err(_) if f.bool()? => false,
+                Err(_) => continue,
+            },
+        };
+        if l.opt_bool("hidden", false)? {
+            continue;
+        }
+        let what = match l.get("stamps") {
+            Some(st) => LayerKind::Stamps(
+                st.arr()?
+                    .iter()
+                    .map(|s| {
+                        Ok(PlacedStamp {
+                            stamp: s.req("stamp")?.str()?.to_owned(),
+                            x: s.req("x")?.int_in(-32768, 32767)? as i32,
+                            y: s.req("y")?.int_in(-32768, 32767)? as i32,
+                            flip: s.opt_bool("flip", false)?,
+                            variant: s.opt_int_in("variant", 0, 255)?.unwrap_or(0) as usize,
+                            foot_line: s.opt_int_in("footLine", -32768, 32767)?.map(|y| y as i32),
+                        })
+                    })
+                    .collect::<Result<_, String>>()?,
+            ),
+            None => LayerKind::Picture { path: l.req("picture")?.str()?.to_owned(), import: import(&l)? },
+        };
+        let mut feet = vec![];
+        if let Some(ps) = l.get("pieces") {
+            for pc in ps.arr()? {
+                let g = |k: &str| -> Result<i32, String> { Ok(pc.req(k)?.int_in(-32768, 32767)? as i32) };
+                feet.push((g("x")?, g("y")?, g("footLine")?));
+            }
+        }
+        out.push(FrontLayer { id: l.req("id")?.str()?.to_owned(), always, what, feet });
+    }
+    Ok(out)
+}
+
+/// A kind of collectable (`collectables` in project.json; docs/studio.md, Collectables): a
+/// coin, a gem, a heart.
+pub struct Kind {
+    pub id: String,
+    pub name: String,
+    pub sprite: String,
+    /// Back each time a scene starts (as coins were), instead of staying taken across
+    /// scenes and in the save.
+    pub comes_back: bool,
+    /// Runs when one is collected (`script`).
+    pub script: Option<Script>,
+}
+
+/// A collectable placed in a scene (a scene's `collectables`): its id, kind and where (its
+/// sprite's origin).
+pub struct Placed {
+    pub id: String,
+    pub kind: String,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// What the compiler keeps of a kind of collectable: how many are placed, whether they come
+/// back, the count taken (a hidden variable) and each one's scene and flag.
+#[derive(Clone, Debug)]
+pub struct KindInfo {
+    pub total: i32,
+    pub comes_back: bool,
+    pub got: String,
+    pub placed: Vec<(String, String)>,
+}
+
+/// The hidden variable counting kind `k` taken, the flag of collectable `c` (on once taken),
+/// and the custom script of kind `k`'s On collect.
+pub fn got_var(k: &str) -> String {
+    format!("_got_{k}")
+}
+pub fn taken_flag(c: &str) -> String {
+    format!("_has_{c}")
+}
+pub fn collect_script(k: &str) -> String {
+    format!("_collect_{k}")
+}
+
+/// Collectables made of what the engine has (no engine code; docs/engine.md, Collectables):
+/// each placed one an actor of its scene, touched by the player, with a flag that is set once
+/// it's taken (saved, unless its kind comes back); each kind a hidden count of those taken
+/// (saved with them), and its On collect a custom script. As a scene starts, the ones already
+/// taken are removed, or, for a kind that comes back, their flags cleared. Returns each
+/// kind's KindInfo, for expressions.
+fn expand_collectables(p: &mut Project, r: &mut Report) -> BTreeMap<String, KindInfo> {
+    let mut info = BTreeMap::new();
+    let parse = |s: String| crate::json::parse(&s).expect("generated events parse");
+    for k in &p.collectables {
+        let placed: Vec<(String, String)> =
+            p.scenes.iter().flat_map(|s| s.collectables.iter().filter(|c| c.kind == k.id).map(|c| (s.id.clone(), c.id.clone()))).collect();
+        let total = placed.len() as i32;
+        p.vars.push(Var { id: got_var(&k.id), name: got_var(&k.id), flag: false, initial: 0, saved: !k.comes_back, range: (!k.comes_back).then_some((0, total.max(1))) });
+        for (_, c) in &placed {
+            p.vars.push(Var { id: taken_flag(c), name: taken_flag(c), flag: true, initial: 0, saved: !k.comes_back, range: None });
+        }
+        if let Some(s) = &k.script {
+            p.customs.push(Custom { id: collect_script(&k.id), params: vec![], body: Script { file: "project.json".into(), path: s.path.clone(), events: s.events.clone() } });
+        }
+        info.insert(k.id.clone(), KindInfo { total, comes_back: k.comes_back, got: got_var(&k.id), placed });
+    }
+    for s in &mut p.scenes {
+        let mut start = vec![];
+        for c in std::mem::take(&mut s.collectables) {
+            let Some(k) = p.collectables.iter().find(|k| k.id == c.kind) else {
+                r.error(&s.file, format!("collectable \"{}\": there is no kind of collectable \"{}\"", c.id, c.kind));
+                continue;
+            };
+            let (id, flag) = (c.id.clone(), taken_flag(&c.id));
+            // Touched: gone at once, counted, its kind's On collect, then its actor removed.
+            let call = if k.script.is_some() { format!(r#"{{ "id": "_{id}_s", "type": "control.call", "script": "{}" }},"#, collect_script(&k.id)) } else { String::new() };
+            let hit = parse(format!(
+                r#"[{{ "id": "_{id}_h", "type": "actor.hide", "actor": "$self" }},
+                    {{ "id": "_{id}_f", "type": "flag.set", "flag": "{flag}", "value": true }},
+                    {{ "id": "_{id}_n", "type": "var.add", "var": "{}", "value": 1 }},
+                    {call}
+                    {{ "id": "_{id}_r", "type": "actor.remove", "actor": "$self" }}]"#,
+                got_var(&k.id)
+            ));
+            start.push(parse(if k.comes_back {
+                format!(r#"{{ "id": "_{id}_b", "type": "flag.set", "flag": "{flag}", "value": false }}"#)
+            } else {
+                format!(r#"{{ "id": "_{id}_t", "type": "control.if", "condition": {{ "var": "{flag}" }}, "then": [{{ "id": "_{id}_g", "type": "actor.remove", "actor": "{id}" }}] }}"#)
+            }));
+            s.actors.push(Actor {
+                id: c.id,
+                sprite: k.sprite.clone(),
+                x: c.x,
+                y: c.y,
+                dir: Dir::Down,
+                animation: None,
+                solid: false,
+                visible: true,
+                depth: Depth::Feet,
+                vars: vec![],
+                palette: None,
+                init: None,
+                interact: None,
+                update: None,
+                anim_end: None,
+                hit: Some(Script { file: s.file.clone(), path: format!("collectables.{id}"), events: hit }),
+                stomped: None,
+                movement: MoveKind::Static,
+                speed: 0,
+                group: 0,
+                hit_by: GROUP_PLAYER,
+                width: DEFAULT_SWAY,
+                notice: None,
+                on_notice: None,
+                path: vec![],
+                path_loop: false,
+            });
+        }
+        if !start.is_empty() {
+            let (path, rest) = match s.init.take() {
+                Some(i) => (i.path, match i.events {
+                    Value::Arr(a) => a,
+                    other => vec![other],
+                }),
+                None => ("scripts.init".to_owned(), vec![]),
+            };
+            start.extend(rest);
+            s.init = Some(Script { file: s.file.clone(), path, events: Value::Arr(start) });
+        }
+    }
+    info
 }
 
 pub struct Custom {
@@ -691,6 +1115,60 @@ fn rect(n: &N) -> Result<(i32, i32, i32, i32), String> {
     ))
 }
 
+fn use_entry(u: &N) -> Result<Use, String> {
+    let on = u.req("on")?;
+    let on = match on.str() {
+        Ok("anywhere") => UseOn::Anywhere,
+        Ok(other) => return Err(on.err(format!("\"{other}\": a use is on anywhere, an actor or a trigger"))),
+        Err(_) => match (on.get("actor"), on.get("trigger")) {
+            (Some(a), None) => UseOn::Actor(a.str()?.to_owned()),
+            (None, Some(t)) => UseOn::Trigger(t.str()?.to_owned()),
+            _ => return Err(on.err("a use is on anywhere, { \"actor\" } or { \"trigger\" }")),
+        },
+    };
+    let then = match u.get("then") {
+        None => UseThen::Keep,
+        Some(t) => match t.str() {
+            Ok("keep") => UseThen::Keep,
+            Ok("take") => UseThen::Take,
+            Ok(other) => return Err(t.err(format!("then \"{other}\" is keep, take or {{ \"swap\" }}"))),
+            Err(_) => UseThen::Swap(t.req("swap")?.str()?.to_owned()),
+        },
+    };
+    Ok(Use { on, script: script("project.json", u.get("script")), then })
+}
+
+/// A scene's `showName` (true, or `{ row, ink, box }`: row 12, dark and in a panel by
+/// default) as a script of one text.print of its name, centred; None when it is left out or
+/// false.
+fn show_name(file: &str, n: &N) -> Result<Option<Script>, String> {
+    let Some(sn) = n.get("showName") else { return Ok(None) };
+    let (row, ink, boxed) = match sn.v {
+        Value::Bool(false) => return Ok(None),
+        Value::Bool(true) => (12, "dark", true),
+        Value::Obj(_) => {
+            let ink = sn.opt_str("ink")?.unwrap_or("dark");
+            if ink != "dark" && ink != "light" {
+                return Err(sn.err(format!("ink \"{ink}\" is dark or light")));
+            }
+            (sn.opt_int_in("row", 0, 12)?.unwrap_or(12), ink, sn.opt_bool("box", true)?)
+        }
+        v => return Err(sn.err(format!("expected true, false or {{ \"row\", \"ink\" }}, found {}", v.kind()))),
+    };
+    let name = n.req("name")?.str()?;
+    crate::script::check_print_boxed(name, None, boxed).map_err(|m| sn.err(format!("the scene's name doesn't fit a line: {m}")))?;
+    let s = |t: &str| Value::Str(t.to_owned());
+    let print = Value::Obj(vec![
+        ("id".into(), s(&format!("show_name_{}", n.req("id")?.str()?))),
+        ("type".into(), s("text.print")),
+        ("text".into(), s(name)),
+        ("row".into(), Value::Num(row as f64)),
+        ("ink".into(), s(ink)),
+        ("box".into(), Value::Bool(boxed)),
+    ]);
+    Ok(Some(Script { file: file.to_owned(), path: sn.path.clone(), events: Value::Arr(vec![print]) }))
+}
+
 fn script(file: &str, n: Option<N>) -> Option<Script> {
     n.map(|n| Script { file: file.to_owned(), path: n.path.clone(), events: n.v.clone() })
 }
@@ -705,6 +1183,40 @@ pub(crate) fn json_files(files: &dyn Files, dir: &str) -> Vec<String> {
     v
 }
 
+/// Whether a file's `id` is on the shelf.
+fn on_shelf(shelf: &[String], v: &Value) -> bool {
+    match N::root(v).get("id").map(|i| i.str()) {
+        Some(Ok(id)) => shelf.iter().any(|s| s == id),
+        _ => false,
+    }
+}
+
+/// An error about a missing asset that is on the shelf says so (`"sp_hero_2" is on the
+/// shelf`), so the editor can offer Add to game: the compiler's ways of saying an id is
+/// missing are `there is no <kind> "<id>"`, `"<id>" doesn't exist` and `"<id>" is not <a
+/// kind>`, each at the end.
+pub fn name_shelved(shelf: &[String], errors: &mut [Diag]) {
+    for d in errors {
+        for id in shelf {
+            let q = format!("\"{id}\"");
+            let m = &d.message;
+            let at = if m.ends_with(&q) {
+                // "... there is no <kind> "<id>""
+                let i = m.len() - q.len();
+                m[..i].rfind("there is no ").filter(|&j| !m[j + 12..i].trim_end().contains(' '))
+            } else if m.ends_with(&format!("{q} doesn't exist")) {
+                Some(m.len() - q.len() - 14)
+            } else {
+                m.rfind(&format!("{q} is not "))
+            };
+            if let Some(i) = at {
+                d.message = format!("{}{q} is on the shelf", &m[..i]);
+                break;
+            }
+        }
+    }
+}
+
 pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     let root = read_json(files, "project.json", r)?;
     let project = match load_project(&N::root(&root)) {
@@ -717,6 +1229,9 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     let mut project = project;
     for path in json_files(files, "scenes") {
         let Some(v) = read_json(files, &path, r) else { continue };
+        if on_shelf(&project.shelf, &v) {
+            continue;
+        }
         match load_scene(&path, &N::root(&v), r) {
             Ok(s) => project.scenes.push(s),
             Err(e) => r.error(&path, e),
@@ -725,6 +1240,9 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     for (dir, load) in [("music", crate::sound::load_music as fn(&str, &N) -> _), ("sounds", crate::sound::load_effect)] {
         for path in json_files(files, dir) {
             let Some(v) = read_json(files, &path, r) else { continue };
+            if on_shelf(&project.shelf, &v) {
+                continue;
+            }
             match load(&path, &N::root(&v)) {
                 Ok(s) => project.sounds.push(s),
                 Err(e) => r.error(&path, e),
@@ -733,6 +1251,9 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     }
     for path in json_files(files, "sprites") {
         let Some(v) = read_json(files, &path, r) else { continue };
+        if on_shelf(&project.shelf, &v) {
+            continue;
+        }
         match load_sprite(&path, &N::root(&v)) {
             Ok(s) => project.sprites.push(s),
             Err(e) => r.error(&path, e),
@@ -740,6 +1261,9 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     }
     for path in json_files(files, "backgrounds") {
         let Some(v) = read_json(files, &path, r) else { continue };
+        if on_shelf(&project.shelf, &v) {
+            continue;
+        }
         let n = N::root(&v);
         let bg = (|| -> Result<Background, String> {
             check_header(&n, "gcs-background")?;
@@ -749,6 +1273,7 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
                 source: n.req("source")?.str()?.to_owned(),
                 import: import(&n)?,
                 areas: areas(&n)?.into_iter().map(|a| Area { shared: true, ..a }).collect(),
+                front_layers: front_layers(&n)?,
             })
         })();
         match bg {
@@ -758,6 +1283,9 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
     }
     for path in json_files(files, "scripts") {
         let Some(v) = read_json(files, &path, r) else { continue };
+        if on_shelf(&project.shelf, &v) {
+            continue;
+        }
         let n = N::root(&v);
         let c = (|| -> Result<Custom, String> {
             check_header(&n, "gcs-script")?;
@@ -779,11 +1307,44 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
             Err(e) => r.error(&path, e),
         }
     }
+    project.kinds = expand_collectables(&mut project, r);
     // A background's animated areas play in every scene using it.
     for s in &mut project.scenes {
         if let Some(b) = project.backgrounds.iter().find(|b| b.id == s.background) {
             s.areas.splice(0..0, b.areas.iter().cloned());
         }
+    }
+    // Animated props are animated areas; still ones stay, to be drawn into the background.
+    for s in &mut project.scenes {
+        let mut kept = vec![];
+        for (prop, _) in std::mem::take(&mut s.props) {
+            let Some(sprite) = project.sprites.iter().find(|x| x.id == prop.sprite) else {
+                r.error(&s.file, format!("prop \"{}\": there is no sprite \"{}\"", prop.id, prop.sprite));
+                continue;
+            };
+            let (anim, set) = match crate::props::picture(&prop, sprite) {
+                Ok(x) => x,
+                Err(e) => {
+                    r.error(&s.file, format!("prop \"{}\": {e}", prop.id));
+                    continue;
+                }
+            };
+            if !crate::props::animated(&prop, anim, set) {
+                kept.push((prop, true));
+                continue;
+            }
+            if prop.flip || prop.facing.is_some() || prop.shades != crate::props::SHADES {
+                r.error(&s.file, format!("prop \"{}\" is animated: it plays as its sprite is drawn, so flip, facing and shades are for still props (give it a frame)", prop.id));
+                continue;
+            }
+            if prop.front {
+                r.error(&s.file, format!("prop \"{}\" is animated: an animated prop is drawn as an animated area, behind the actors (front is for still props; give it a frame)", prop.id));
+                continue;
+            }
+            s.areas.push(Area { id: prop.id.clone(), x: prop.x, y: prop.y, sprite: prop.sprite.clone(), animation: anim.name.clone(), shared: false, depth: Depth::Behind });
+            kept.push((prop, false));
+        }
+        s.props = kept;
     }
     Some(project)
 }
@@ -843,6 +1404,14 @@ fn load_project(n: &N) -> Result<Project, String> {
                     },
                 },
                 run_speed: fixed("runSpeed", 0.25, 8.0, d.run_speed)?,
+                jump_fixed: match pl.get("jump") {
+                    None => false,
+                    Some(j) => match j.str()? {
+                        "steer" => false,
+                        "fixed" => true,
+                        other => return Err(j.err(format!("\"{other}\" isn't a jump: steer or fixed"))),
+                    },
+                },
             }
         }
     };
@@ -887,6 +1456,57 @@ fn load_project(n: &N) -> Result<Project, String> {
             vars.push(Var { id: id.to_owned(), name: v.req("name")?.str()?.to_owned(), flag, initial, saved, range });
         }
     }
+    let mut objects = vec![];
+    if let Some(os) = n.get("objects") {
+        for (id, o) in os.obj()? {
+            objects.push(Object {
+                id: id.to_owned(),
+                name: o.req("name")?.str()?.to_owned(),
+                sprite: o.req("sprite")?.str()?.to_owned(),
+                scene: o.req("scene")?.str()?.to_owned(),
+                // Out of the world, it has no place yet.
+                x: if o.get("scene").and_then(|s| s.str().ok()) == Some(NOWHERE) { o.opt_int_in("x", -32768, 32767)?.unwrap_or(0) as i32 } else { o.req("x")?.int_in(-32768, 32767)? as i32 },
+                y: if o.get("scene").and_then(|s| s.str().ok()) == Some(NOWHERE) { o.opt_int_in("y", -32768, 32767)?.unwrap_or(0) as i32 } else { o.req("y")?.int_in(-32768, 32767)? as i32 },
+                solid: o.opt_bool("solid", false)?,
+                saved: o.opt_bool("saved", true)?,
+                carry: o.opt_bool("carry", true)?,
+                uses: match o.get("uses") {
+                    None => vec![],
+                    Some(us) => us.arr()?.iter().map(use_entry).collect::<Result<_, _>>()?,
+                },
+            });
+        }
+    }
+    let mut inventory = Inventory::default();
+    if let Some(iv) = n.get("inventory") {
+        if let Some(size) = iv.opt_int_in("size", 1, 8)? {
+            inventory.size = size as u8;
+        }
+        inventory.swap = match iv.opt_str("whenFull")? {
+            None | Some("leave") => false,
+            Some("swap") => true,
+            Some(other) => return Err(iv.err(format!("whenFull \"{other}\" is leave or swap"))),
+        };
+        if let Some(t) = iv.opt_str("fullText")? {
+            inventory.full_text = t.to_owned();
+        }
+        if let Some(t) = iv.opt_str("noRoomText")? {
+            inventory.no_room_text = t.to_owned();
+        }
+        if let Some(t) = iv.opt_str("useText")? {
+            inventory.use_text = t.to_owned();
+        }
+        if let Some(r) = iv.opt_int_in("row", 0, 12)? {
+            inventory.row = r as u8;
+        }
+        inventory.column = match iv.get("column") {
+            None => None,
+            Some(c) if c.str().is_ok_and(|s| s == "center") => None,
+            Some(c) => Some(c.int_in(0, 32)? as u8),
+        };
+        inventory.two = iv.opt_int_in("columns", 1, 2)?.unwrap_or(1) == 2;
+        inventory.boxed = iv.opt_bool("box", true)?;
+    }
     let mut consts = BTreeMap::new();
     if let Some(cs) = n.get("constants") {
         for (id, c) in cs.obj()? {
@@ -906,6 +1526,25 @@ fn load_project(n: &N) -> Result<Project, String> {
         platform,
         shot,
         vars,
+        objects,
+        inventory,
+        collectables: match n.get("collectables") {
+            None => vec![],
+            Some(ks) => ks
+                .obj()?
+                .into_iter()
+                .map(|(id, k)| {
+                    Ok(Kind {
+                        id: id.to_owned(),
+                        name: k.req("name")?.str()?.to_owned(),
+                        sprite: k.req("sprite")?.str()?.to_owned(),
+                        comes_back: k.opt_bool("comesBack", false)?,
+                        script: script("project.json", k.get("script")),
+                    })
+                })
+                .collect::<Result<_, String>>()?,
+        },
+        kinds: BTreeMap::new(),
         save_version: match n.get("save") {
             Some(s) => s.req("layoutVersion")?.int_in(1, 255)? as u8,
             None => 1,
@@ -933,6 +1572,11 @@ fn load_project(n: &N) -> Result<Project, String> {
         backgrounds: vec![],
         customs: vec![],
         sounds: vec![],
+        shelf: match n.get("shelf") {
+            Some(list) => list.arr()?.iter().map(|x| x.str().map(str::to_owned)).collect::<Result<_, _>>()?,
+            None => vec![],
+        },
+        hud: n.get("hud").map(|h| crate::hud::parse(&h, true)).transpose()?,
     })
 }
 
@@ -969,7 +1613,8 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
             }
             let scripts = g.get("scripts");
             let tap = script(file, scripts.as_ref().and_then(|s| s.get("tap")));
-            touch_regions.push(TouchRegion { id: id.to_owned(), col, row, cols, rows, tap });
+            let release = script(file, scripts.as_ref().and_then(|s| s.get("release")));
+            touch_regions.push(TouchRegion { id: id.to_owned(), col, row, cols, rows, tap, release });
         }
     }
     if touch_regions.len() > 32 {
@@ -1013,30 +1658,65 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
     let mut actors = vec![];
     if let Some(a) = n.get("actors") {
         for (id, a) in a.obj()? {
-            // A zigzag's sway, or a platform's range: the pixels before it turns back.
+            // A zigzag's sway, or a platform's or patrol's range: the pixels before it turns
+            // back (a patrol without one turns at walls).
             let width = match a.get("movement") {
                 Some(m) if m.get("type").is_some_and(|t| t.str().ok() == Some("platform")) => {
                     m.opt_int_in("range", 1, 255)?.map_or(DEFAULT_RANGE, |w| w as u8)
                 }
+                Some(m) if m.get("type").is_some_and(|t| t.str().ok() == Some("patrol")) => {
+                    m.opt_int_in("range", 1, 255)?.map_or(0, |w| w as u8)
+                }
+                Some(m) if m.get("type").is_some_and(|t| t.str().ok() == Some("path")) => 0,
                 Some(m) => m.opt_int_in("width", 1, 255)?.map_or(DEFAULT_SWAY, |w| w as u8),
                 None => DEFAULT_SWAY,
+            };
+            let move_kind = |t: &N| -> Result<MoveKind, String> {
+                MoveKind::named(t.str()?).ok_or_else(|| t.err(format!("unknown movement \"{}\"", t.str().unwrap_or(""))))
             };
             let (movement, speed) = match a.get("movement") {
                 None => (MoveKind::Static, 0),
                 Some(m) => {
-                    let t = m.req("type")?;
-                    let kind = match t.str()? {
-                        "static" => MoveKind::Static,
-                        "wander" => MoveKind::Wander,
-                        "follow" => MoveKind::Follow,
-                        "patrol" => MoveKind::Patrol,
-                        "fly" => MoveKind::Fly,
-                        "zigzag" => MoveKind::Zigzag,
-                        "platform" => MoveKind::Platform,
-                        s => return Err(t.err(format!("unknown movement \"{s}\""))),
-                    };
+                    let kind = move_kind(&m.req("type")?)?;
                     let sp = m.get("speed").map(|s| speed(&s)).transpose()?;
                     (kind, sp.unwrap_or(if kind == MoveKind::Static { 0 } else { DEFAULT_MOVE_SPEED }))
+                }
+            };
+            let mut path = vec![];
+            let mut path_loop = false;
+            if let Some(m) = a.get("movement") {
+                if let Some(ps) = m.get("points") {
+                    let ps = ps.arr()?;
+                    if ps.is_empty() || ps.len() > MAX_PATH_POINTS {
+                        return Err(m.err(format!("a path has 1 to {MAX_PATH_POINTS} points after where the actor starts")));
+                    }
+                    for pt in &ps {
+                        path.push((pt.req("x")?.int_in(-32768, 32767)? as i32, pt.req("y")?.int_in(-32768, 32767)? as i32));
+                    }
+                }
+                path_loop = m.opt_bool("loop", false)?;
+                if movement == MoveKind::Path && path.is_empty() {
+                    return Err(m.err("a path needs its points"));
+                }
+            }
+            let notice = match a.get("notice") {
+                None => None,
+                Some(n) => {
+                    let m = move_kind(&n.req("movement")?)?;
+                    if matches!(m, MoveKind::Platform | MoveKind::Path) {
+                        return Err(n.err(format!("an actor can't {} when it notices the player", if m == MoveKind::Path { "start a path" } else { "become a moving platform" })));
+                    }
+                    if movement == MoveKind::Path && matches!(m, MoveKind::Wander | MoveKind::Patrol | MoveKind::Zigzag) {
+                        return Err(n.err("an actor on a path can follow, run away, stand or fly when it notices the player, not wander, patrol or zigzag"));
+                    }
+                    Some(Notice {
+                        distance: n.req("distance")?.int_in(1, 255)? as u8,
+                        movement: m,
+                        ahead: n.opt_bool("ahead", false)?,
+                        returns: n.opt_bool("returns", true)?,
+                        faster: n.opt_bool("faster", false)?,
+                        give_up: n.opt_int_in("giveUp", 1, 60)?.map_or(0, |t| beats(t as u32)),
+                    })
                 }
             };
             let scripts = a.get("scripts");
@@ -1051,6 +1731,7 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                 // A moving platform is stood on: always solid.
                 solid: a.opt_bool("solid", true)? || movement == MoveKind::Platform,
                 visible: a.opt_bool("visible", true)?,
+                depth: depth(a.get("depth"), Depth::Feet)?,
                 vars: local_vars(&a, 4)?,
                 palette: a.get("palette").map(|p| palette(&p)).transpose()?.filter(|&p| p != (dmpl([0, 1, 2, 3]), 0)),
                 init: slot("init"),
@@ -1073,6 +1754,10 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                 group: a.get("collisionGroup").map(|g| group_bit(&g)).transpose()?.unwrap_or(0),
                 hit_by: group_mask(a.get("hitBy"), GROUP_PLAYER)?,
                 width,
+                on_notice: notice.and(slot("notice")),
+                notice,
+                path,
+                path_loop,
             });
         }
     }
@@ -1091,9 +1776,12 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
     let scripts = n.get("scripts");
     let slot = |k: &str| script(file, scripts.as_ref().and_then(|s| s.get(k)));
     let _ = r;
+    let show_name = show_name(file, n)?;
+    let id = n.req("id")?.str()?.to_owned();
     Ok(Scene {
         file: file.to_owned(),
-        id: n.req("id")?.str()?.to_owned(),
+        name: n.opt_str("name")?.map_or_else(|| id.clone(), str::to_owned),
+        id,
         background: n.req("background")?.str()?.to_owned(),
         grid,
         grid_cols,
@@ -1103,12 +1791,26 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
         triggers,
         areas,
         init: slot("init"),
+        show_name,
         update: slot("update"),
         kind,
         touch_regions,
         touch: slot("touch"),
+        release: slot("release"),
         player_hit: slot("playerHit"),
         player_hit_by: group_mask(n.get("playerHitBy"), 2 | 4 | 8)?,
+        props: crate::props::parse(n)?.into_iter().map(|p| (p, true)).collect(),
+        collectables: match n.get("collectables") {
+            None => vec![],
+            Some(cs) => cs
+                .obj()?
+                .into_iter()
+                .map(|(id, c)| {
+                    Ok(Placed { id: id.to_owned(), kind: c.req("kind")?.str()?.to_owned(), x: c.req("x")?.int_in(-32768, 32767)? as i32, y: c.req("y")?.int_in(-32768, 32767)? as i32 })
+                })
+                .collect::<Result<_, String>>()?,
+        },
+        hud: crate::hud::scene(n)?,
     })
 }
 

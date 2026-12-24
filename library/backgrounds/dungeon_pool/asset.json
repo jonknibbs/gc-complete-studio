@@ -1,0 +1,21 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "backgrounds/dungeon_pool",
+  "name": "Dungeon pool",
+  "kind": "background",
+  "tags": [
+    "top-down",
+    "dungeon"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "dungeon_pool.flat.png": "backgrounds/dungeon_pool.flat.png",
+    "dungeon_pool.ly_floor.png": "backgrounds/dungeon_pool.layers/ly_floor.png",
+    "dungeon_pool.ly_walls__water_and_bridge.png": "backgrounds/dungeon_pool.layers/ly_walls__water_and_bridge.png",
+    "dungeon_pool.ly_torches_and_crystals.png": "backgrounds/dungeon_pool.layers/ly_torches_and_crystals.png",
+    "dungeon_pool.json": "backgrounds/dungeon_pool.json"
+  }
+}

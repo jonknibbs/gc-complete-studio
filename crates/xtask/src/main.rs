@@ -77,7 +77,8 @@ pub enum Source {
 }
 
 /// What goes in the zip, by its path inside it: the two programs from `bin`, the book, the
-/// examples, the licences and the README.
+/// examples, the licences (the fonts', the library's with its credits, and the open BIOS's with
+/// its notices: the library and the BIOS are built into the editor) and the README.
 pub fn layout(root: &Path, bin: &Path) -> Result<Vec<(String, Source)>, String> {
     let mut files = vec![];
     for exe in ["gcstudio.exe", "gcs.exe"] {
@@ -97,6 +98,10 @@ pub fn layout(root: &Path, bin: &Path) -> Result<Vec<(String, Source)>, String> 
     for l in ["Inter-OFL.txt", "Bravura-OFL.txt", "Phosphor-LICENSE.txt"] {
         files.push((format!("licences/{l}"), Source::File(root.join("crates/gc-editor/fonts").join(l))));
     }
+    files.push(("licences/library-LICENSE.txt".into(), Source::File(root.join("library/LICENSE"))));
+    files.push(("licences/library-CREDITS.md".into(), Source::File(root.join("library/CREDITS.md"))));
+    files.push(("licences/open-bios-LICENSE.txt".into(), Source::File(root.join("bios/complete/LICENSE"))));
+    files.push(("licences/open-bios-THIRD-PARTY-NOTICES.txt".into(), Source::File(root.join("bios/complete/THIRD-PARTY-NOTICES"))));
     files.push(("README.txt".into(), Source::Text(crlf(&README.replace("{version}", VERSION)))));
     Ok(files)
 }
@@ -230,6 +235,10 @@ mod tests {
         for l in ["Inter-OFL.txt", "Bravura-OFL.txt", "Phosphor-LICENSE.txt"] {
             put(&format!("crates/gc-editor/fonts/{l}"), l);
         }
+        put("library/LICENSE", "CC0");
+        put("library/CREDITS.md", "# Credits");
+        put("bios/complete/LICENSE", "MIT");
+        put("bios/complete/THIRD-PARTY-NOTICES", "Flite");
         let files = layout(&root, &bin).unwrap();
         let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(
@@ -245,6 +254,10 @@ mod tests {
                 "licences/Inter-OFL.txt",
                 "licences/Bravura-OFL.txt",
                 "licences/Phosphor-LICENSE.txt",
+                "licences/library-LICENSE.txt",
+                "licences/library-CREDITS.md",
+                "licences/open-bios-LICENSE.txt",
+                "licences/open-bios-THIRD-PARTY-NOTICES.txt",
                 "README.txt",
             ]
         );

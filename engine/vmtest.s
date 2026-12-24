@@ -5,6 +5,7 @@
         .program_id 0
         .chip 256K
 
+LINK = 0                        ; no link play (link.s)
         .include "ram.s"
 
         .bank $20
@@ -22,6 +23,8 @@ ANIM_CLIMB = 0
 ANIM_RUN = ANIM_WALK
 RUN_MASK = 0                    ; no run button
 RUN_SPEED = $0200
+JUMP_FIXED = 0
+ANIM_ROLL = ANIM_JUMP
 ; A shmup's shot (engine.s, fire): none here
 SHOT_SPRITE = $FF
 SHOT_DIR = DIR_UP
@@ -51,20 +54,25 @@ fp_locker:   farptr t_locker
 scene:
         .dw scene_end - scene - 2
         .dw SCREEN_W, SCREEN_H
+        .db 0                  ; its index (the room objects name)
         .db 1, ROOM
         farptr room_grid
         .dw fp_init
+        .dw 0                   ; no HUD
+        .dw 0                   ; no scenery in front
         .db 0                   ; no triggers
-        .db 2
+        .db 2                   ; actors: flags, sprite, x, y, facing, talk script, depth
         .db F_ACTIVE | F_VISIBLE | F_PLAYER, SPR_HERO
         .dw 40, 110             ; drawn at y 100-115: under the box's top edge
         .db DIR_DOWN
         .dw 0
+        .db DEPTH_FEET
         .db F_ACTIVE | F_VISIBLE, SPR_MAN
         .dw 100, 20
         .db DIR_DOWN
         .dw 0
-        .dw 0                   ; touch: none
+        .db DEPTH_FEET
+        .dw 0, 0                ; touch: none
         .db 0
 scene_end:
 
@@ -195,6 +203,9 @@ t_other: .db OP_PUSHB, 77, OP_STORE, 8, OP_STOP
 PT_FONT_BANK = 0                ; no printed text here (text.s, print_draw)
 PT_FONT_X = 0
 PT_FONT_Y = 0
+PANEL_BANK = 0                  ; nor panels (text.s, pt_panel)
+PANEL_X = 0
+PANEL_Y = 0
 
 ; ---------------------------------------------------------------- the motion bank
         .bank $2B               ; run at 6000 through MMU3 (engine.s, move_actor)
@@ -205,3 +216,4 @@ PT_FONT_Y = 0
         .bank $2C               ; run at 6000 through MMU3 (engine.s, op_save)
         .org $6000
         .include "save.s"
+g_obj:  .db 0                   ; no objects

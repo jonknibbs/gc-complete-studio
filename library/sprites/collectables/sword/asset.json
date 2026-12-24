@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/collectables/sword",
+  "name": "Sword",
+  "kind": "sprite",
+  "category": "collectable",
+  "tags": [
+    "top-down",
+    "rpg",
+    "adventure"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "sword.png": "sprites/sword.png",
+    "sword.json": "sprites/sword.json"
+  }
+}

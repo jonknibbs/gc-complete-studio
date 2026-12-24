@@ -13,9 +13,12 @@ With a game open, the window has four parts:
   - **Edit**: Undo and Redo.
   - **View**: the World, Variables and Game settings, then **Theme** (a dark or light look,
     or your system's) and **Size** (how big everything is).
-  - **Game**: Play (or Stop), Export cart and **BIOS...**.
+  - **Game**: Play (or Stop), Export cart and **BIOS**.
   - **Help**: this book, the first tutorial, **What's new** (what changed in this version;
-    it also shows once after an update) and **About**.
+    it also shows once after an update), **Check for updates** and **About**. At start the
+    editor looks for a newer version too, at most once a day, and says so only when there
+    is one; untick **Check for updates at start** to stop it. It asks GitHub for the latest
+    release and nothing else.
 
   The toolbar on the right has Save, Undo, Redo, **Play** and **Export**. "(unsaved)" after
   the game's name means there are changes to save, and the window's title shows a dot. Hover
@@ -26,7 +29,8 @@ With a game open, the window has four parts:
   start scene has a flag beside it. Double-click a name to rename it (Enter keeps the new
   name, Escape doesn't), and right-click for **Open**, **Rename**, **Duplicate**, **Show in
   Explorer** and **Delete**. A copy gets a name of its own ("Cave 2") and its own variables,
-  so it doesn't share them with the original. With a lot in the game, a box at the top
+  so it doesn't share them with the original. Actors, objects and collectables have the same
+  menu, and right-clicking a heading offers its **+**. With a lot in the game, a box at the top
   filters the list.
 - **The middle**: whatever you picked on the left. A scene, a sprite, a tune.
 - **The inspector on the right**: the settings of what's selected in the middle.
@@ -52,6 +56,23 @@ A game is a folder of PNG pictures and JSON text files, so you can change them i
 programs while the editor is open. When another program saves one, the editor loads it again
 (Undo takes that back). A JSON file it can't read, perhaps saved half-finished, is left as it
 was until it's saved again.
+
+## Starting a game
+
+**New game...** asks for the game's name and what to start from:
+
+| Start from | What you get |
+|---|---|
+| One room | A walled room with a doorway and the player: the smallest game, to build up yourself |
+| Top-down | A grass field seen from above: a hero with a sword (**B**), a slime to fight and a coin |
+| Platformer | A cave to run and jump through (**A** jumps): a hero, a slime to stomp on and a coin |
+| Shmup | A scrolling starfield: a ship that fires with **A**, a raider to shoot and a coin |
+| Point-and-click | A room played with the stylus: a villager to tap and talk to, and a key to pick up |
+
+All but One room come from the library and play straight away: press **Play**. The rest of
+the library's art for that kind of game is put **on the shelf**, listed with the rest and
+marked with a box, ready to use (see [Pictures and animation](art.md)); every kind's **+**
+has the whole library too.
 
 ## Opening games and files
 
@@ -103,6 +124,7 @@ background or setting as you type its name: Up and Down choose, Enter goes there
 | Del or Backspace | Delete: remove the actor, trigger, touch region or area selected |
 | F2 | Rename: type a new name for the selection, or what is open |
 | F5 | Play |
+| Ctrl+F5 | Play two: the game on two consoles joined by a link cable (the keyboard plays the console you clicked last) |
 | Shift+F5 | Stop: back to editing |
 | Ctrl+= or Ctrl+Plus | Zoom in: the scene, the picture being drawn or the piano roll |
 | Ctrl+- | Zoom out |
@@ -169,9 +191,10 @@ from one Play to the next: open it, then Stop and Play again to see the first sc
 
 ## The BIOS button
 
-Play doesn't need anything from a real console: it uses the studio's own **open BIOS**. If
-you have dumps of your console's BIOS, the button lets you pick their folder, and Play then
-starts your game from the console's own menu. See [Getting started](../getting-started.md#do-i-need-the-gamecoms-bios).
+Play doesn't need anything from a real console: it uses a free replacement, the COMplete
+**open BIOS**. If
+you have dumps of your console's BIOS, choose **Your dumps** in the button's menu, and Play then
+starts your game from the console's own menu. **Open BIOS** goes back. See [Getting started](../getting-started.md#do-i-need-the-gamecoms-bios).
 
 ## Game settings
 

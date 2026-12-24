@@ -97,8 +97,6 @@ irq_timer1:
         switching VEC_TIMER1, BANK_TIMER1
 irq_clock:
         switching VEC_CLOCK, BANK_CLOCK
-irq_uart:
-        switching VEC_UART, BANK_UART
 irq_pio:
         switching VEC_PIO, BANK_PIO
 irq_ext:
@@ -108,17 +106,26 @@ irq_wdt:
 irq_nmi:
         switching VEC_NMI, BANK_NMI
 
-; Timer0 calls its handler on the running register bank, and the handler returns with `ret`
-; (engine/sound.s plays samples from it).
-irq_timer0:
+; A calling stub: the handler runs on the interrupted register bank with the bank in
+; `bankbyte` at MMU2, saves what it uses and returns with `ret`; the stub puts MMU2 back.
+        .macro calling vector, bankbyte
         pushw rr0
         push MMU2
-        mov MMU2, BANK_TIMER0
-        movw rr0, VEC_TIMER0
+        mov MMU2, \bankbyte
+        movw rr0, \vector
         call rr0
         pop MMU2
         popw rr0
         iret
+        .endm
+
+; Timer0 (engine/sound.s plays samples from it).
+irq_timer0:
+        calling VEC_TIMER0, BANK_TIMER0
+; The UART, as on the console, where carts that install their own handler (COMplete's
+; bios-map, section 5) return from it with `ret`.
+irq_uart:
+        calling VEC_UART, BANK_UART
 
 ; ---------------------------------------------------------------- kernel bank 2
         .bank KERNEL_BANK
@@ -166,8 +173,8 @@ boot:   di
         br nz, .clr
 
         movw rr0, #irq_ignore   ; every switching vector: return at once
-        movw rr2, #VEC_UART
-        mov r4, #8
+        movw rr2, #VEC_UART + 2 ; the UART's is a calling vector
+        mov r4, #7
 .vec:   mov (rr2)+, r0
         mov (rr2)+, r1
         dbnz r4, .vec
@@ -175,8 +182,9 @@ boot:   di
         movw VEC_TIMER1, rr0
         movw rr0, #clock
         movw VEC_CLOCK, rr0
-        movw rr0, #call_ignore
+        movw rr0, #call_ignore  ; the calling vectors: return at once
         movw VEC_TIMER0, rr0
+        movw VEC_UART, rr0
         mov BANK_UART, #KERNEL_BANK ; every handler's bank: this one
         mov BANK_TIMER1, #KERNEL_BANK
         mov BANK_PIO, #KERNEL_BANK

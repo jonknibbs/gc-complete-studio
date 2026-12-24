@@ -1,0 +1,35 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_arrow",
+  "name": "Arrow",
+  "source": "sprites/arrow.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -4,
+    "y": -1,
+    "w": 8,
+    "h": 2
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 8,
+              "h": 8
+            },
+            "origin": {
+              "x": 4,
+              "y": 4
+            },
+            "duration": 255
+          }
+        ]
+      }
+    }
+  }
+}

@@ -167,7 +167,7 @@ fn the_text_and_save_banks_reach_only_what_stays_mapped() {
     // Each bank's files: their own labels are mapped with them; anything else they call or name
     // must be in the engine's banks below text_deps_end, never in another bank at 6000.
     let (mut outside, mut tables) = (0, 0);
-    for files in [vec![source("text.s"), source("menu.s")], vec![source("save.s")]] {
+    for files in [vec![source("text.s"), source("menu.s"), source("hud.s")], vec![source("save.s")]] {
         let own: Vec<&str> = files
             .iter()
             .flat_map(|src| src.lines())
@@ -201,6 +201,9 @@ fn the_text_and_save_banks_reach_only_what_stays_mapped() {
                     continue; // RAM
                 }
                 let (bank, addr) = at(word);
+                if bank == save_bank && word == "g_obj" {
+                    continue; // the objects' table, written after save.s in its own bank
+                }
                 assert!(bank != text_bank && bank != save_bank && addr < deps_end, "an overlay bank reads {word} at {bank}:{addr:04X}, which belongs before text_deps_end");
                 tables += 1;
             }

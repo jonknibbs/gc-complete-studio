@@ -8,6 +8,7 @@
     "$schema": { "type": "string" },
     "format": { "const": "gcs-scene" },
     "version": { "const": 1 },
+    "from": { "$ref": "common.schema.json#/$defs/from" },
     "id": { "$ref": "common.schema.json#/$defs/id" },
     "name": { "$ref": "common.schema.json#/$defs/name" },
     "type": {
@@ -17,6 +18,18 @@
     "world": {
       "description": "Where the editor's World view draws this scene. No effect on the game.",
       "$ref": "common.schema.json#/$defs/point"
+    },
+    "hud": {
+      "description": "The HUD this scene shows: game (the game's, if it lists this scene's type; the default), none, or one of its own (without scenes).",
+      "oneOf": [{ "enum": ["game", "none"] }, { "$ref": "common.schema.json#/$defs/hud" }]
+    },
+    "showName": {
+      "description": "Print the scene's name, centred, as it starts (before its init): a room's name. true: on the bottom row (12) in dark ink, in a panel. It must fit one line (31 characters in a panel, 33 without).",
+      "oneOf": [
+        { "type": "boolean" },
+        { "type": "object", "properties": { "row": { "type": "integer", "minimum": 0, "maximum": 12, "default": 12 }, "ink": { "enum": ["dark", "light"], "default": "dark" }, "box": { "description": "In a panel, so it reads over any picture.", "type": "boolean", "default": true } }, "additionalProperties": false }
+      ],
+      "default": false
     },
     "background": { "$ref": "common.schema.json#/$defs/id" },
     "collision": {
@@ -39,6 +52,21 @@
       "additionalProperties": { "$ref": "#/$defs/actor" },
       "maxProperties": 15
     },
+    "collectables": {
+      "description": "The collectables placed in this scene, keyed by id (unique in the project). Each takes an actor slot while it is there: with the actors, at most 15.",
+      "type": "object",
+      "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "kind": { "description": "One of project.json's collectables.", "$ref": "common.schema.json#/$defs/id" },
+          "x": { "description": "Its sprite's origin.", "$ref": "common.schema.json#/$defs/int16" },
+          "y": { "$ref": "common.schema.json#/$defs/int16" }
+        },
+        "required": ["kind", "x", "y"],
+        "additionalProperties": false
+      }
+    },
     "triggers": {
       "type": "object",
       "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
@@ -54,12 +82,18 @@
       "propertyNames": { "$ref": "common.schema.json#/$defs/id" },
       "additionalProperties": { "$ref": "#/$defs/animatedArea" }
     },
+    "props": {
+      "description": "Pictures from the game's sprites on the background, in drawing order (later on top). A still one is drawn into the background and costs nothing at run time; an animated one is an animated area.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/prop" }
+    },
     "scripts": {
       "type": "object",
       "properties": {
         "init": { "$ref": "common.schema.json#/$defs/script" },
         "update": { "description": "Runs every tick.", "$ref": "common.schema.json#/$defs/script" },
         "touch": { "description": "A tap outside every touch region.", "$ref": "common.schema.json#/$defs/script" },
+        "release": { "description": "The stylus let go outside every touch region (where it last touched).", "$ref": "common.schema.json#/$defs/script" },
         "playerHit": { "description": "An actor or projectile of a group in playerHitBy starts to touch the player.", "$ref": "common.schema.json#/$defs/script" }
       },
       "additionalProperties": false
@@ -102,12 +136,25 @@
           "type": "object",
           "properties": {
             "type": {
-              "description": "static: only scripts move it. wander: random steps. follow: walks towards the player. patrol: walks the way it faces, turning back at walls (and at ledges in a platformer). In a platformer, wander, follow and patrol fall and walk left and right. fly: flies the way it faces through walls and actors, coming back in at the other side of the screen. zigzag: the same, swaying across its way. platform: a moving platform, always solid, going the way it faces through walls and actors and turning back every range pixels; the player standing on it goes with it, and one in its way is pushed.",
-              "enum": ["static", "wander", "follow", "patrol", "fly", "zigzag", "platform"],
+              "description": "static: only scripts move it. wander: random steps. follow: walks towards the player. flee: walks away from the player while they are within 48 pixels (for another distance: static, with a notice that flees). patrol: walks the way it faces, turning back at walls (and at ledges in a platformer), and with a range at its ends too. path: walks to each of its points in turn and back to where it starts, then round again (a point it can't reach, it goes on to the next). In a platformer, wander, follow, flee, patrol and path fall and walk left and right. fly: flies the way it faces through walls and actors, coming back in at the other side of the screen. zigzag: the same, swaying across its way. platform: a moving platform, always solid, going the way it faces through walls and actors and turning back every range pixels; the player standing on it goes with it, and one in its way is pushed.",
+              "enum": ["static", "wander", "follow", "flee", "patrol", "path", "fly", "zigzag", "platform"],
               "default": "static"
             },
+            "points": {
+              "description": "path: the points it walks to after where it starts (its x and y), in scene pixels as they are. Kept with another movement for a Set movement event's path.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": { "x": { "type": "integer" }, "y": { "type": "integer" } },
+                "required": ["x", "y"],
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 16
+            },
+            "loop": { "description": "path: from the last point straight back to where it starts, round and round. False: back the way it came.", "type": "boolean", "default": false },
             "width": { "description": "zigzag: the pixels of each sway.", "type": "integer", "minimum": 1, "maximum": 255, "default": 24 },
-            "range": { "description": "platform: the pixels it goes before it turns back.", "type": "integer", "minimum": 1, "maximum": 255, "default": 48 },
+            "range": { "description": "platform: the pixels it goes before it turns back (left out: 48). patrol: the pixels from where it starts, the way it faces, to where it turns back: it walks between the two (left out: only walls turn it).", "type": "integer", "minimum": 1, "maximum": 255 },
             "speed": {
               "description": "Its movement's speed and its scripted walks' (left out: half a pixel a tick, and a pixel a tick for a static actor's walks).",
               "$ref": "common.schema.json#/$defs/speed"
@@ -127,9 +174,31 @@
           "uniqueItems": true,
           "default": ["player"]
         },
+        "notice": {
+          "description": "It notices the player within distance pixels (between their hitboxes, across and up or down), then moves another way and runs its notice script; far enough again (16 pixels further), it walks back to where it noticed them and moves as before. docs/engine.md, Noticing the player.",
+          "type": "object",
+          "properties": {
+            "distance": { "description": "Pixels between its hitbox and the player's.", "type": "integer", "minimum": 1, "maximum": 255 },
+            "movement": {
+              "description": "How it moves once it has noticed the player: follow chases them, flee runs away, static stands still. An actor on a path can't wander, patrol or zigzag then.",
+              "enum": ["static", "wander", "follow", "flee", "patrol", "fly", "zigzag"]
+            },
+            "ahead": { "description": "It notices the player only in front of it (the way it faces).", "type": "boolean", "default": false },
+            "returns": { "description": "Far enough again, it walks back and moves as before. False: once noticed, for good (until the scene starts again).", "type": "boolean", "default": true },
+            "faster": { "description": "Twice its speed while it has noticed the player.", "type": "boolean", "default": false },
+            "giveUp": { "description": "Seconds after it notices the player that it gives up (about: counted in sixteen-tick beats): it walks back and moves as before, and doesn't notice them again until they have gone further than distance. Left out: it doesn't give up.", "type": "integer", "minimum": 1, "maximum": 60 }
+          },
+          "required": ["distance", "movement"],
+          "additionalProperties": false
+        },
         "solid": { "description": "Blocks the player and other actors.", "type": "boolean", "default": true },
         "stompable": { "description": "Platformers: the player landing on its top stomps it (its stomped script, else it is removed) and bounces off, higher with A held; that touch isn't a hit.", "type": "boolean", "default": false },
         "visible": { "type": "boolean", "default": true },
+        "depth": {
+          "description": "Where it is drawn among the other actors: by its feet (in top-down and point-and-click scenes the one lower on the screen is in front; in platformers and shoot-'em-ups, in the order they are listed), always behind them (a rug, a shadow) or always in front (a bird, a cloud).",
+          "enum": ["feet", "behind", "front"],
+          "default": "feet"
+        },
         "palette": { "$ref": "common.schema.json#/$defs/paletteEffect" },
         "variables": {
           "description": "Actor variables, keyed by id. At most 4.",
@@ -146,10 +215,12 @@
             "hit": { "description": "Something in hitBy starts to touch it (overlaps it or meets its edge). A projectile that hits it is removed.", "$ref": "common.schema.json#/$defs/script" },
             "update": { "description": "Runs every tick.", "$ref": "common.schema.json#/$defs/script" },
             "animationEnd": { "description": "A once or hold animation ends.", "$ref": "common.schema.json#/$defs/script" },
-            "stomped": { "description": "Platformers, stompable: the player lands on its top (each time). None: it is removed.", "$ref": "common.schema.json#/$defs/script" }
+            "stomped": { "description": "Platformers, stompable: the player lands on its top (each time). None: it is removed.", "$ref": "common.schema.json#/$defs/script" },
+            "notice": { "description": "With notice: it notices the player (each time).", "$ref": "common.schema.json#/$defs/script" }
           },
           "additionalProperties": false
-        }
+        },
+        "from": { "$ref": "common.schema.json#/$defs/from" }
       },
       "required": ["name", "sprite", "x", "y"],
       "additionalProperties": false
@@ -183,12 +254,39 @@
         "scripts": {
           "type": "object",
           "properties": {
-            "tap": { "$ref": "common.schema.json#/$defs/script" }
+            "tap": { "$ref": "common.schema.json#/$defs/script" },
+            "release": { "description": "The stylus let go, having last touched this region.", "$ref": "common.schema.json#/$defs/script" }
           },
           "additionalProperties": false
         }
       },
       "required": ["name", "col", "row"],
+      "additionalProperties": false
+    },
+    "prop": {
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/id" },
+        "sprite": { "$ref": "common.schema.json#/$defs/id" },
+        "animation": { "description": "Which animation (idle unless given).", "$ref": "common.schema.json#/$defs/identifier" },
+        "facing": { "description": "Which facing set (the animation's first unless given).", "enum": ["all", "down", "up", "side", "left"] },
+        "frame": { "description": "A frame of the animation: the prop is that still picture. Left out, an animation of several frames plays (an animated area).", "type": "integer", "minimum": 0, "maximum": 255 },
+        "x": { "$ref": "common.schema.json#/$defs/int16" },
+        "y": { "$ref": "common.schema.json#/$defs/int16" },
+        "flip": { "description": "Mirrored left to right about its origin (still props only).", "type": "boolean", "default": false },
+        "walls": { "description": "The cells its hitbox covers at least half of become walls.", "type": "boolean", "default": false },
+        "front": { "description": "Stands in front of characters (still props only; phase 30): drawn over the actors whose feet are above its foot line in a top-down or point-and-click scene, over every actor in others.", "type": "boolean", "default": false },
+        "footLine": { "description": "With `front`: the scene's y where it meets the ground, which an actor's feet must be below to stand in front of it. Its picture's bottom unless given.", "$ref": "common.schema.json#/$defs/int16" },
+        "shades": {
+          "description": "The pens drawn for its pens 1, 2 and 3 (still props only).",
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 3 },
+          "minItems": 3,
+          "maxItems": 3,
+          "default": [1, 2, 3]
+        }
+      },
+      "required": ["id", "sprite", "x", "y"],
       "additionalProperties": false
     },
     "animatedArea": {
@@ -199,7 +297,12 @@
         "x": { "$ref": "common.schema.json#/$defs/int16" },
         "y": { "$ref": "common.schema.json#/$defs/int16" },
         "sprite": { "$ref": "common.schema.json#/$defs/id" },
-        "animation": { "$ref": "common.schema.json#/$defs/identifier" }
+        "animation": { "$ref": "common.schema.json#/$defs/identifier" },
+        "depth": {
+          "description": "Where it is drawn among the actors: behind them all, as part of the background, unless it says otherwise (feet: by its feet, as an actor's; front: over them all).",
+          "enum": ["feet", "behind", "front"],
+          "default": "behind"
+        }
       },
       "required": ["name", "x", "y", "sprite", "animation"],
       "additionalProperties": false

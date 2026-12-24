@@ -1,5 +1,6 @@
-//! The program's icon and version information in gcstudio.exe (Windows), and the git commit
-//! the editor was built from, for its About box (`GC_COMMIT`).
+//! The program's icon and version information in gcstudio.exe (Windows), the git commit
+//! the editor was built from, for its About box (`GC_COMMIT`). (The studio's library is built
+//! into gc-project.)
 //!
 //! The resource is compiled with the toolchain's own compiler, run from the output folder
 //! with relative names: windres hands its paths to the C preprocessor unquoted, and this
@@ -23,6 +24,7 @@ fn main() {
     // from one commit to the next.
     let commit = if std::env::var("PROFILE").as_deref() == Ok("release") { commit } else { String::new() };
     println!("cargo:rustc-env=GC_COMMIT={commit}");
+
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         // Without a resource compiler the program still builds, with no icon of its own.

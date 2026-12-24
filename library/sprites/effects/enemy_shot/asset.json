@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/effects/enemy_shot",
+  "name": "Enemy shot",
+  "kind": "sprite",
+  "category": "effect",
+  "tags": [
+    "shmup"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "enemy_shot.png": "sprites/enemy_shot.png",
+    "enemy_shot.json": "sprites/enemy_shot.json"
+  }
+}

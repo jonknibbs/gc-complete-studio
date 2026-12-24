@@ -27,10 +27,14 @@ mod commands;
 pub use commands::{Ask, AskKind, Asker};
 mod dialogs;
 mod feedback;
+mod library_view;
+mod my_library;
+pub use my_library::{LibEdit, NEW as MY_LIBRARY_NEW};
 mod look;
 mod panels;
 mod shell;
 mod sidebar;
+mod updates;
 pub use shell::ICON_PNG;
 mod work;
 use panels::live_watch;
@@ -40,6 +44,10 @@ enum View {
     Settings,
     World,
     Variables,
+    /// The studio's library (phase 23).
+    Library,
+    /// The game's HUD (None), or a scene's own (phase 27).
+    Hud(Option<String>),
     Scene(String),
     /// A custom script, by id.
     Script(String),
@@ -68,7 +76,7 @@ impl NewSprite {
 }
 
 enum Dialog {
-    NewProject(String),
+    NewProject(String, crate::starter::Starter),
     /// The new scene's name and background.
     /// Its name, picture, what it starts as, and (a title card) whether the game starts there.
     NewScene(String, Option<String>, template::Card, bool),
@@ -96,6 +104,45 @@ enum Dialog {
     ImportAs(String, Vec<u8>, Kind),
     /// What's new in this version (once after an update; Help).
     WhatsNew,
+    /// What a check for a newer version found (`app/updates.rs`).
+    Update(crate::update::Found),
+    /// Layered backgrounds whose flattened picture another program changed: keep the change
+    /// as a layer, or put the layers' picture back.
+    Stale(Vec<String>),
+    /// The Actors' +: the libraries' actors, to place in the scene open.
+    PlaceActor,
+    /// A library asset that uses game variables, before it's added: each matched to one of
+    /// the game's or made new.
+    LibraryVars(Box<LibAdd>),
+}
+
+/// Where a library asset goes once its variables are chosen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LibThen {
+    Game,
+    /// Into the game, and opened (from a New dialog).
+    Open,
+    Shelf,
+    /// Placed in this scene (an actor, or a sprite as an actor).
+    Place(String),
+}
+
+/// The variables dialog: the asset (its key and name), where it goes, and a row a variable.
+pub struct LibAdd {
+    key: String,
+    name: String,
+    then: LibThen,
+    rows: Vec<VarRow>,
+}
+
+/// One of the asset's variables (by name and kind; the library's ids with them), the
+/// choice, and the game's of the same kind to choose from.
+struct VarRow {
+    name: String,
+    kind: String,
+    ids: Vec<String>,
+    choice: crate::library::Choice,
+    options: Vec<(String, String)>,
 }
 
 /// What waits on the Unsaved changes dialog.
@@ -156,10 +203,12 @@ pub struct App {
     images: Images,
     scene_ui: Option<SceneUi>,
     sprite_ui: Option<SpriteUi>,
+    hud_ui: Option<crate::hud_ui::HudUi>,
     background_ui: Option<BackgroundUi>,
     music_ui: Option<MusicUi>,
     world_ui: WorldUi,
     scripts: ScriptUi,
+    library_ui: crate::library_ui::LibraryUi,
     /// The fonts and styles set up (once, on the first frame).
     styled: bool,
     /// The theme and UI size, applied on the next frame when `restyle` is set.
@@ -178,6 +227,14 @@ pub struct App {
     /// The project as last seen, and when it changed (seconds): builds wait for a pause.
     seen: Option<(Project, f64)>,
     console: Option<Console>,
+    /// Play two: player 2's console, and the cable from player 1's (once both play).
+    console2: Option<Console>,
+    link: Option<crate::play::Link>,
+    screen2: Option<egui::TextureHandle>,
+    /// The console the keyboard plays in Play two: 0 or 1, the one last clicked.
+    pub play_focus: usize,
+    /// The game controllers.
+    pub pads: crate::pads::Pads,
     /// Music or a sound effect playing in the editor.
     preview: Option<Preview>,
     /// The speakers, opened the first time something is previewed.
@@ -188,8 +245,6 @@ pub struct App {
     midi: crate::midi_in::MidiIn,
     /// Whether sound goes to the speakers (tests turn it off).
     speakers: bool,
-    /// Play uses the open BIOS even when dumps are found (tests whose pictures show the BIOS).
-    no_dumps: bool,
     /// Play's toolbar: the game's sound off, and lines between the screen's pixels.
     pub play_muted: bool,
     pub play_lcd: bool,
@@ -206,6 +261,8 @@ pub struct App {
     stamps: crate::outside::Stamps,
     watch: crate::outside::Watch,
     watching: Option<Project>,
+    /// How much of the project's `.gcstudio/journal.jsonl` has been followed, in bytes.
+    journal_seen: u64,
     /// Opens a picture in another program (tests put a recorder here).
     pub launcher: crate::outside::Launcher,
     /// Answers file dialogs: the OS's, or a test's (`commands.rs`).
@@ -228,7 +285,22 @@ pub struct App {
     instance: Option<crate::instance::Instance>,
     /// What's new waits to be shown (after an update), once no other dialog is up.
     whats_new_due: bool,
+    /// The check for a newer version under way, what asks GitHub (tests put a stand-in
+    /// here), whether this run has thought about checking at start, and an answer waiting
+    /// for another dialog to close (`app/updates.rs`).
+    update: Option<crate::update::Check>,
+    pub update_fetcher: crate::update::Fetcher,
+    update_at_start: bool,
+    update_found: Option<crate::update::Found>,
+    /// Look for layered backgrounds changed elsewhere (after opening and reloading), once no
+    /// dialog is up.
+    stale_due: bool,
+    /// A My library window: its scratch game's own assets (`app/my_library.rs`).
+    my_library: Option<my_library::LibMode>,
 }
+
+/// What an import says about where the picture went.
+const ON_SHELF: &str = "It's on the shelf until something uses it.";
 
 impl App {
     /// Start importing a MIDI file: the dialog to pick its tracks, or why it can't be read.
@@ -272,10 +344,12 @@ impl App {
             images: Images::default(),
             scene_ui: None,
             sprite_ui: None,
+            hud_ui: None,
             background_ui: None,
             music_ui: None,
             world_ui: WorldUi::default(),
             scripts: ScriptUi::default(),
+            library_ui: Default::default(),
             styled: false,
             look: (crate::theme::Choice::Dark, 1.0),
             restyle: true,
@@ -286,11 +360,15 @@ impl App {
             usage: None,
             seen: None,
             console: None,
+            console2: None,
+            link: None,
+            screen2: None,
+            play_focus: 0,
+            pads: Default::default(),
             preview: None,
             audio: None,
             audition: Default::default(),
             speakers: true,
-            no_dumps: false,
             play_muted: false,
             play_lcd: false,
             played: None,
@@ -302,6 +380,7 @@ impl App {
             stamps: Default::default(),
             watch: Default::default(),
             watching: None,
+            journal_seen: 0,
             launcher: Box::new(crate::outside::launch),
             asker: Box::new(commands::ask_with_rfd),
             ran: vec![],
@@ -314,6 +393,12 @@ impl App {
             import: None,
             instance: None,
             whats_new_due: false,
+            update: None,
+            update_fetcher: crate::update::github(),
+            update_at_start: false,
+            update_found: None,
+            stale_due: false,
+            my_library: None,
         };
         // A folder, or its project.json (Windows' Open with).
         match open.map(|o| project_dir(&o)) {
@@ -352,6 +437,9 @@ impl App {
             View::Settings => "settings".into(),
             View::World => "world".into(),
             View::Variables => "variables".into(),
+            View::Library => "library".into(),
+            View::Hud(None) => "hud".into(),
+            View::Hud(Some(id)) => format!("hud:{id}"),
             View::Scene(id) => format!("scene:{id}"),
             View::Script(id) => format!("script:{id}"),
             View::Sprite(id) => format!("sprite:{id}"),
@@ -376,20 +464,23 @@ impl App {
         self.stop_preview();
         let muted = self.music_ui.as_ref().filter(|m| m.id == id).map_or([false; 3], |m| m.muted());
         match Preview::muted(&self.bios(), self.project(), id, from, to, muted) {
-            Ok(pv) => {
-                self.console = None;
-                if self.speakers && !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
-                    self.audio = Some(Output::new());
-                }
-                match &self.audio {
-                    Some(Err(e)) => self.tell(crate::theme::Tone::Warning, format!("No sound: {e}."), None),
-                    Some(Ok(o)) => o.set_prime(None),
-                    None => {}
-                }
-                self.preview = Some(pv);
-            }
-            Err(e) => self.say_error(format!("Couldn't preview it: {e}.")),
+            Ok(pv) => self.play_preview(pv),
+            Err(e) => self.tell(crate::theme::Tone::Error, format!("Couldn't preview it: {e}."), self.instead_of_dumps()),
         }
+    }
+
+    /// Start a preview playing, its sound to the speakers.
+    pub(crate) fn play_preview(&mut self, pv: Preview) {
+        self.console = None;
+        if self.speakers && !matches!(&self.audio, Some(Ok(o)) if !o.failed()) {
+            self.audio = Some(Output::new());
+        }
+        match &self.audio {
+            Some(Err(e)) => self.tell(crate::theme::Tone::Warning, format!("No sound: {e}."), None),
+            Some(Ok(o)) => o.set_prime(None),
+            None => {}
+        }
+        self.preview = Some(pv);
     }
 
     /// Make sounds without sending them to the speakers, and open no MIDI keyboard (tests).
@@ -397,12 +488,6 @@ impl App {
         self.speakers = false;
         self.audio = None;
         self.midi.off = true; // nor MIDI keyboards: tests send their keys with `midi()`
-    }
-
-    /// Use the open BIOS even where dumps are found, so the toolbar and Play look the same on
-    /// every machine (tests that compare pictures).
-    pub fn without_dumps(&mut self) {
-        self.no_dumps = true;
     }
 
     /// The MIDI keyboard (tests send keys with its `sender()`).
@@ -459,8 +544,8 @@ impl App {
         pv.metronome = self.music_ui.as_ref().is_some_and(|s| s.metronome && s.id == pv.id);
         // Edits (and mutes) are heard as they're made.
         if let Some(st) = self.music_ui.as_ref().filter(|s| s.id == pv.id) {
-            let (config, no_dumps) = (&self.config, self.no_dumps);
-            pv.update(|| if no_dumps { BiosChoice::Open } else { BiosChoice::find(config.bios_dir.clone()) }, &self.history.present, st.muted());
+            let config = &self.config;
+            pv.update(|| BiosChoice::chosen(config.bios_dir.clone()), &self.history.present, st.muted());
         }
         let dt = ui.input(|i| i.stable_dt) as f64;
         pv.advance(dt, None);
@@ -505,13 +590,20 @@ impl App {
 
     /// Open the import window as a picture's view asked.
     pub fn open_import(&mut self, r: Request) {
-        let Some(a) = assets::find(self.project(), r.kind, match &r.target {
-            Target::Adjust(id) | Target::Replace(id) => id,
-            Target::New => return,
-        }) else {
-            return;
+        let Some(a) = r.target.asset().and_then(|id| assets::find(self.project(), r.kind, id)) else { return };
+        // A layer's own picture and settings; a new layer starts from none.
+        let layer = match &r.target {
+            Target::AdjustLayer(_, l) | Target::ReplaceLayer(_, l) => crate::layers::list(&a.v).into_iter().find(|x| &x.id == l),
+            _ => None,
         };
-        let mut settings = a.v["import"].as_object().cloned().unwrap_or_default();
+        let mut settings = match (&r.target, &layer) {
+            (Target::Layer(..), _) => Default::default(),
+            (_, Some(l)) => match &l.content {
+                crate::layers::Content::Picture { import, .. } => import.as_object().cloned().unwrap_or_default(),
+                crate::layers::Content::Stamps(_) => return,
+            },
+            _ => a.v["import"].as_object().cloned().unwrap_or_default(),
+        };
         let (file, data, want) = match r.file {
             Some((f, d)) => {
                 // A new picture: keep the adjustments and the background's size, not the crop.
@@ -522,7 +614,7 @@ impl App {
                 (f, d, want)
             }
             None => {
-                let src = a.source().to_owned();
+                let src = layer.as_ref().and_then(|l| l.picture()).unwrap_or(a.source()).to_owned();
                 let Some(d) = self.project().files.get(&src) else { return };
                 (src, d.to_vec(), None)
             }
@@ -544,7 +636,20 @@ impl App {
         match done {
             Some(Outcome::Done(np, note, open)) => {
                 let kind = w.kind;
+                // A picture imported as a layer: that layer is chosen, to draw on.
+                if let crate::import_ui::Target::Layer(bg, _) = &w.target
+                    && let Some(st) = &mut self.background_ui
+                {
+                    let ids = |p: &Project| crate::assets::find(p, Kind::Background, bg).map(|a| crate::layers::list(&a.v).into_iter().map(|l| l.id).collect::<Vec<_>>()).unwrap_or_default();
+                    let before = ids(&p);
+                    st.paint.layer = ids(&np).into_iter().find(|i| !before.contains(i)).or(st.paint.layer.take());
+                }
                 self.import = None;
+                // A new picture lands on the shelf: in the project, not yet in the game.
+                let (np, note) = match &open {
+                    Some(id) => (crate::shelf::put(&np, std::slice::from_ref(id)), format!("{note} {ON_SHELF}")),
+                    None => (np, note),
+                };
                 self.history.apply(np, None);
                 self.say_done(note);
                 if let Some(id) = open {
@@ -577,8 +682,8 @@ impl App {
     fn imported(&mut self, kind: Kind, file: &str, done: Result<(Project, String), String>) {
         match done {
             Ok((p, id)) => {
-                self.history.apply(p, None);
-                self.say_done(format!("Imported {file}."));
+                self.history.apply(crate::shelf::put(&p, std::slice::from_ref(&id)), None);
+                self.say_done(format!("Imported {file}. {ON_SHELF}"));
                 self.go(match kind {
                     Kind::Sprite => View::Sprite(id),
                     Kind::Background => View::Background(id),
@@ -598,6 +703,11 @@ impl App {
             Some(Err(e)) => self.say_error(e),
             None => {}
         }
+    }
+
+    /// The HUD view's state (tests).
+    pub fn hud_ui(&self) -> Option<&crate::hud_ui::HudUi> {
+        self.hud_ui.as_ref()
     }
 
     pub fn scene_ui(&self) -> Option<&SceneUi> {
@@ -654,6 +764,7 @@ impl App {
         self.saved = dir.as_ref().map(|_| p.clone());
         self.base = Some(p.clone());
         self.stamps = dir.as_ref().map(|d| crate::outside::Stamps::of(d, &p)).unwrap_or_default();
+        self.journal_seen = dir.as_deref().map_or(0, journal_end);
         self.watching = None;
         self.history = History::new(p);
         if let Some(d) = &dir {
@@ -685,6 +796,34 @@ impl App {
         self.building = None;
         self.problems_open = false;
         self.notices.clear();
+        self.stale_due = true;
+    }
+
+    /// Layered backgrounds whose flattened picture was changed outside: asked about once
+    /// no other dialog is up.
+    fn stale_check(&mut self) {
+        if !self.stale_due || self.dialog.is_some() || self.import.is_some() || self.closing {
+            return;
+        }
+        self.stale_due = false;
+        let ids = crate::layers::stale(self.project());
+        if !ids.is_empty() {
+            self.dialog = Some(Dialog::Stale(ids));
+        }
+    }
+
+    /// The Stale dialog's answer: each background's changed picture kept as a layer on top
+    /// (true) or put back from its layers (false). One undo step.
+    pub fn settle_stale(&mut self, ids: &[String], keep: bool) {
+        let mut p = self.project().clone();
+        for id in ids {
+            let r = if keep { crate::layers::keep_source(&p, id).map(|(q, _)| q) } else { crate::layers::use_layers(&p, id) };
+            match r {
+                Ok(q) => p = q,
+                Err(e) => self.say_error(e),
+            }
+        }
+        self.history.apply(p, None);
     }
 
     /// Load, asking first if there is unsaved work.
@@ -703,6 +842,9 @@ impl App {
 
     /// Save: into the project's folder, or (never saved) a folder the person picks.
     pub fn save(&mut self) {
+        if self.is_my_library() {
+            return self.save_my_library();
+        }
         match self.dir.clone() {
             Some(d) => self.save_into(d, false),
             None => self.save_as(),
@@ -711,6 +853,9 @@ impl App {
 
     /// Save a copy in another folder, which the project then lives in.
     pub fn save_as(&mut self) {
+        if self.is_my_library() {
+            return self.save_my_library();
+        }
         let title = if self.dir.is_some() { "Save the project in another folder" } else { "Save the project in a folder" };
         let Some(chosen) = self.ask(AskKind::Folder, title, None, None) else { return };
         match crate::project::target_folder(&chosen, &self.project().name) {
@@ -728,6 +873,9 @@ impl App {
                 self.say_done(if first { format!("Saved to {}.", dir.display()) } else { format!("Saved {}.", model::count(n, "file", "files")) });
                 self.saved = Some(self.project().clone());
                 self.stamps = crate::outside::Stamps::of(&dir, self.project());
+                if self.dir.as_deref() != Some(dir.as_path()) {
+                    self.journal_seen = journal_end(&dir);
+                }
                 self.watching = None;
                 self.config.remember(&dir, crate::recovery::now());
                 if let Some(r) = &mut self.recovery {
@@ -746,7 +894,7 @@ impl App {
     /// older project is dropped.
     fn compile(&mut self, p: &Project) -> Option<Vec<u8>> {
         self.building = None;
-        let b = gc_studio::build(&p.mem_files());
+        let b = gc_studio::build(p);
         let rom = b.as_ref().ok().map(|b| b.rom.clone());
         self.took_build(b, p);
         rom
@@ -780,6 +928,41 @@ impl App {
 
     fn play(&mut self) {
         self.play_project(&self.project().clone());
+    }
+
+    /// Play two: the game on two consoles joined by a link cable, side by side (link play).
+    pub fn play_two(&mut self) {
+        let p = self.project().clone();
+        self.play_project_two(&p);
+    }
+
+    fn play_project_two(&mut self, p: &Project) {
+        self.play_project(p);
+        let Some(Ok(b)) = &self.build else { return };
+        let (rom, linked) = (b.rom.clone(), b.label("lk_gate").is_some());
+        let Some(c) = &mut self.console else { return };
+        // No script trace: its breakpoints would stop the pair part way through a frame.
+        c.trace = None;
+        match Console::new(&self.bios(), &rom) {
+            Ok(c2) => {
+                self.console2 = Some(c2);
+                self.play_focus = 0;
+            }
+            Err(e) => self.say_error(format!("The second console couldn't start: {e}")),
+        }
+        if !linked {
+            self.tell(crate::theme::Tone::Warning, "This game has no link play: each console plays alone. Wait for player 2 (in Link) joins them.", None);
+        }
+    }
+
+    /// Read the system's game controllers while a game plays (the window does; tests don't).
+    pub fn open_controllers(&mut self) {
+        self.pads.open();
+    }
+
+    /// Player 2's console in Play two.
+    pub fn console2(&self) -> Option<&Console> {
+        self.console2.as_ref()
     }
 
     /// Play from here: the game from `scene`, the player standing at x, y.
@@ -818,6 +1001,7 @@ impl App {
             return;
         }
         let Some(dir) = self.dir.clone() else { return };
+        self.follow_journal(&dir);
         // A JSON file that doesn't read (saved half-done, or broken) is left as it was until
         // it's saved again.
         let (changed, bad): (Vec<_>, Vec<_>) = self
@@ -846,6 +1030,7 @@ impl App {
             }
         }
         self.history.apply(p, None);
+        self.stale_due = true;
         if was_saved {
             self.saved = Some(self.project().clone());
         }
@@ -863,6 +1048,55 @@ impl App {
         }
     }
 
+    /// Reload what `gcs` changed (the headless mode, an agent): each new line of the project's
+    /// journal names the files a command added, changed and removed. They're read as they
+    /// are on disk now, all in one step Undo takes back, with the lines' notes said.
+    pub fn follow_journal(&mut self, dir: &Path) {
+        let Ok(bytes) = std::fs::read(dir.join(gc_project::journal::JOURNAL)) else { return };
+        let seen = self.journal_seen as usize;
+        if bytes.len() < seen {
+            self.journal_seen = bytes.len() as u64; // started again (a new project's)
+            return;
+        }
+        // Whole lines only: a line being written is read next time.
+        let Some(end) = bytes[seen..].iter().rposition(|b| *b == b'\n') else { return };
+        self.journal_seen = (seen + end + 1) as u64;
+        let mut files = std::collections::BTreeSet::new();
+        let mut notes = vec![];
+        for line in bytes[seen..seen + end + 1].split(|b| *b == b'\n') {
+            let Ok(e) = serde_json::from_slice::<serde_json::Value>(line) else { continue };
+            for k in ["added", "changed", "removed"] {
+                files.extend(e[k].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_owned)));
+            }
+            if let Some(n) = e["note"].as_str().filter(|n| !n.is_empty()) {
+                notes.push(n.to_owned());
+            }
+        }
+        let was_saved = self.saved.as_ref().is_some_and(|s| s.same(self.project()));
+        let mut p = self.project().clone();
+        let mut saved = self.saved.clone();
+        let mut lost = false;
+        for f in &files {
+            let data = std::fs::read(dir.join(f)).ok();
+            lost |= self.saved.as_ref().and_then(|s| s.files.get(f)) != p.files.get(f);
+            p = p.with_file(f, data.clone());
+            saved = saved.map(|s| s.with_file(f, data));
+            self.stamps.note(dir, f);
+        }
+        if p.same(self.project()) || changed_paths(self.project(), &p).is_empty() {
+            return;
+        }
+        self.history.apply(p, None);
+        self.saved = if was_saved { Some(self.project().clone()) } else { saved };
+        self.watching = None;
+        self.stale_due = true;
+        let mut note = format!("An agent changed the project: {}. Undo takes it back.", notes.join("; "));
+        if lost {
+            note.push_str(" Your unsaved changes to those files were replaced: Undo brings them back.");
+        }
+        self.say(note);
+    }
+
     /// Use this Aseprite (for tests: it isn't kept in the settings).
     pub fn use_aseprite(&mut self, path: PathBuf) {
         self.config.aseprite = Some(path);
@@ -871,8 +1105,13 @@ impl App {
     /// Open a sprite's or background's picture in another program: Aseprite for Aseprite
     /// files, else the system's choice. The project must be saved, the picture too.
     pub fn open_outside(&mut self, kind: crate::assets::Kind, id: &str) {
+        self.open_outside_file(kind, id, None);
+    }
+
+    /// Opens `file` (None: the asset's source) in another program.
+    pub fn open_outside_file(&mut self, kind: crate::assets::Kind, id: &str, file: Option<String>) {
         let Some(a) = crate::assets::find(self.project(), kind, id) else { return };
-        let source = a.v["source"].as_str().unwrap_or("").to_owned();
+        let source = file.unwrap_or_else(|| a.v["source"].as_str().unwrap_or("").to_owned());
         let Some(dir) = self.dir.clone() else {
             self.say_error("Save the project first: the picture opens from its folder.");
             return;
@@ -906,6 +1145,8 @@ impl App {
 
     fn play_project(&mut self, p: &Project) {
         self.stop_preview();
+        self.console2 = None;
+        self.link = None;
         let Some(rom) = self.compile(p) else {
             self.build_stopped("Play");
             return;
@@ -929,7 +1170,7 @@ impl App {
                 }
                 self.console = Some(c);
             }
-            Err(e) => self.tell(crate::theme::Tone::Error, format!("The emulator couldn't start: {e}. Choose the BIOS folder again."), Some(feedback::Act::ChooseBios)),
+            Err(e) => self.tell(crate::theme::Tone::Error, format!("The emulator couldn't start: {e}. The BIOS button chooses which BIOS it uses."), self.instead_of_dumps()),
         }
     }
 
@@ -963,17 +1204,32 @@ impl App {
         }
     }
 
-    /// The BIOS Play uses: the user's dumps when they've chosen or we found them, otherwise
-    /// the studio's open BIOS.
+    /// The BIOS Play uses: the user's dumps when they've chosen them, otherwise the COMplete
+    /// open BIOS.
     pub fn bios(&self) -> BiosChoice {
-        if self.no_dumps {
-            return BiosChoice::Open;
-        }
-        BiosChoice::find(self.config.bios_dir.clone())
+        BiosChoice::chosen(self.config.bios_dir.clone())
     }
 
+    fn use_open_bios(&mut self) {
+        self.config.bios_dir = None;
+        self.config.save();
+        self.say_done("Play uses the open BIOS.");
+    }
+
+    /// An error's button when the dumps chosen can't be read: the open BIOS instead.
+    fn instead_of_dumps(&self) -> Option<feedback::Act> {
+        let dir = self.config.bios_dir.as_ref()?;
+        gc_core::Bios::find_paths_in_dir(dir).is_err().then_some(feedback::Act::UseOpenBios)
+    }
+
+    /// Ask for the dumps' folder, and use it.
     fn choose_bios(&mut self) {
-        let Some(dir) = self.ask(AskKind::Folder, "The folder with your BIOS dumps", None, None) else { return };
+        if let Some(dir) = self.ask(AskKind::Folder, "The folder with your BIOS dumps", None, None) {
+            self.use_dumps(dir);
+        }
+    }
+
+    fn use_dumps(&mut self, dir: PathBuf) {
         match gc_core::Bios::find_paths_in_dir(&dir) {
             Ok(_) => {
                 self.config.bios_dir = Some(dir);
@@ -1044,7 +1300,8 @@ impl App {
             View::Sprite(id) => assets::find(p, Kind::Sprite, id).is_some(),
             View::Background(id) => assets::find(p, Kind::Background, id).is_some(),
             View::Music(id) => music::find(p, id).is_some(),
-            View::Settings | View::World | View::Variables => true,
+            View::Hud(Some(id)) => model::scene_by_id(p, id).is_some(),
+            View::Settings | View::World | View::Variables | View::Library | View::Hud(None) => true,
         }
     }
 
@@ -1058,6 +1315,8 @@ impl App {
             if let Some(st) = &mut self.scene_ui {
                 st.sel = l.owner.as_ref().map(|(kind, id)| match kind.as_str() {
                     "actors" => scene::Sel::Actor(id.clone()),
+                    "objects" => scene::Sel::Object(id.clone()),
+                    "collectables" => scene::Sel::Collectable(id.clone()),
                     "triggers" => scene::Sel::Trigger(id.clone()),
                     _ => scene::Sel::Touch(id.clone()),
                 });
@@ -1072,11 +1331,13 @@ impl App {
 
     fn play_view(&mut self, ui: &mut Ui) {
         let dt = ui.input(|i| i.stable_dt) as f64;
-        let buttons = if ui.ctx().egui_wants_keyboard_input() {
-            0
-        } else {
-            ui.input(|i| KEYS.iter().filter(|(k, _)| i.key_down(*k)).fold(0, |b, (_, bit)| b | bit))
-        };
+        let keys = if ui.ctx().egui_wants_keyboard_input() { 0 } else { ui.input(|i| KEYS.iter().filter(|(k, _)| i.key_down(*k)).fold(0, |b, (_, bit)| b | bit)) };
+        // The controllers (read even behind another window, so nothing piles up, but not heard).
+        let mut pads = self.pads.held();
+        if !ui.input(|i| i.focused) {
+            pads.clear();
+        }
+        let [buttons, buttons2] = crate::pads::share(self.console2.is_some(), self.play_focus, keys, &pads);
         let p = self.project().clone();
         let Some(c) = &mut self.console else { return };
         let launched = c.launched();
@@ -1087,22 +1348,34 @@ impl App {
         match act {
             Some(PlayAct::Restart) => {
                 if let Some(q) = self.played.clone() {
-                    self.play_project(&q);
+                    if self.console2.is_some() {
+                        self.play_project_two(&q);
+                    } else {
+                        self.play_project(&q);
+                    }
                 }
             }
             Some(PlayAct::Screenshot) => self.save_screenshot(),
-            Some(PlayAct::Step) => c.step(buttons),
+            Some(PlayAct::Step) => match &mut self.console2 {
+                Some(c2) if c.launched() && c2.launched() => {
+                    crate::play::frame_two(c, c2, &mut self.link, buttons, buttons2);
+                }
+                _ => c.step(buttons),
+            },
             Some(PlayAct::Muted) => self.quiet(),
             None => {}
         }
         // (Restart may have failed to build: then it's the old console, still running.)
         let Some(c) = &mut self.console else { return };
         // The panel before the frame: it turns the script trace on, so a new Play's first
-        // frames are traced too (under the open BIOS the game starts in the first frame).
+        // frames are traced too (the open BIOS's start screen goes by in Play's first frame or two).
         let watch = egui::Panel::right("live-watch").resizable(true).default_size(crate::panel_sizes::size(ui, "live-watch", 240.0));
         let shown = watch.min_size(180.0).max_size(480.0).show(ui, |ui| live_watch(ui, c, &p));
         crate::panel_sizes::note(ui, "live-watch", 240.0, &shown.response, false);
-        c.advance(dt, buttons);
+        match &mut self.console2 {
+            Some(c2) => crate::play::advance_two(c, c2, &mut self.link, dt, buttons, buttons2),
+            None => c.advance(dt, buttons),
+        }
         // The game's sound, to the speakers unless muted (taken either way, so none piles up).
         let sound = c.sound();
         if !sound.is_empty()
@@ -1112,33 +1385,69 @@ impl App {
             o.push(&sound);
             self.play_sounding = true;
         }
-        let image = c.image();
+        let image = crate::play::image(c);
         match &mut self.screen {
             Some(t) => t.set(image, TextureOptions::NEAREST),
             None => self.screen = Some(ui.ctx().load_texture("screen", image, TextureOptions::NEAREST)),
         }
-        let launched = c.launched();
-        let progress = c.progress();
+        if let Some(c2) = &mut self.console2 {
+            c2.sound(); // (player 1's console is the one heard)
+            let image = crate::play::image(c2);
+            match &mut self.screen2 {
+                Some(t) => t.set(image, TextureOptions::NEAREST),
+                None => self.screen2 = Some(ui.ctx().load_texture("screen2", image, TextureOptions::NEAREST)),
+            }
+        }
+        let two = self.console2.is_some();
+        let launched = c.launched() && self.console2.as_ref().is_none_or(Console::launched);
+        let progress = c.progress().min(self.console2.as_ref().map_or(1.0, Console::progress));
         let lcd = self.play_lcd;
         ui.vertical_centered(|ui| {
             // A whole number of the screen's own pixels to each of the game's, so every pixel
-            // is the same size at any UI size; `scale` is that in points.
+            // is the same size at any UI size; `scale` is that in points. Play two shows the
+            // consoles side by side, player 1's on the left.
             use egui::emath::GuiRounding;
             let ppp = ui.pixels_per_point();
-            let fits = ((ui.available_width() / 200.0).min((ui.available_height() - 40.0) / 160.0) * ppp).floor();
+            let gap = if two { 16.0 } else { 0.0 };
+            let across = if two { 400.0 } else { 200.0 };
+            let fits = (((ui.available_width() - gap) / across).min((ui.available_height() - 40.0) / 160.0) * ppp).floor();
             let scale = fits.clamp(1.0, (4.0 * ppp).round()) / ppp;
-            let (space, resp) = ui.allocate_exact_size(egui::vec2(200.0 * scale, 160.0 * scale), egui::Sense::drag());
-            let rect = egui::Rect::from_min_size(space.min.round_to_pixels(ppp), space.size());
-            let tex = self.screen.as_ref().unwrap();
-            egui::Image::new((tex.id(), rect.size())).paint_at(ui, rect);
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, "The console's screen (the mouse is the stylus)"));
-            if lcd && scale * ppp >= 3.0 {
-                lcd_grid(ui.painter(), rect, scale, ppp);
+            let size = egui::vec2(200.0 * scale, 160.0 * scale);
+            let mut screens = vec![];
+            let mut draw = |ui: &mut Ui, tex: &egui::TextureHandle, name: &str| {
+                let (space, resp) = ui.allocate_exact_size(size, egui::Sense::drag());
+                let rect = egui::Rect::from_min_size(space.min.round_to_pixels(ppp), space.size());
+                egui::Image::new((tex.id(), rect.size())).paint_at(ui, rect);
+                let name = name.to_owned();
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &name));
+                if lcd && scale * ppp >= 3.0 {
+                    lcd_grid(ui.painter(), rect, scale, ppp);
+                }
+                screens.push(egui::Response { rect, ..resp });
+            };
+            if two {
+                let width = 2.0 * size.x + gap;
+                ui.allocate_ui_with_layout(egui::vec2(width, size.y), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    draw(ui, self.screen.as_ref().unwrap(), "Player 1's console's screen (the mouse is the stylus)");
+                    draw(ui, self.screen2.as_ref().unwrap(), "Player 2's console's screen (the mouse is the stylus)");
+                });
+            } else {
+                draw(ui, self.screen.as_ref().unwrap(), "The console's screen (the mouse is the stylus)");
             }
-            let resp = egui::Response { rect, ..resp };
-            self.screen_rect = Some((rect, scale));
-            // The mouse is the stylus.
-            if let Some(c) = &mut self.console {
+            self.screen_rect = Some((screens[0].rect, scale));
+            if two {
+                // The keyboard plays the console last clicked: its screen has a border.
+                if let Some(k) = screens.iter().position(|r| r.is_pointer_button_down_on()) {
+                    self.play_focus = k;
+                }
+                let stroke = egui::Stroke::new(2.0, crate::theme::palette(ui).accent);
+                ui.painter().rect_stroke(screens[self.play_focus.min(1)].rect.expand(2.0), 2.0, stroke, egui::StrokeKind::Outside);
+            }
+            // The mouse is the stylus, on the screen it's on.
+            for (k, resp) in screens.iter().enumerate() {
+                let c = if k == 0 { self.console.as_mut() } else { self.console2.as_mut() };
+                let Some(c) = c else { continue };
                 match resp.interact_pointer_pos().filter(|_| resp.is_pointer_button_down_on()) {
                     Some(pos) => {
                         let x = ((pos.x - resp.rect.min.x) / scale).clamp(0.0, 199.0) as u32;
@@ -1149,10 +1458,15 @@ impl App {
                     None => {}
                 }
             }
-            if launched {
-                ui.weak("Arrows: D-pad, Z: A, X: B, C: C, V: D, Enter: the console's Pause, click: tap");
+            if !launched {
+                ui.add(egui::ProgressBar::new(progress).text("Starting the console...").desired_width(size.x));
+            } else if two {
+                ui.weak(format!(
+                    "The keyboard plays player {}'s console: click the other to play that. Arrows: D-pad, Z: A, X: B, C: C, V: D, Enter: Pause. Controllers: the first plays player 1's, the second player 2's",
+                    self.play_focus + 1
+                ));
             } else {
-                ui.add(egui::ProgressBar::new(progress).text("Starting the console...").desired_width(200.0 * scale));
+                ui.weak("Arrows: D-pad, Z: A, X: B, C: C, V: D, Enter: the console's Pause, click: tap");
             }
         });
         ui.ctx().request_repaint();
@@ -1288,7 +1602,9 @@ impl eframe::App for App {
         }
         self.drops(ui);
         self.tell_instance();
+        self.tell_unshelved();
         self.show_whats_new();
+        self.updates(ui.ctx());
         self.age_notices();
         let hint = crate::theme::take_hint(ui.ctx());
         if hint != self.hint {
@@ -1305,7 +1621,15 @@ impl eframe::App for App {
         self.run_preview(ui);
         self.run_audition(ui);
         self.reload_pictures(ui);
+        self.stale_check();
         egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
+        if self.is_my_library() && !self.home {
+            egui::Panel::top("my-library").show(ui, |ui| self.my_library_banner(ui));
+        }
+        // Back in front: My library may have changed in another window.
+        if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) && crate::library::my_library_dir().is_some() {
+            crate::library::reload_my_library();
+        }
         self.track_window(ui);
         if self.home {
             egui::CentralPanel::default().show(ui, |ui| self.home_screen(ui));
@@ -1333,8 +1657,19 @@ impl eframe::App for App {
                 self.midi.take(); // keys played away from the piano are dropped
             }
             match self.view.clone() {
-                View::Settings => settings::show(ui, &mut self.history, &mut self.images),
+                View::Settings => settings::show(ui, &mut self.history, &mut self.images, &mut self.scripts),
                 View::Variables => variables::show(ui, &mut self.history, &mut self.scripts),
+                View::Library => self.library_view(ui),
+                View::Hud(scene) => {
+                    let which = scene.clone().map_or(crate::hud::Which::Game, crate::hud::Which::Scene);
+                    if self.hud_ui.as_ref().is_none_or(|s| s.which != which) {
+                        self.hud_ui = Some(crate::hud_ui::HudUi::new(which));
+                    }
+                    let st = self.hud_ui.as_mut().unwrap();
+                    if let Some(crate::hud_ui::Action::Scene(id)) = crate::hud_ui::show(ui, &mut self.history, &mut self.images, st, &mut self.scripts) {
+                        self.go(View::Scene(id));
+                    }
+                }
                 View::Script(id) => {
                     if variables::custom(ui, &mut self.history, &mut self.scripts, &id) {
                         self.deleted(&View::Script(id));
@@ -1354,6 +1689,8 @@ impl eframe::App for App {
                         self.deleted(&View::Sprite(id));
                     } else if let Some(r) = st.open_import.take() {
                         self.open_import(r);
+                    } else if let Some(path) = st.paint.save_stamp.take() {
+                        self.save_stamp_to_my_library(&path);
                     } else if let Some(bg) = st.walk_console.take() {
                         self.walk_on_console(&id, &bg);
                     } else if std::mem::take(&mut st.open_outside) {
@@ -1366,8 +1703,17 @@ impl eframe::App for App {
                         self.deleted(&View::Background(id));
                     } else if let Some(r) = st.open_import.take() {
                         self.open_import(r);
+                    } else if let Some(path) = st.paint.save_stamp.take() {
+                        self.save_stamp_to_my_library(&path);
                     } else if std::mem::take(&mut st.open_outside) {
-                        self.open_outside(crate::assets::Kind::Background, &id);
+                        // A layered background opens its chosen layer's picture.
+                        let layer = st.paint.layer.clone();
+                        let file = crate::assets::find(self.project(), crate::assets::Kind::Background, &id).and_then(|a| {
+                            let list = crate::layers::list(&a.v);
+                            let l = layer.and_then(|l| list.iter().find(|x| x.id == l).cloned()).or_else(|| list.last().cloned());
+                            crate::layers::is_layered(&a.v).then(|| l.and_then(|l| l.picture().map(str::to_owned))).flatten()
+                        });
+                        self.open_outside_file(crate::assets::Kind::Background, &id, file);
                     }
                 }
                 View::Music(id) => {
@@ -1391,6 +1737,21 @@ impl eframe::App for App {
                     let st = self.scene_ui.get_or_insert_with(|| SceneUi::new(&id));
                     let note = scene::show(ui, &mut self.history, &mut self.images, st, &mut self.scripts);
                     let from = st.play_from.take();
+                    if let Some(which) = st.open_hud.take() {
+                        self.go(View::Hud(which));
+                        return;
+                    }
+                    if let Some((to, object)) = st.follow.take() {
+                        self.go(View::Scene(to));
+                        if let Some(st) = &mut self.scene_ui {
+                            st.sel = Some(scene::Sel::Object(object));
+                        }
+                        return;
+                    }
+                    let st = self.scene_ui.as_mut().unwrap();
+                    if let Some(actor) = st.save_actor.take() {
+                        self.save_actor_to_my_library(&id, &actor);
+                    }
                     if note.is_some() {
                         self.deleted(&View::Scene(id));
                     } else if let Some((x, y)) = from {
@@ -1412,4 +1773,9 @@ impl eframe::App for App {
             self.stop_preview(); // it may be of what's gone
         }
     }
+}
+
+/// The length of the project's journal in `dir`: what's there already isn't followed.
+fn journal_end(dir: &Path) -> u64 {
+    std::fs::metadata(dir.join(gc_project::journal::JOURNAL)).map_or(0, |m| m.len())
 }

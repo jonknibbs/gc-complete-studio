@@ -1,0 +1,48 @@
+{
+  "format": "gcs-sprite",
+  "version": 1,
+  "id": "sp_checkpoint_flag",
+  "name": "Checkpoint flag",
+  "source": "sprites/checkpoint_flag.png",
+  "layout": "frames",
+  "hitbox": {
+    "x": -6,
+    "y": -16,
+    "w": 12,
+    "h": 16
+  },
+  "animations": {
+    "idle": {
+      "facings": {
+        "all": [
+          {
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 12
+          },
+          {
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "w": 16,
+              "h": 16
+            },
+            "origin": {
+              "x": 8,
+              "y": 16
+            },
+            "duration": 12
+          }
+        ]
+      }
+    }
+  }
+}

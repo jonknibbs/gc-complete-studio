@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/enemies/frog",
+  "name": "Frog",
+  "kind": "sprite",
+  "category": "enemy",
+  "tags": [
+    "top-down",
+    "platformer",
+    "forest"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 2,
+  "files": {
+    "frog.png": "sprites/frog.png",
+    "frog.json": "sprites/frog.json"
+  }
+}

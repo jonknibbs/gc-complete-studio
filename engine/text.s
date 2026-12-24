@@ -120,8 +120,8 @@ format_num:
         addw rr0, #1
 .pos:   clr r7                  ; digits, last first, onto the CPU stack
 .div:   movw rr2, #10
-        call udiv
-        mov r4, r9
+        div rr0, rr2            ; rr0 / 10: the quotient in rr0, the remainder in r2
+        mov r4, r2
         add r4, #'0'
         push r4
         inc r7
@@ -231,6 +231,7 @@ close_text:
         clr r0
         mov text_open, r0
         mov r0, #$FF
+        mov hud_all, r0         ; and the HUD (hud.s)
         mov pt_rows, r0
         mov pt_rows+1, r0
         mov pt_rows+2, r0
@@ -245,7 +246,7 @@ restore_box:
         mov r1, tb_top
         mov r2, #SCREEN_W
         mov r3, #BOX_H
-        jmp bg_blit
+        jmp bg_view
 
 ; ---------------------------------------------------------------- choices
 ; A choice is a string whose first line is the prompt and whose next lines are the options,
@@ -551,10 +552,12 @@ number_tick:
 ; (dark) or white (light), through the screen effect like everything else.
 PALETTE_LIGHT = $24             ; pen 3 drawn as pen 0
 
-; PRINT string, column ($FF: centred), row, ink. Values in the string are popped from the
-; thread's stack (rr14), the first first. What doesn't fit the row is cut off; cells past
+; PRINT string, column ($FF: centred), row, ink (bit 0: light; bit 1: in a panel, the text
+; between its edges, cells PANEL_LEFT and PANEL_RIGHT). Values in the string are popped from
+; the thread's stack (rr14), the first first. What doesn't fit the row is cut off; cells past
 ; its end keep what they had; the row is wiped if a cell changed (wipe_row), to clear the
-; letters that were there. Keeps r5 and r6 (the scheduler's).
+; letters that were there, or if it goes in or out of a panel. Keeps r5 and r6 (the
+; scheduler's).
 print_put:
         push r5
         push r6
@@ -569,6 +572,11 @@ print_put:
         mov pt_row, r2
         mov r2, (rr12)+
         mov pt_ink, r2
+        clr r7                  ; the row's panel: none, or one with both edges
+        bbc r2, #1, .style
+        mov r7, #7
+.style: mov r4, pt_row
+        call pt_setbox
         movw rr8, #pt_buf       ; write it out, with its values, in pt_buf
         clr r5                  ; its length
 .ch:    mov r4, (rr0)+
@@ -597,7 +605,10 @@ print_put:
         mov (rr8)+, r4
         inc r5
 .full:  ret
-.done:  mov r0, pt_col          ; centred: (PT_COLS - length) / 2
+.done:  mov r0, pt_ink          ; in a panel: its edges round the text
+        bbc r0, #1, .place
+        call pt_caps
+.place: mov r0, pt_col          ; centred: (PT_COLS - length) / 2
         cmp r0, #$FF
         br nz, pt_write
         mov r0, #PT_COLS
@@ -652,7 +663,10 @@ pt_write:
 print_clear:
         mov r0, (rr12)+         ; the first row
         mov r1, (rr12)+         ; the last
-.row:   mov r4, r0              ; the row holds no text
+.row:   mov r4, r0              ; out of any panel
+        clr r7
+        call pt_setbox
+        mov r4, r0              ; the row holds no text
         call row_bit
         com r2
         com r3
@@ -680,14 +694,23 @@ print_clear:
         movw rr8, pt_live       ; no row holds text: nothing is printed
         cmpw rr8, #0
         br nz, .some
-        clr r4
-        mov pt_used, r4
+        clr r4                  ; (a HUD over the scene needs the marks: hud.s)
+        mov r2, hud_on
+        cmp r2, #HUD_OVER
+        br nz, .none
+        inc r4
+.none:  mov pt_used, r4
 .some:  ret
 
 ; Wipe row r4 on both pages: its strip of background is restored before the actors are
 ; drawn (engine.s, pt_restore), and the text in it drawn again. Uses r2-r4.
 wipe_row:
-        call row_bit
+        mov r2, hud_on          ; text over a band: the band is drawn again (bg_blit
+        cmp r2, #HUD_TOP        ;   restores only the view)
+        br c, .bits
+        mov r2, #$FF
+        mov hud_all, r2
+.bits:  call row_bit
         pushw rr8
         movw rr8, pt_wipe
         orw rr8, rr2
@@ -736,16 +759,20 @@ print_draw:
         cmp r6, r0
         br nc, .draw            ; it starts below the box
         mov r0, r6
-        add r0, #8
+        add r0, #PT_ROW_H
         cmp r0, tb_top
         br z, .draw
         br nc, .next            ; it ends after the box's top: under it
-.draw:  movw rr14, rr12
+.draw:  call pt_style_of        ; r8: its panel, if it's in one
+        movw rr14, rr12
         mov r5, #PT_COLS
 .col:   mov r4, (rr14)+
         cmp r4, #0
         br z, .skip
+        bbs r8, #0, .panel
         call pt_glyph
+        br .skip
+.panel: call pt_panel
 .skip:  dbnz r5, .col
 .next:  movw rr0, pt_mask
         srl r0
@@ -768,6 +795,22 @@ pt_glyph:
         mov DMPL, r4
         mov r4, r0
         and r4, #$7F
+        mov r0, #PT_COLS        ; the cell: 6 * its column across, r6 down
+        sub r0, r5
+        mov r2, r0
+        sll r2
+        add r2, r0
+        sll r2
+        mov r3, r6
+        mov r1, #5 - 1          ; 5 wide (the glyph), 8 tall
+        mov r7, #DMC_TRANSPARENT
+; Blit character r4 from the font sheet to screen x r2, y r3: 8 pixels tall and r1 + 1 wide
+; (5: the glyph; 6: its cell), with DMC r7 and the pen map in DMPL. Uses r0-r4.
+glyph_blit:
+        mov DMY2, r2
+        mov DMX2, r3
+        mov DMDY, r1
+        mov DMDX, #8 - 1
         call glyph_index
         mov r0, r4              ; the glyph's place on the sheet: 6 * (index % 32) across,
         and r0, #31             ; 8 * (index / 32) down
@@ -781,17 +824,193 @@ pt_glyph:
         bbc r4, #5, .y
         add r1, #8
 .y:     mov DMX1, r1
-        mov r0, #PT_COLS        ; the cell: 6 * its column across, r6 down
-        sub r0, r5
+        mov DMBR, #PT_FONT_BANK
+        mov r4, bl_page
+        mov DMVP, r4
+        jmp dma_go
+
+; ---------------------------------------------------------------- panels
+; Printed rows in a panel (PRINT's ink bit 1, and menus with MN_BOX): each cell is drawn 6 x
+; 12 from the panel sheet the compiler draws (engine::panel_sheet: PANEL_BANK, PANEL_X,
+; PANEL_Y), paper with the glyph on it, so a row of them fills its 12 pixels and rows one
+; under another join up. A row's style says whether it has the panel's top edge and its
+; bottom edge (pt_btop, pt_bbot); cells PANEL_LEFT and PANEL_RIGHT are its sides.
+PANEL_LEFT = 2
+PANEL_RIGHT = 3
+PANEL_DARK = $E0                ; the sheet's paper (pen 1) lightest, its ink (pen 3) black
+PANEL_LIGHT = $2C               ; and the other way round: light ink on a black panel
+
+; Row r4's panel style becomes r7 (bit 0: in a panel, 1: its top edge, 2: its bottom edge;
+; 0: none), and the row is wiped when that changes. Keeps r0, r1, r5, r6, rr12, rr14. Uses
+; r2-r4 and r7-r9.
+pt_setbox:
+        push r4
+        call row_bit            ; rr2 = the row's bit
+        pop r4
+        push r7
+        clr r7                  ; r7 = the style it has
+        movw rr8, pt_bbot
+        call .has
+        movw rr8, pt_btop
+        call .has
+        movw rr8, pt_box
+        call .has
+        pop r8                  ; the style wanted
+        cmp r7, r8
+        br z, .same
+        mov r7, r8
+        movw rr8, #pt_box
+        call .put
+        srl r7
+        movw rr8, #pt_btop
+        call .put
+        srl r7
+        movw rr8, #pt_bbot
+        call .put
+        jmp wipe_row
+.same:  ret
+.has:   sll r7                  ; r7 = r7 * 2, + 1 if rr8 has the row's bit
+        andw rr8, rr2
+        cmpw rr8, #0
+        br z, .no
+        inc r7
+.no:    ret
+.put:   pushw rr10              ; the word at rr8: the row's bit set if r7 bit 0, else cleared
+        movw rr10, @rr8
+        bbc r7, #0, .off
+        orw rr10, rr2
+        br .w
+.off:   com r2
+        com r3
+        andw rr10, rr2
+        com r2
+        com r3
+.w:     movw @rr8, rr10
+        popw rr10
+        ret
+
+; pt_buf's r5 characters between a panel's edges: PANEL_LEFT, the characters (cut to fit
+; the row with them), PANEL_RIGHT; r5 = its length. Uses r0, r4, rr8.
+pt_caps:
+        cmp r5, #PT_COLS - 2
+        br c, .fits
+        mov r5, #PT_COLS - 2
+.fits:  pushw rr10
+        movw rr8, #pt_buf       ; rr8 = the cell after the last, rr10 the one after that
+        add r9, r5
+        adc r8, #0
+        movw rr10, rr8
+        addw rr10, #1
+        mov r4, #PANEL_RIGHT
+        mov @rr10, r4
+        mov r0, r5              ; each character a cell on, the last first
+        cmp r0, #0
+        br z, .left
+.mv:    subw rr8, #1
+        subw rr10, #1
+        mov r4, @rr8
+        mov @rr10, r4
+        dbnz r0, .mv
+.left:  mov r4, #PANEL_LEFT
+        movw rr8, #pt_buf
+        mov @rr8, r4
+        add r5, #2
+        popw rr10
+        ret
+
+; r8 = the panel style of the printed row at screen row r6 (12 n): bit 0 in a panel, 1 its
+; top edge, 2 its bottom edge. Uses r2-r4, r8, r9.
+pt_style_of:
+        mov r4, r6              ; its row: r6 / 12
+        clr r9
+.d:     cmp r4, #PT_ROW_H
+        br c, .n
+        sub r4, #PT_ROW_H
+        inc r9
+        br .d
+.n:     mov r4, r9
+        call row_bit            ; rr2 = its bit
+        pushw rr10
+        clr r8
+        movw rr10, pt_box
+        andw rr10, rr2
+        cmpw rr10, #0
+        br z, .out              ; not in a panel
+        inc r8
+        movw rr10, pt_btop
+        andw rr10, rr2
+        cmpw rr10, #0
+        br z, .bot
+        or r8, #2
+.bot:   movw rr10, pt_bbot
+        andw rr10, rr2
+        cmpw rr10, #0
+        br z, .out
+        or r8, #4
+.out:   popw rr10
+        ret
+
+; Blit cell r4 (bit 7: light ink) of a row in a panel of style r8 into cell PT_COLS - r5 of
+; the row at screen row r6: 6 x 12 from the panel sheet, the cell's glyph 0-63 (a character)
+; or 64-65 (the left and right edges), at 6 (i % 32), 12 (i / 32) in the style's block, 36
+; (r8 >> 1) down. Keeps r5, r6, r8. Uses r0-r4, r7.
+pt_panel:
+        mov r0, r4
+        mov r4, #PANEL_DARK
+        bbc r0, #7, .ink
+        mov r4, #PANEL_LIGHT
+.ink:   call pal_fx             ; through the screen effect
+        mov DMPL, r4
+        mov r4, r0
+        and r4, #$7F
+        cmp r4, #PANEL_RIGHT + 1
+        br nc, .ch
+        add r4, #64 - PANEL_LEFT ; an edge
+        br .at
+.ch:    call glyph_index        ; a character
+.at:    mov r0, r4              ; across: 6 * (i % 32)
+        and r0, #31
         mov r1, r0
         sll r1
         add r1, r0
         sll r1
-        mov DMY2, r1
+        add r1, #PANEL_X
+        mov DMY1, r1
+        mov r1, r8              ; down: 36 * style + 12 * (i / 32)
+        srl r1
+        and r1, #3
+        mov r2, r1
+        sll r2
+        sll r2                  ; 4 s
+        mov r3, r2
+        sll r3
+        sll r3
+        sll r3                  ; 32 s
+        add r2, r3
+        srl r4
+        srl r4
+        srl r4
+        srl r4
+        srl r4                  ; i / 32
+        mov r3, r4
+        sll r3
+        add r3, r4
+        sll r3
+        sll r3                  ; 12 (i / 32)
+        add r2, r3
+        add r2, #PANEL_Y
+        mov DMX1, r2
+        mov DMBR, #PANEL_BANK
+        mov r0, #PT_COLS        ; the cell on the screen: 6 * its column across, r6 down
+        sub r0, r5
+        mov r2, r0
+        sll r2
+        add r2, r0
+        sll r2
+        mov DMY2, r2
         mov DMX2, r6
-        mov DMDY, #5 - 1        ; 5 wide (the glyph), 8 tall
-        mov DMDX, #8 - 1
-        mov DMBR, #PT_FONT_BANK
+        mov DMDY, #6 - 1
+        mov DMDX, #PT_ROW_H - 1
         mov r4, bl_page
         mov DMVP, r4
         mov r7, #DMC_TRANSPARENT
@@ -885,4 +1104,5 @@ font:    .incbin "font.bin"     ; ASCII 32-95, GLYPH_BYTES each (font.rs, engine
 textbox: .incbin "textbox.bin"  ; column patterns: blank, edge, inside (demo.rs, textbox)
 
         .include "menu.s"       ; menus (engine.s, op_menu)
+        .include "hud.s"        ; the HUD (engine.s, tx_hud_set)
 text_end:

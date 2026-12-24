@@ -4,6 +4,9 @@
 *.bin
 # the Cate example's compiled game, our own code: the cart builds from it without Cate
 !/examples/cate/game.bin
+# the COMplete open BIOS's release images, MIT-licensed, which Play runs (docs/bios.md)
+!/bios/complete/open-internal.bin
+!/bios/complete/open-kernel.bin
 build/
 /.vscode
 # egui_kittest writes these beside a snapshot that differs
@@ -23,6 +26,10 @@ build/
 /docs/architecture-review.md
 /docs/TOOLING-RESEARCH.md
 /docs/cate.md
+
 # The VS Code extension's test packages and packed extensions
 /editors/vscode/node_modules
 *.vsix
+
+# Python caches (library/tools)
+__pycache__/

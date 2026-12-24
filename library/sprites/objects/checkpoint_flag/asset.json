@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sprites/objects/checkpoint_flag",
+  "name": "Checkpoint flag",
+  "kind": "sprite",
+  "category": "object",
+  "tags": [
+    "platformer",
+    "top-down"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "checkpoint_flag.png": "sprites/checkpoint_flag.png",
+    "checkpoint_flag.json": "sprites/checkpoint_flag.json"
+  }
+}

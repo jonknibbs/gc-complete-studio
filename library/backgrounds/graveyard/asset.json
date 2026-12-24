@@ -1,0 +1,22 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "backgrounds/graveyard",
+  "name": "Graveyard",
+  "kind": "background",
+  "tags": [
+    "top-down",
+    "outdoors",
+    "graveyard"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "graveyard.flat.png": "backgrounds/graveyard.flat.png",
+    "graveyard.ly_grass.png": "backgrounds/graveyard.layers/ly_grass.png",
+    "graveyard.ly_path_and_fence.png": "backgrounds/graveyard.layers/ly_path_and_fence.png",
+    "graveyard.ly_stones_and_trees.png": "backgrounds/graveyard.layers/ly_stones_and_trees.png",
+    "graveyard.json": "backgrounds/graveyard.json"
+  }
+}

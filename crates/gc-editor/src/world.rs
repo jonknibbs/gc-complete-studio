@@ -1,8 +1,9 @@
 //! The world view: every scene at its place, with arrows from each door to where it leads,
-//! and the levels numbered on their scenes with arrows in their order.
+//! the levels numbered on their scenes with arrows in their order, and the objects where
+//! they start, with dashed arrows to what their Use tables use them on.
 //! Drag a scene to move it (only the editor uses the layout), click it to open it.
 
-use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use egui::{Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
 use crate::history::History;
 use crate::images::{Images, color_image};
@@ -29,7 +30,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut WorldUi)
         if ui.button("+ Scene").clicked() {
             action = Some(Action::NewScene);
         }
-        ui.weak("Drag scenes to arrange them; click one to edit it. Arrows show where doors lead, and the levels' order (Game settings).");
+        ui.weak("Drag scenes to arrange them; click one to edit it. Arrows show where doors lead and the levels' order; dashed ones, what objects are used on.");
     });
     ui.add_space(6.0);
     let all = scenes(&p);
@@ -64,13 +65,30 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut WorldUi)
                     color_image(&pic.pens, (0, 0, pic.pens.w, pic.pens.h), false, false)
                 }))
             });
+            // A shelved scene is dimmed, and says so: it isn't in the game.
+            let shelved = crate::shelf::on_shelf(&p, s.id());
+            let tint = if shelved { Color32::from_gray(110) } else { Color32::WHITE };
             match tex {
-                Some(t) => painter.image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE),
+                Some(t) => painter.image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint),
                 None => painter.rect_filled(r, 0.0, Color32::DARK_GRAY),
             };
             painter.rect_stroke(r, 0.0, Stroke::new(1.0, ui.visuals().weak_text_color()), StrokeKind::Outside);
-            let label = if s.id() == start { format!("{} (start)", s.name()) } else { s.name().to_owned() };
-            painter.text(r.left_bottom() + vec2(0.0, 2.0), Align2::LEFT_TOP, label, FontId::proportional(12.0), ui.visuals().text_color());
+            let label = if s.id() == start {
+                format!("{} (start)", s.name())
+            } else if shelved {
+                format!("{}\non the shelf", s.name())
+            } else {
+                s.name().to_owned()
+            };
+            // Its collectables, under its name.
+            let label = match crate::collectables::count_line(&p, &s.scene) {
+                Some(line) => format!("{label}\n{line}"),
+                None => label,
+            };
+            // Wrapped to the tile: the scenes may sit close together.
+            let colour = if shelved { ui.visuals().weak_text_color() } else { ui.visuals().text_color() };
+            let galley = painter.layout(label, FontId::proportional(12.0), colour, r.width());
+            painter.galley(r.left_bottom() + vec2(0.0, 2.0), galley, colour);
         }
         // Arrows: from each door's middle to where it arrives.
         let pal = crate::theme::palette(ui);
@@ -123,10 +141,47 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut WorldUi)
             let c = if last { gold.gamma_multiply(0.5) } else { gold };
             painter.arrow(p0, p1 - p0, Stroke::new(2.5, c));
         }
+        // Objects: a marker where each starts, named, and a dashed arrow to each actor or
+        // trigger its Use table names.
+        let ink = pal.success;
+        let spot = |sid: &str, x: f32, y: f32| all.iter().find(|s| s.id() == sid).map(|s| at(pos(&s.scene) + vec2(x, y)));
+        let objects = crate::objects::all(&p);
+        for (_, o) in &objects {
+            let Some(from) = spot(o["scene"].as_str().unwrap_or(""), o["x"].as_f64().unwrap_or(0.0) as f32, o["y"].as_f64().unwrap_or(0.0) as f32) else { continue };
+            for u in o["uses"].as_array().into_iter().flatten() {
+                let Some(sid) = crate::objects::on_scene(&p, &u["on"]) else { continue };
+                let Some(sc) = all.iter().find(|s| s.id() == sid) else { continue };
+                let to = match (u["on"]["actor"].as_str(), u["on"]["trigger"].as_str()) {
+                    (Some(a), _) => vec2(sc.scene["actors"][a]["x"].as_f64().unwrap_or(0.0) as f32, sc.scene["actors"][a]["y"].as_f64().unwrap_or(0.0) as f32),
+                    (_, Some(t)) => {
+                        let g = |k: &str| sc.scene["triggers"][t]["rect"][k].as_f64().unwrap_or(0.0) as f32;
+                        vec2(g("x") + g("w") / 2.0, g("y") + g("h") / 2.0)
+                    }
+                    _ => continue,
+                };
+                let to = at(pos(&sc.scene) + to);
+                let d = to - from;
+                if d.length() < 4.0 {
+                    continue;
+                }
+                let stroke = Stroke::new(1.5, ink);
+                painter.extend(egui::Shape::dashed_line(&[from, to - d.normalized() * 6.0], stroke, 4.0, 3.0));
+                painter.arrow(to - d.normalized() * 6.0, d.normalized() * 6.0, stroke);
+            }
+        }
+        for (_, o) in &objects {
+            let Some(c) = spot(o["scene"].as_str().unwrap_or(""), o["x"].as_f64().unwrap_or(0.0) as f32, o["y"].as_f64().unwrap_or(0.0) as f32) else { continue };
+            painter.circle(c, 4.0, ink, Stroke::new(1.0, Color32::BLACK));
+            let galley = painter.layout_no_wrap(o["name"].as_str().unwrap_or("").to_owned(), FontId::proportional(11.0), Color32::WHITE);
+            let b = Rect::from_min_size(c + vec2(6.0, -galley.size().y / 2.0), galley.size() + vec2(4.0, 0.0));
+            painter.rect_filled(b, 2.0, Color32::from_black_alpha(170));
+            painter.galley(b.min + vec2(2.0, 0.0), galley, Color32::WHITE);
+        }
         // Dragging and clicking the tiles.
         for (id, r) in &tiles {
             let tile = ui.interact(*r, ui.scope_id().with(("world-tile", id)), Sense::click_and_drag());
-            let name = all.iter().find(|s| s.id() == id).map_or(id.clone(), |s| format!("Scene {} (click to open, drag to move)", s.name()));
+            let shelf = if crate::shelf::on_shelf(&p, id) { ", on the shelf: not in the game" } else { "" };
+            let name = all.iter().find(|s| s.id() == id).map_or(id.clone(), |s| format!("Scene {}{shelf} (click to open, drag to move)", s.name()));
             tile.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
             if tile.drag_started() {
                 st.strokes += 1;
