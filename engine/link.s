@@ -938,7 +938,14 @@ lk_input:
         swap r0
         mov r2, touch_row
         or r0, r2
-        mov lk_ocell(rr6), r0
+        mov r2, pad2            ; not touching: the cell we last sent (touch_col is player
+        bbs r2, #PAD2_TAP, .cell ;  1's or player 2's by now), for a let-go
+        push r7
+        dec r7
+        and r7, #LK_SLOTS - 1
+        mov r0, lk_ocell(rr6)
+        pop r7
+.cell:  mov lk_ocell(rr6), r0
         clr r2                  ; with our hash at the start of this tick
         mov r3, r1
         and r3, #LK_SLOTS - 1
@@ -951,15 +958,16 @@ lk_input:
         clr r6
         mov r7, r5
         and r7, #LK_SLOTS - 1
-        movw rr8, #pad          ; player 1's into the engine's
-        movw rr2, #lk_prev1
+        movw rr8, #lk_p2in      ; player 1's into the engine's, by way of lk_p2in (the
+        movw rr2, #lk_prev1     ;   engine's touched cell isn't beside its pad)
         mov r0, lk_seat
         cmp r0, #0
         br nz, .p1far
         call lk_own_in
         br .p2
 .p1far: call lk_far_in
-.p2:    movw rr8, #lk_p2in      ; player 2's into lk_p2in
+.p2:    call lk_xinput
+        movw rr8, #lk_p2in      ; player 2's into lk_p2in
         movw rr2, #lk_prev2
         mov r0, lk_seat
         cmp r0, #0
@@ -969,14 +977,7 @@ lk_input:
 .p2far: call lk_far_in
 .ui:    call lk_ui_owner        ; Z: a script of player 2's has a text box or the like open
         br nz, .next
-        movw rr2, #pad          ; then its buttons are the engine's
-        movw rr4, #lk_p2in
-        mov r6, #4
-        call lk_xchg
-        movw rr2, #touch_col
-        movw rr4, #lk_p2in + 4
-        mov r6, #2
-        call lk_xchg
+        call lk_xinput          ; then its buttons are the engine's
 .next:  movw rr0, lk_t
         incw rr0
         movw lk_t, rr0
@@ -1000,8 +1001,8 @@ lk_send_input:
         jmp lk_send
 
 ; A player's input for this tick, from our slot (lk_own_in) or the other's (lk_far_in) at
-; rr6, into pad, pad2, pad_new, pad2_new (rr8, four bytes in that order) and touch_col and
-; touch_row (rr8 + 4, two), with what was new since the tick before (that player's pad and
+; rr6, into the six bytes at rr8, in lk_p2in's order (pad, pad2, pad_new, pad2_new, the
+; touched column and row), with what was new since the tick before (that player's pad and
 ; pad2 held then, at rr2, kept).
 lk_own_in:
         mov r0, lk_opad(rr6)
@@ -1038,6 +1039,17 @@ lk_in:  push r7
         pop r7
         ret
 
+; Swap the engine's input (pad to pad2_new; touch_col, touch_row) with lk_p2in. Uses r0-r6;
+; r6 = 0 after.
+lk_xinput:
+        movw rr2, #pad
+        movw rr4, #lk_p2in
+        mov r6, #4
+        call lk_xchg
+        movw rr2, #touch_col
+        movw rr4, #lk_p2in + 4
+        mov r6, #2
+        ; (on into lk_xchg)
 ; Swap r6 bytes at rr2 with r6 at rr4. Uses r0, r1.
 lk_xchg:
         mov r0, @rr2
@@ -1179,14 +1191,7 @@ lk_forget:
 ; do their buttons, their trigger bits and their fractions of a pixel. Slot 0 is the player
 ; while it's there (F_PLAYER); player 2's own record never is.
 lk_swap:
-        movw rr2, #pad
-        movw rr4, #lk_p2in
-        mov r6, #4
-        call lk_xchg
-        movw rr2, #touch_col
-        movw rr4, #lk_p2in + 4
-        mov r6, #2
-        call lk_xchg
+        call lk_xinput
         mov r0, lk_p2mode
         cmp r0, #0
         br z, .done
