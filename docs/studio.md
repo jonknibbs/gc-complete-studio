@@ -792,9 +792,8 @@ and 2 (2026-12-22):
 
 ## Particles (phase 24)
 
-Milestones 0, the design, 1, bursts (2026-12-22), 2, emitters, weather and walls, and 3,
-pictures and the budget (2026-12-24); the engine's side is
-`docs/engine.md`, Particles. The plan is `docs/plan.md`, phase 24.
+Done (2026-12-24); the engine's side is `docs/engine.md`, Particles, and the editor's is
+`docs/editor.md`, Particles. The plan is `docs/plan.md`, phase 24.
 
 **The files.** An effect is `particles/<name>.json`, checked by
 `schemas/particles.schema.json`:
@@ -849,6 +848,9 @@ pictures and the budget (2026-12-24); the engine's side is
 `engine.particles` is the particles alive (`ENGINE 10`). A scene's **weather**,
 `"weather": "fx_snow"` (the effect's id), starts an emitter of that effect with the scene
 (`PART 7`); its `start` must be `top`. At most 4 emitters run at once, the weather among them.
+A platformer scene's **landing**, `"landing": "fx_dust"`, bursts an effect at the player's
+feet each time they land after 8 ticks or more in the air (`PART 8`); weather can't be one,
+and a scene of another kind gets a warning that it does nothing.
 
 **The build.** Any of these sets `Gen::particles`, and the game is built with `PARTICLES =
 1`: the particle bank, the effects' table and their pictures, and the engine's hooks. The

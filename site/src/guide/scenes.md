@@ -211,6 +211,14 @@ A game has one or the other: once it has energy, **Lives** is greyed, and the ot
 
 Change how much a hit takes in **Lose energy** itself. A pit or a hazard calls it too.
 
+## Weather
+
+**Weather**, in a scene's settings, is an effect that falls over the whole screen from the
+moment the scene starts: **Rain**, **Snow** or **Falling leaves** from the library, or an
+effect of your own that starts along the top of the screen. It stays with the view as a large
+scene scrolls. In a platformer, **Landing** below it is an effect at the player's feet each
+time they land. See [Particles](particles.md).
+
 ## A room's name
 
 **Show its name at the bottom**, in the scene's inspector, prints the scene's name centred on

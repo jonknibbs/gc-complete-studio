@@ -3,6 +3,20 @@
 The editor's Help, What's new shows the section for its version, once after an update. Each
 version is a `## VERSION (date)` heading; keep the newest first.
 
+## Unreleased
+
+### Particles
+- Sparks, smoke, dust and weather, drawn by the console without using up actors: a burst, an
+  emitter that keeps going (and follows an actor), and weather over a whole scene.
+- Twelve effects in the library: Spark, Hit, Explosion, Dust, Smoke, Fire, Sparkle, Splash,
+  Confetti, Rain, Snow and Falling leaves.
+- The Particles editor shows an effect as the console will draw it, over a scene of yours,
+  while you change it. Its frames are drawn in the pixel editor or imported.
+- Coins sparkle, beaten enemies leave a puff of dust, and a platformer's hero can land in one.
+- The Particles meter and the build say when a scene has more than the console can show, or
+  than it can draw in time.
+- A tutorial, "Sparks and smoke".
+
 ## 0.5.0 (2026-12-24)
 
 Games for two players, characters that notice the player, sword fights, a much bigger

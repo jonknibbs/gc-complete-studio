@@ -4,6 +4,7 @@ The studio comes with a library of art and ready-made pieces for your games. The
 drawn for the Game.com's screen and its four shades:
 
 - characters, enemies, objects, collectables and effects;
+- [particle effects](particles.md): sparks, smoke, dust, rain, snow and more;
 - backgrounds, and scenes built on them;
 - sets of stamps to paint backgrounds with;
 - actors that come with their scripts, such as a shopkeeper and a locked door with its key.
@@ -76,7 +77,7 @@ hedges and pits are solid). See [Stamps](art.md#drawing) in Pictures and animati
 ## My library
 
 Your own pieces can go in the library too, to use in every game you make. Right-click a
-sprite, background, song or sound and choose **Save to My library**. It then shows:
+sprite, background, particle effect, song or sound and choose **Save to My library**. It then shows:
 
 - first under that kind's **+**, marked "in My library";
 - in the Library view, under the **My library** heading.

@@ -1823,7 +1823,8 @@ plays for two and `examples/sticks` takes turns.
 ## Particles (phase 24, `engine/particles.s`)
 
 Milestone 0, the design, below (2026-12-22); milestones 1, bursts, 2, emitters, weather and
-walls, and 3, pictures and the budget, after it, with what changed as they were built.
+walls, 3, pictures and the budget, and landings (milestone 5) after it, with what changed as
+they were built.
 
 Sparks, smoke, dust and weather, drawn by the engine without spending actors. Decided with
 the user: a pool of **16 particles**, and when it is full a new particle is **dropped** (an
@@ -2024,6 +2025,16 @@ The build warns when there are more than 4 emitters, when the emitters fill the 
 the biggest burst doesn't fit beside them, and when the particles (4,200 cycles each), the
 engine and the scene's actors, standing, pass 60% of a frame, where scenes start to slow
 down (`docs/cpu-costs.md`). Its scripts aren't counted: phase 34's budget will.
+
+### Milestone 5: landings (2026-12-24)
+
+A platformer scene's `landing` effect bursts at the player's feet each time they land. The
+engine does it rather than a script, which would have had to watch the player every tick.
+`PART 8`, put before the scene's own start script as the weather is, sets `pa_land` (the effect
++ 1; `pa_scene` clears it). At the end of `pa_tick`, `pa_lands` counts the ticks the player has
+been in the air in `pa_air`, off ladders; one that ends on the ground after `LAND_AIR` (8) or
+more bursts the effect at the middle of the hitbox's bottom edge, so walking off a kerb or
+down a step makes no dust. The budget counts it as one of the scene's bursts.
 
 ## Milestone 1 (2026-11-30)
 

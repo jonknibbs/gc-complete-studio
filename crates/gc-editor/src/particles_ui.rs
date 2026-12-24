@@ -301,6 +301,7 @@ fn range(ui: &mut Ui, h: &mut History, id: &str, v: &Value, key: &str, label: &s
 }
 
 /// A choice of words.
+#[allow(clippy::too_many_arguments)]
 fn choice(ui: &mut Ui, h: &mut History, id: &str, v: &Value, key: &str, label: &str, choices: &[(&str, &str)], tip: &str) {
     let cur = v[key].as_str().unwrap_or(choices[0].0).to_owned();
     crate::theme::row(ui, label, |ui| {
@@ -403,13 +404,13 @@ fn shape(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, a: &Ass
     let mut done: Option<Result<Project, String>> = None;
     ui.weak("What each one looks like as it goes: its frames in turn, the last to the end.");
     ui.horizontal_wrapped(|ui| {
-        for i in 0..fr.len() {
+        for (i, f) in fr.iter().enumerate() {
             let (rect, r) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
             let on = st.frame == i;
             r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, format!("Frame {}", i + 1)));
             ui.painter().rect_filled(rect, 3.0, Color32::from_gray(128));
             if let Some(pic) = pics.and_then(|x| x.get(i)) {
-                let white = pic.px.iter().all(|&v| v == 0) && !particles::is_picture(&fr[i]);
+                let white = pic.px.iter().all(|&v| v == 0) && !particles::is_picture(f);
                 let t = images.texture(ui.ctx(), &format!("fx-frame:{id}:{i}"), crate::images::hash_pens(pic).wrapping_mul(2) | white as usize, || crate::images::color_image(pic, (0, 0, pic.w, pic.h), false, !white));
                 crate::library_ui::paint_fit(ui, &t, [pic.w, pic.h], rect.shrink(2.0), 4.0);
             }
