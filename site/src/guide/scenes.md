@@ -239,17 +239,27 @@ arriving by a door there if it has one (pick another scene in the door's inspect
 A walk-around scene has its own pieces, under the same **Add to the scene**:
 
 - **Sword**: B swings a sword. The custom script **Swing the sword** sends a slash (the
-  **Sword** sprite) the way the player faces, fast and for a moment. The player is then hurt
+  **Slash** sprite) the way the player faces, fast and for a moment, then waits a little, so
+  the player can't swing without a pause: change its **Wait** for a quicker or slower sword.
+  If the player's sprite has an **attack** animation that plays once when you add the sword,
+  as the library's **Hero** does, it plays too. The player is then hurt
   by enemies only (group 2 in "When the player is hit" runs when it is touched by), never by
   its own slash.
 - **Enemy**: a **Slime** that wanders, with its own **health** variable (3). Each slash
-  takes one and flashes it, and at none it goes. Its touch takes a life: the scene gets
+  takes one, flashes it and knocks it back the way the player faces (as far as a wall), and
+  at none it dies. Its touch takes a life: the scene gets
   lives if it has none.
 - **Key**: a key to pick up. It adds one to the game's **keys** variable, which a key and the
   count show in the game's **HUD**.
 - **Locked door**: a door that blocks the way. Walking into it with a key uses the key and
   opens it; without one, it says it's locked.
 - **Heart**: gives back a life, up to as many as the game starts with.
+
+The player and their enemies play **hurt** when they're hit, as they flash, and **die** at the
+end, if their sprites have those animations and they play once or hold on their last frame.
+The library's heroes and all its enemies have both. For a sprite of your own, draw them under those
+names. While an enemy dies it can't hurt anyone, and the player is held still until the
+**Game over** card.
 
 Each is made once (its sprite, its script, its variable) and then reused, so add it again for
 another, or **Duplicate** one, and drag each where you want it. Change the sprites, the

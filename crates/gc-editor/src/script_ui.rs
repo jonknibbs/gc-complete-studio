@@ -1070,6 +1070,20 @@ impl Cx<'_> {
                         }
                     });
                 }
+                let mut skip = e["optional"] == true;
+                if ui
+                    .checkbox(&mut skip, "Skip if the sprite doesn't have it")
+                    .on_hover_text("For an animation some sprites have: without it, or if it goes round for ever, the script goes on. Off: that is an error.")
+                    .changed()
+                {
+                    self.set(id, "optional", |e| {
+                        if skip {
+                            e["optional"] = true.into();
+                        } else {
+                            e.as_object_mut().unwrap().remove("optional");
+                        }
+                    });
+                }
                 ui.weak("It plays from its first frame. Standing and walking leave it alone until it ends (a once animation) or Back to idle and walk.");
             }
             "actor.release_animation" => {
@@ -1078,7 +1092,17 @@ impl Cx<'_> {
             }
             "actor.set_speed" => {
                 self.actor(ui, e, id, "actor", "Actor");
-                if let Some(s) = speed_form(ui, "Speed (pixels a tick)", e["speed"].as_f64().unwrap_or(1.0)) {
+                let mut own = !e["speed"].is_number();
+                if ui.checkbox(&mut own, "Back to its own speed").on_hover_text("The speed it has in its scene (the player's: in Game settings).").changed() {
+                    self.set(id, "speed", |e| {
+                        if !own {
+                            e["speed"] = 1.into();
+                        } else if let Some(o) = e.as_object_mut() {
+                            o.remove("speed");
+                        }
+                    });
+                }
+                if !own && let Some(s) = speed_form(ui, "Speed (pixels a tick)", e["speed"].as_f64().unwrap_or(1.0)) {
                     self.set(id, "speed", |e| e["speed"] = s.into());
                 }
                 ui.weak("How fast it moves by itself and walks for scripts; for the player, how fast it walks.");
@@ -1135,6 +1159,16 @@ impl Cx<'_> {
                 } else {
                     "How it moves by itself from now on. One that notices the player still does; if it has noticed them, it moves this way now and goes back to it when it gives up."
                 });
+            }
+            "actor.stop_hits" => {
+                self.actor(ui, e, id, "actor", "Actor");
+                ui.weak("For the rest of the scene nothing hits it, and touching it hurts no one: for one that is dying.");
+            }
+            "player.hold" => {
+                ui.weak("The buttons don't move the player or start scripts until Let the player move, or this script ends.");
+            }
+            "player.release" => {
+                ui.weak("The buttons move the player again.");
             }
             "actor.remove" => {
                 self.actor(ui, e, id, "actor", "Actor");

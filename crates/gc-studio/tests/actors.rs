@@ -456,6 +456,66 @@ fn set_speed_changes_the_player_and_scripted_walks() {
     assert!((36..=44).contains(&moved), "the player walks two pixels a tick: {moved} in 20 frames");
 }
 
+/// A Set speed without a speed: the actor's own again, and the player's; not `$self` in a
+/// custom script.
+#[test]
+fn set_speed_without_one_goes_back_to_its_own() {
+    let actors = r#""a_w": { "name": "W", "sprite": "sp_box", "x": 100, "y": 20, "movement": { "type": "patrol", "speed": 2 },
+        "scripts": { "init": [{ "id": "e_1", "type": "actor.set_speed", "actor": "$self", "speed": 4 },
+                              { "id": "e_2", "type": "actor.set_speed", "actor": "$player", "speed": 4 },
+                              { "id": "e_3", "type": "control.wait", "ticks": 60 },
+                              { "id": "e_4", "type": "actor.set_speed", "actor": "$self" },
+                              { "id": "e_5", "type": "actor.set_speed", "actor": "$player" }] } }"#;
+    let mut c = Console::open(&compiled(&project("topdown", &open_rows(), (20, 140), actors, "")));
+    assert_eq!(c.actor(1, EXT + 13), 4, "as the script set it");
+    c.frames(100);
+    assert_eq!((c.actor(1, EXT + 13), c.actor(1, EXT + 14)), (2, 0), "its own again");
+    let x0 = c.actor(0, X);
+    c.hold(button::RIGHT, 20);
+    let moved = c.actor(0, X) - x0;
+    assert!((18..=22).contains(&moved), "the player's own, a pixel a tick: {moved} in 20 frames");
+
+    let mut f = project("topdown", &open_rows(), (20, 140), "", "");
+    f.0.insert(
+        "scripts/slow.json".into(),
+        br#"{ "format": "gcs-script", "version": 1, "id": "s_slow", "name": "slow", "script": [{ "id": "e_s", "type": "actor.set_speed", "actor": "$self" }] }"#.to_vec(),
+    );
+    assert!(errors(&f).contains("a custom script can't tell whose own speed"), "{}", errors(&f));
+    // Nor whose animation to skip.
+    f.0.insert(
+        "scripts/slow.json".into(),
+        br#"{ "format": "gcs-script", "version": 1, "id": "s_slow", "name": "slow", "script": [{ "id": "e_s", "type": "actor.set_animation", "actor": "$self", "animation": "walk", "optional": true }] }"#.to_vec(),
+    );
+    assert!(errors(&f).contains("whose animation to skip"), "{}", errors(&f));
+}
+
+/// An optional animation the sprite lacks, or that goes round for ever, is skipped; one that
+/// isn't optional is an error. Hold the player still and Let the player move do.
+#[test]
+fn optional_animations_and_holding_the_player() {
+    let play = |name: &str, optional: bool| {
+        let actors = format!(
+            r#""a_w": {{ "name": "W", "sprite": "sp_box", "x": 100, "y": 20,
+            "scripts": {{ "init": [{{ "id": "e_1", "type": "actor.set_animation", "actor": "$self", "animation": "{name}", "optional": {optional}, "wait": true }},
+                                  {{ "id": "e_2", "type": "player.hold" }},
+                                  {{ "id": "e_3", "type": "control.wait", "ticks": 80 }},
+                                  {{ "id": "e_4", "type": "player.release" }},
+                                  {{ "id": "e_5", "type": "control.wait", "ticks": 200 }}] }} }}"#
+        );
+        project("topdown", &open_rows(), (20, 140), &actors, "")
+    };
+    assert!(errors(&play("die", false)).contains("no animation \"die\""));
+    for name in ["die", "walk"] {
+        let mut c = Console::open(&compiled(&play(name, true)));
+        let x0 = c.actor(0, X);
+        c.hold(button::RIGHT, 20);
+        assert_eq!(c.actor(0, X), x0, "held still: the script went on past {name}");
+        c.frames(60);
+        c.hold(button::RIGHT, 20);
+        assert!(c.actor(0, X) > x0 + 15, "let go");
+    }
+}
+
 #[test]
 fn movement_hits_and_launches_are_checked() {
     let rows = open_rows();
@@ -818,7 +878,8 @@ fn a_script_asks_if_the_player_is_near_an_actor() {
     c.hold(button::RIGHT, 34);
     c.hold(button::UP, 40); // back up, just to its right: behind it
     c.frames(2);
-    assert_eq!(c.pos(0).1, 20);
+    // 40 frames are 40 or 41 ticks, by where the game started in its first frame: a pixel either way.
+    assert!(c.pos(0).1.abs_diff(20) <= 1, "back on its row: {:?}", c.pos(0));
     assert!(c.pos(0).0 > 108, "{:?}", c.pos(0));
     assert_eq!((c.var("v_hits"), c.var("v_ouch")), (1, 0), "near, behind it");
 }

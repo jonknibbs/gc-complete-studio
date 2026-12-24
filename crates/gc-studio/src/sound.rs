@@ -67,6 +67,9 @@ pub fn period(note: &str) -> Result<u16, String> {
         _ => (0, rest.as_str()),
     };
     let octave: i32 = octave.parse().map_err(|_| format!("\"{note}\" isn't a note (C4, F#3, Bb5)"))?;
+    if !(-1..=14).contains(&octave) {
+        return Err(format!("{note} is out of the sound chip's range (about C1 to C7 and beyond)"));
+    }
     let midi = 12 * (octave + 1) + base + shift;
     let hz = 440.0 * 2f64.powf((midi - 69) as f64 / 12.0);
     let n = (CLOCK / (STEPS * hz)).round() + 1.0;
@@ -395,5 +398,6 @@ mod tests {
         assert_eq!(period("C#4"), period("Db4"));
         assert!(period("C4").unwrap() > period("C5").unwrap());
         assert!(period("H4").is_err() && period("C").is_err() && period("C0").is_err());
+        assert!(period("C2147483647").is_err() && period("C-2147483648").is_err());
     }
 }

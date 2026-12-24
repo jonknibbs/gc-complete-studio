@@ -511,7 +511,11 @@ fn names(p: &Project, r: &mut Report) -> Names {
         let mut evs = vec![];
         events_of(&sc.events, "actor.set_animation", &mut evs);
         for e in evs {
-            if let Some(json::Value::Str(a)) = e.get("animation") {
+            // One to skip without (`optional`) needs no number if no sprite has it.
+            let skip = matches!(e.get("optional"), Some(json::Value::Bool(true)));
+            if let Some(json::Value::Str(a)) = e.get("animation")
+                && (!skip || p.sprites.iter().any(|s| s.anims.iter().any(|x| x.name == *a && x.ends())))
+            {
                 anims.insert(a.clone());
             }
         }

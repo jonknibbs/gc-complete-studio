@@ -194,7 +194,7 @@ pub fn decode(data: &[u8]) -> Result<Ase, String> {
                         for _ in 0..n {
                             let b = c.bytes(3)?;
                             if i < 256 {
-                                palette[i] = [b[0] * scale, b[1] * scale, b[2] * scale, 255];
+                                palette[i] = [b[0].saturating_mul(scale), b[1].saturating_mul(scale), b[2].saturating_mul(scale), 255];
                             }
                             i += 1;
                         }

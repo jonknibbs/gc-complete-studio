@@ -56,6 +56,9 @@ pub const KINDS: &[Kind] = &[
     k("actor.set_movement", "Set movement", "Actors"),
     k("actor.launch", "Launch a projectile", "Actors"),
     k("actor.remove", "Remove", "Actors"),
+    k("actor.stop_hits", "Stop hits", "Actors"),
+    k("player.hold", "Hold the player still", "Actors"),
+    k("player.release", "Let the player move", "Actors"),
     k("object.carry", "Give an object", "Objects"),
     k("object.drop", "Put an object down", "Objects"),
     k("object.use", "Use an object", "Objects"),
@@ -133,7 +136,8 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
         "actor.move_to" | "actor.set_position" => json!({ "actor": actor, "x": 100, "y": 80 }),
         "actor.move_by" => json!({ "actor": actor, "dx": 16, "dy": 0 }),
         "actor.face" => json!({ "actor": actor, "direction": "down" }),
-        "actor.show" | "actor.hide" | "actor.release_animation" => json!({ "actor": actor }),
+        "player.hold" | "player.release" => json!({}),
+        "actor.show" | "actor.hide" | "actor.release_animation" | "actor.stop_hits" => json!({ "actor": actor }),
         "actor.remove" => {
             let a = scope.actors.iter().map(|a| a.1.as_str()).find(|a| *a != "$player").unwrap_or("$self");
             json!({ "actor": a })
@@ -283,16 +287,21 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
         }
         "actor.show" => format!("Show {}", actor()),
         "actor.set_animation" => format!(
-            "{} plays {}{}",
+            "{} plays {}{}{}",
             cap(&actor()),
             e["animation"].as_str().unwrap_or("?"),
-            if e["wait"] == true { " and waits for it" } else { "" }
+            if e["wait"] == true { " and waits for it" } else { "" },
+            if e["optional"] == true { ", if it can" } else { "" }
         ),
         "actor.release_animation" => format!("{} goes back to idle and walk", cap(&actor())),
         "actor.wait_signal" => format!("Wait for {}'s signal {}", actor(), e["signal"].as_str().unwrap_or("?")),
         "actor.set_palette" => format!("{}: {}", cap(&actor()), palette_summary(&e["effect"])),
         "actor.hide" => format!("Hide {}", actor()),
+        "actor.stop_hits" => format!("{} hits nothing and can't be hit", cap(&actor())),
+        "player.hold" => "Hold the player still".into(),
+        "player.release" => "Let the player move".into(),
         "actor.remove" => format!("Remove {}", actor()),
+        "actor.set_speed" if !e["speed"].is_number() => format!("{}'s speed: back to its own", cap(&actor())),
         "actor.set_speed" => format!("{}'s speed: {} pixels a tick", cap(&actor()), e["speed"].as_f64().map_or("?".into(), |s| s.to_string())),
         "actor.set_movement" => {
             let mv = e["movement"].as_str().unwrap_or("?");

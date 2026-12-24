@@ -12,7 +12,7 @@
   ],
   "credit": "Drawn for GC COMplete Studio",
   "licence": "CC0-1.0",
-  "revision": 1,
+  "revision": 2,
   "files": {
     "knight.png": "sprites/knight.png",
     "knight.json": "sprites/knight.json"
