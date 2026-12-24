@@ -382,7 +382,8 @@ impl App {
                         Some(View::Scene(id)) => Some(id.as_str()),
                         _ => None,
                     };
-                    meters(ui, u, open, matches!(self.build, Some(Err(_))));
+                    let notice = self.notices.iter().any(|n| matches!(n.tone, Tone::Info | Tone::Done));
+                    meters(ui, u, open, matches!(self.build, Some(Err(_))), notice);
                 }
                 // A passing notice, or else the hint.
                 if self.status_notice(ui) {
@@ -480,7 +481,7 @@ impl App {
 
 /// How full each of the cart's limited spaces is, from the last build that worked: small
 /// bars, each with its figures and what it counts in its tooltip.
-fn meters(ui: &mut Ui, u: &gc_studio::Usage, open: Option<&str>, stale: bool) {
+fn meters(ui: &mut Ui, u: &gc_studio::Usage, open: Option<&str>, stale: bool, notice: bool) {
     let p = theme::palette(ui);
     let kib = |b: usize| format!("{:.1}", b as f64 / 1024.0);
     // The engine is most of Code in every game: the colour warns by the game's own share.
@@ -567,8 +568,8 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, open: Option<&str>, stale: bool) {
         ));
     }
     // Their percentages too when there's room, so neither the hint nor the build's state is
-    // squeezed out.
-    let numbers = ui.available_width() >= 180.0 * meters.len() as f32;
+    // squeezed out, and not beside a notice, whose button they would move.
+    let numbers = !notice && ui.available_width() >= 150.0 * meters.len() as f32;
     // Right to left: the last meter first.
     for (name, full, warn, text, about) in meters.into_iter().rev() {
         let colour = if warn >= 0.9 {

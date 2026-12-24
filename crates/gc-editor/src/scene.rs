@@ -1484,9 +1484,6 @@ fn num(ui: &mut Ui, label: &str, v: i64, range: std::ops::RangeInclusive<i64>) -
     ui.add(DragValue::new(&mut x).range(range)).labelled_by(l).changed().then_some(x)
 }
 
-/// The inspector for the selection, or the scene. Returns Some(message) if the scene was
-/// deleted (the caller goes back to the world view).
-#[allow(clippy::too_many_arguments)]
 /// About how much of each frame the scene takes while it's busy, and folded under it what
 /// takes it, the dearest first (docs/cpu-budget.md).
 fn cpu_cost(ui: &mut Ui, c: &gc_studio::cpu::SceneCost, limit: usize) {
@@ -1507,6 +1504,9 @@ fn cpu_cost(ui: &mut Ui, c: &gc_studio::cpu::SceneCost, limit: usize) {
     });
 }
 
+/// The inspector for the selection, or the scene. Returns Some(message) if the scene was
+/// deleted (the caller goes back to the world view).
+#[allow(clippy::too_many_arguments)]
 fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, path: &str, scene: &Value, sprites: &[Value], st: &mut SceneUi, su: &mut ScriptUi) -> Option<String> {
     let sid = st.scene.clone();
     let at = |actor: Option<&str>| Place { scene: Some(sid.clone()), actor: actor.map(str::to_owned), custom: None };
