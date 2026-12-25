@@ -1605,3 +1605,51 @@ fn a_midi_file_imports_with_the_changes_listed_and_presets_start_sounds() {
     assert!(h.query_by_label("Score").is_none(), "no score for an effect");
     shot(&mut h, "sound-preset");
 }
+
+/// The Noise stave and the drum presets: every drum has a place of its own on the line
+/// however many there are; the drum chosen has a place before it has a note, so a click writes
+/// it (at the note it sounds best on); with two, the height clicked picks which; a letter
+/// writes the drum chosen; and adding an instrument leaves the others' colours alone.
+#[test]
+fn drums_are_written_on_the_noise_stave() {
+    for n in 1..=9 {
+        let mut at: Vec<i32> = (0..n).map(|k| gc_editor::score_ui::drum_place(k, n)).collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{n} drums, lowest first: {at:?}");
+        at.dedup();
+        assert_eq!(at.len(), n, "{n} drums each have a place");
+    }
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "New music");
+    h.get_by_label("Kick drum").click();
+    h.run();
+    h.get_by_label("Write notes").click();
+    h.run();
+    click_score(&mut h, 2, 0, 4, Modifiers::NONE);
+    h.run();
+    assert_eq!(row(&h, 2, 0), "C2 kick", "the drum chosen, at its note");
+    h.get_by_label("Hat drum").click();
+    h.run();
+    // Kick below the line and hat above it now: the height clicked picks.
+    click_score(&mut h, 2, 4, 6, Modifiers::NONE);
+    h.run();
+    assert_eq!(row(&h, 2, 4), "C7 hat");
+    click_score(&mut h, 2, 8, 2, Modifiers::NONE);
+    h.run();
+    assert_eq!(row(&h, 2, 8), "C2 kick");
+    // A letter writes the drum chosen, at the cursor.
+    h.get_by_label("Hat drum").click();
+    h.run();
+    press(&mut h, Modifiers::NONE, &[Key::A]);
+    h.run();
+    assert_eq!(row(&h, 2, 12), "C7 hat", "{:?}", music::channels(&file(&h, "mu_1"))[2]);
+    assert!(h.query_by_label_contains("Writing drums").is_some());
+    shot(&mut h, "score-drums");
+    // All six drums on the stave.
+    for d in ["Snare", "Crash", "Tom", "Perc"] {
+        h.get_by_label(&format!("{d} drum")).click();
+        h.run();
+    }
+    shot(&mut h, "score-six-drums");
+}

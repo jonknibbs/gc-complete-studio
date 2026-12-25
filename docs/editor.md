@@ -642,6 +642,7 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   written at the cursor, as from the piano (one the chip can't play is neither sounded nor
   written). Keys played away from the Music view are dropped.
 - **Drums** (the Instruments panel, for music and for an effect on Noise): Kick, Snare, Hat, Crash, Tom, Perc (`gc_project::music::DRUMS`, `add_drum`: the name, the note it sounds best on and the envelope; a MIDI file's drums are the same ones) add the instrument unless one of that name is there, give music its Noise channel, put the piano on Noise and sound it; the drum's note is dotted on the piano.
+  On the score's noise line the drum chosen has a place before it has a note (`lay`'s `extra`), any number of drums each have their own (`score_ui::drum_place`), a letter writes the drum chosen, and instruments take their colours in the file's order, so adding one doesn't recolour the rest.
 - **Recording** (Record, beside Loop selection): the piano's keys held with the mouse are recorded as a MIDI keyboard's are, and with no MIDI keyboard plugged in the take turns Keyboard as piano on and off again at its end (`rec_kb`, `rec_done`); beside the transport, "Recording on Tone 1" and what to play. Preview plays (it starts if it's off) and
   each key played on the piano, the MIDI keyboard or the keyboard as a piano is written on
   the piano's channel, with the instrument being edited, from the row playing when it was

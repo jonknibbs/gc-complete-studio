@@ -65,6 +65,12 @@ a dot on the piano marks the key the drum sounds best on. If the music already h
 instrument of that name, the button chooses it and leaves it as you shaped it. A sound effect
 has the Drums row while its channel is Noise.
 
+On the score, Noise is one line and each drum has its own height on it, the lowest-sounding
+lowest, named above the line from the top down. While you write notes there, click at a
+drum's height to write that drum, or press any letter to write the drum chosen in
+Instruments. A drum you've just chosen has a height before it has a note, so the first click
+writes it.
+
 ## Sound effects
 
 The plus beside **Sounds** at the left makes a sound effect: a short tune on one channel, which it takes from the music
