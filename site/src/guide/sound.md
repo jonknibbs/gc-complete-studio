@@ -59,7 +59,8 @@ row uses it.
 The Noise channel plays hiss, not notes: an instrument's waveform does nothing there, its
 volume envelope shapes the hit, and the note picks how the noise sounds (a low note is a
 rumble, a high one a thin hiss). **Drums**, under the instruments' names, has six ready made:
-**Kick**, **Snare**, **Hat**, **Crash**, **Tom** and **Perc**. Click one to add it and hear
+**Kick**, **Snare**, **Hat**, **Crash**, **Tom** and **Perc**, shaped after recordings of real
+drums. Click one to add it and hear
 it. The piano and the piano roll go to Noise (music that has no Noise channel gains one), and
 a dot on the piano marks the key the drum sounds best on. If the music already has an
 instrument of that name, the button chooses it and leaves it as you shaped it. A sound effect

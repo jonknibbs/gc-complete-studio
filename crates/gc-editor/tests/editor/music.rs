@@ -1268,6 +1268,16 @@ fn drum_presets_add_noise_instruments() {
     h.run();
     create(&mut h, "New music");
     assert_eq!(music::channels(&file(&h, "mu_1")).len(), 2);
+    // Every preset is a hit: loudest at once, never louder again, silent at its end, on the
+    // piano, no two on one key; the kick is the lowest and the hat the highest.
+    for d in &music::DRUMS {
+        let v = d.volume;
+        assert!(v.len() <= music::ENVELOPE_MAX && v.last() == Some(&0) && v.windows(2).all(|w| w[0] >= w[1]), "{}: {v:?}", d.name);
+        assert!((gc_editor::music_ui::PIANO_LOW..=gc_editor::music_ui::PIANO_HIGH).contains(&d.note));
+        assert_eq!(music::DRUMS.iter().filter(|e| e.note == d.note).count(), 1, "{} has its own key", d.name);
+    }
+    let note = |n: &str| music::drum(n).unwrap().note;
+    assert!(music::DRUMS.iter().all(|d| note("kick") <= d.note && d.note <= note("hat")));
     h.get_by_label("Kick drum").click();
     h.step();
     let v = file(&h, "mu_1");

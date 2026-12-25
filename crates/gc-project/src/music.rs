@@ -477,14 +477,23 @@ pub struct Drum {
     pub volume: &'static [u8],
 }
 
-/// The drum presets (a MIDI file's drums become these too).
+/// The drum presets (a MIDI file's drums become these too). Fitted to recordings of real
+/// drums (an acoustic kit and drum machines, measured, not kept): each volume envelope is the
+/// recordings' median loudness a tick, without dips, until it is 20 dB down; the notes go
+/// from dull to bright much as the recordings do, the kick on the lowest key and the hat on
+/// the highest, spread over the noise channel's range (the snare stays on A4, where the
+/// examples' music has it).
 pub const DRUMS: [Drum; 6] = [
-    Drum { name: "kick", note: 36, volume: &[28, 20, 12, 6, 0] },
-    Drum { name: "snare", note: 69, volume: &[24, 18, 12, 8, 4, 0] },
-    Drum { name: "hat", note: 96, volume: &[14, 6, 0] },
-    Drum { name: "crash", note: 93, volume: &[22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2, 0] },
-    Drum { name: "tom", note: 52, volume: &[22, 16, 10, 4, 0] },
-    Drum { name: "perc", note: 72, volume: &[22, 16, 10, 4, 0] },
+    Drum { name: "kick", note: 36, volume: &[31, 27, 24, 14, 7, 6, 6, 5, 5, 4, 0] },
+    Drum { name: "snare", note: 69, volume: &[28, 24, 13, 10, 7, 5, 4, 4, 0] },
+    Drum { name: "hat", note: 96, volume: &[14, 11, 8, 4, 3, 2, 0] },
+    Drum {
+        name: "crash",
+        note: 79,
+        volume: &[20, 17, 14, 14, 13, 13, 13, 11, 10, 10, 9, 9, 7, 7, 7, 7, 6, 6, 6, 6, 5, 5, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0],
+    },
+    Drum { name: "tom", note: 45, volume: &[26, 23, 19, 15, 11, 11, 11, 10, 9, 8, 7, 7, 6, 6, 6, 6, 5, 5, 5, 5, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 0] },
+    Drum { name: "perc", note: 72, volume: &[22, 21, 13, 12, 8, 7, 5, 5, 0] },
 ];
 
 /// The drum preset an instrument of this name is, if it is one.

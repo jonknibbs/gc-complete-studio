@@ -848,7 +848,7 @@ mod tests {
         opts.set_drum(36, None);
         opts.set_drum(42, Some("crash".into()));
         let i = import_with(&smf, &src, Pick { tone1: None, tone2: None, noise: Some(2) }, &opts);
-        assert_eq!(i.channels[2][0], format!("{} crash", note_name(93)));
+        assert_eq!(i.channels[2][0], format!("{} crash", note_name(79)));
         assert!(i.changes.contains(&"1 drum hit left out (the drum map leaves them out).".to_owned()), "{:?}", i.changes);
         assert!(!i.changes.iter().any(|c| c.contains("at the same time")), "the kick no longer drowns the hat");
         assert!(i.instruments.get("crash").is_some() && i.instruments.get("kick").is_none());
