@@ -34,8 +34,10 @@ tune in music you already have instead of new music: it can replace the channels
 or go on after the end. **Export MIDI...** saves any music or sound effect as a MIDI file for
 other music programs.
 
-**Ticks per row** sets the speed; the editor shows it in beats a minute too. Tick **Loop** to
-play the tune round and round. **Meter** says how the rows make beats and bars (4/4, 3/4, 6/8
+**Tempo** sets the speed in beats a minute: drag it, or click it and type. The console counts
+time in ticks, 60 a second, and a row lasts a whole number of them, so the editor uses the
+nearest tempo the console can play and shows the ticks a row beside it. (A sound effect has
+**Ticks per row** instead.) Tick **Loops in the game** to play the tune round and round. **Meter** says how the rows make beats and bars (4/4, 3/4, 6/8
 and others; a row is always a sixteenth note), and **Key** picks the key signature the score
 writes the notes in. Neither changes how the game plays the music: they're for you, the
 score, the piano roll's lines and the metronome.
@@ -49,8 +51,33 @@ An instrument is the sound of a note:
 - its **volume envelope**: how loud it is on each tick of the note, 0 to 31, the last level
   held for as long as the note lasts. Draw it, or pick a preset.
 
+**Ready-made**, under the instruments' names, has sixteen to start from: Lead, Bass, Synth
+bass, Piano, Organ, Flute, Clarinet, Strings, Brass, Guitar, Harp, Bell, Marimba, Music box,
+Whistle and Accordion. Click one to add it and hear it, then change its waveform or volume
+as you like. If the music already has an instrument of that name, the button chooses it and
+leaves it as it is. The console plays one short waveform a note, so these are in the spirit
+of each instrument, not a recording of it.
+
 Rename an instrument and every row that uses it follows. One can only be deleted once no
 row uses it.
+
+### Drums
+
+The Noise channel plays hiss, not notes: an instrument's waveform does nothing there, its
+volume envelope shapes the hit, and the note picks how the noise sounds (a low note is a
+rumble, a high one a thin hiss). **Drums**, under the instruments' names, has six ready made:
+**Kick**, **Snare**, **Hat**, **Crash**, **Tom** and **Perc**, shaped after recordings of real
+drums. Click one to add it and hear
+it. The piano and the piano roll go to Noise (music that has no Noise channel gains one), and
+a dot on the piano marks the key the drum sounds best on. If the music already has an
+instrument of that name, the button chooses it and leaves it as you shaped it. A sound effect
+has the Drums row while its channel is Noise.
+
+On the score, Noise is one line and each drum has its own height on it, the lowest-sounding
+lowest, named above the line from the top down. While you write notes there, click at a
+drum's height to write that drum, or press any letter to write the drum chosen in
+Instruments. A drum you've just chosen has a height before it has a note, so the first click
+writes it.
 
 ## Sound effects
 
@@ -65,8 +92,10 @@ seconds, and the music is silent while it plays.
 
 ## Preview
 
-**Preview** plays the tune or sound effect through your speakers, as the console will. A ▶
-marks the row playing. The first preview takes a couple of seconds to start. While music
+**Preview** plays the tune or sound effect through your speakers, as the console will, and
+**Space** does the same: press it again to stop. **Shift+Space** plays from the bar the
+cursor is in instead of the start. Beside the buttons the editor says how long the tune is
+and, while it plays, the bar and time it has reached. A ▶ marks the row playing. The first preview takes a couple of seconds to start. While music
 plays, your changes are heard as you make them: change a note, an instrument or the speed and
 the music carries on with the change, a moment later, without stopping.
 
@@ -74,10 +103,10 @@ the music carries on with the change, a moment later, without stopping.
 beside the view switch, choose what Preview plays: a muted channel is silent, and once any channel is soloed only the soloed
 ones play. They aren't saved: the game plays every channel.
 
-**Metronome**, the first of the three buttons beside Preview, clicks on every beat while Preview plays, with a higher click
+**Metronome**, beside Preview, clicks on every beat while Preview plays, with a higher click
 on the first beat of each bar. Only you hear it: the game doesn't.
 
-**Loop selection** (the arrows going round) makes Preview play part of the tune over and over, which helps while you
+**Loop selection** makes Preview play part of the tune over and over, which helps while you
 work on a few bars. Select notes on the score or in the piano roll (click one, Shift-click
 another) and Preview repeats from the first to the end of the last. With nothing selected it
 repeats the bar the cursor is in. The rows it repeats are shaded. While it plays, add, change
@@ -88,7 +117,8 @@ the loop moves to them.
 ## The piano
 
 The piano under the rows plays the instrument you're editing, at once, for as long as you
-hold a key down. Choose the channel it plays on beside it (on Noise, a key picks how the
+hold a key down. Click a channel's name beside the view switch to choose the channel it
+plays on, which is also the one the piano roll edits (on Noise, a key picks how the
 noise sounds, not a pitch). While Preview plays, the keys being played light up in each
 channel's colour, and what you play sounds along with the music.
 
@@ -103,12 +133,17 @@ row A S D F G H J K L ; is the white keys and W E T Y U O P the black ones (the 
 which letter plays which key). **Z** and **X** go down and up an octave. It's off at first,
 because while it's on the letters play notes instead of writing them by name on the score.
 
-**Record** (the dot), beside Loop selection, writes what you play in time with the music. Preview
+**Record**, beside Loop selection, writes what you play in time with the music. Preview
 starts, and each key you play goes on the piano's channel with the instrument you're
 editing, from the row playing when you press it to the row playing when you let go. Notes
 start and end on the piano roll's **Snap to**, so pick Half beats or Beats to tidy your
 timing. With Loop on, play over the tune as it goes round. Turn Record off, or stop Preview,
 when you're done: the whole take is one undo.
+
+You don't need a MIDI keyboard to record. Hold the piano's keys with the mouse, or play the
+computer's keyboard: with no MIDI keyboard plugged in, Record turns **Keyboard as piano** on
+for the take and off again when it ends. While you record, the editor says beside Preview
+which channel the notes are going on.
 
 ## The piano roll
 
@@ -146,7 +181,7 @@ follows the row playing.
 
 ### Writing notes
 
-Click the score to put the cursor there, then press **N** (or **Write notes**):
+Click **Write notes** (or click the score and press **N**):
 
 - **A** to **G** write that note at the cursor, in the octave closest to the note before, and
   move the cursor on. **0** writes a rest.

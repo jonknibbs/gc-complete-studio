@@ -153,6 +153,9 @@ pub struct MusicUi {
     pub recording: bool,
     /// Recording has seen Preview start, so its stopping ends the take.
     rec_live: bool,
+    /// The take turned Keyboard as piano on (no MIDI keyboard was plugged in): its end turns
+    /// it off again.
+    rec_kb: bool,
     /// Counts takes: each is one undo step.
     rec_take: u32,
     /// The key sounding in the take and the row it started on (a channel plays one note).
@@ -206,6 +209,8 @@ pub struct MusicUi {
     pub score_geom: Option<crate::score_ui::Geom>,
     /// A note being dragged on the score.
     pub(crate) score_drag: Option<crate::score_ui::ScoreDrag>,
+    /// The score's widget, as drawn last: Space plays while it has the keyboard.
+    pub(crate) score_id: Option<egui::Id>,
 }
 
 /// The views of the rows.
@@ -327,6 +332,7 @@ impl MusicUi {
             looping: false,
             recording: false,
             rec_live: false,
+            rec_kb: false,
             rec_take: 0,
             rec_open: None,
             rec_row: None,
@@ -357,6 +363,7 @@ impl MusicUi {
             score_seen_cursor: None,
             score_geom: None,
             score_drag: None,
+            score_id: None,
         }
     }
 
@@ -370,6 +377,14 @@ impl MusicUi {
         let a = snap_round(s as i64, g).max(0);
         let b = snap_round((s + len) as i64, g).max(a + g as i64);
         self.recorded.push((a as usize, (b - a) as usize, key));
+    }
+
+    /// The take is over: Keyboard as piano goes back off if the take turned it on.
+    fn rec_done(&mut self) {
+        self.recording = false;
+        if std::mem::take(&mut self.rec_kb) {
+            self.kb_piano = false;
+        }
     }
 
     /// The channels Preview leaves silent: those muted, and with any soloed, the others.
@@ -402,6 +417,53 @@ fn pick_wav() -> Option<Result<(String, Vec<u8>), String>> {
 /// The width of Preview, and of Stop in its place.
 const TRANSPORT_WIDTH: f32 = 92.0;
 
+/// Seconds as the transport shows them: `0:08`.
+fn clock(secs: f64) -> String {
+    let s = secs.round() as u64;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+/// Where Preview is and how long the file lasts: `Bar 2 of 4 · 0:03 / 0:08` while music
+/// plays row `playing`, `4 bars · 0:08` when it doesn't; an effect, short and without bars,
+/// in rows and tenths of a second.
+pub fn position(v: &Value, is_music: bool, playing: Option<usize>) -> String {
+    let rows = music::row_count(v);
+    let per_row = v["ticksPerRow"].as_i64().unwrap_or(6).max(1) as f64 / 60.0;
+    let total = rows as f64 * per_row;
+    if !is_music {
+        return match playing {
+            Some(r) => format!("Row {} of {rows} · {:.1} s", (r + 1).min(rows), total),
+            None => format!("{rows} {} · {:.1} s", if rows == 1 { "row" } else { "rows" }, total),
+        };
+    }
+    let bar = crate::score::Meter::of(v).bar().max(1);
+    let bars = rows.div_ceil(bar).max(1);
+    match playing {
+        Some(r) => format!("Bar {} of {bars} · {} / {}", (r / bar + 1).min(bars), clock(r as f64 * per_row), clock(total)),
+        None => format!("{bars} {} · {}", if bars == 1 { "bar" } else { "bars" }, clock(total)),
+    }
+}
+
+/// Space (play or stop) and Shift+Space (play from the cursor's bar), unless something else
+/// has the keyboard: a field being typed in, a button reached with Tab, a menu or a dialog.
+/// The score may have it. Gives whether Shift was held.
+fn space_pressed(ui: &mut Ui, st: &MusicUi) -> Option<bool> {
+    let ctx = ui.ctx().clone();
+    let focused = ctx.memory(|m| m.focused());
+    if egui::Popup::is_any_open(&ctx) || ctx.memory(|m| m.top_modal_layer()).is_some() || focused.is_some_and(|f| Some(f) != st.score_id) {
+        return None;
+    }
+    ui.input_mut(|i| {
+        if i.consume_key(egui::Modifiers::SHIFT, Key::Space) {
+            Some(true)
+        } else if i.consume_key(egui::Modifiers::NONE, Key::Space) {
+            Some(false)
+        } else {
+            None
+        }
+    })
+}
+
 /// The view of one music or sound effect file.
 pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewState, midi: &mut MidiIn) -> Option<Action> {
     let p = h.present.clone();
@@ -421,16 +483,45 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
         if nr.changed() {
             edit(h, &id, Some(&format!("music:{id}:name")), |v| v["name"] = name.clone().into());
         }
+        export_and_delete(ui, h, st, &id, &v, &name, is_music, &mut action);
+    });
+    if matches!(action, Some(Action::Deleted(_))) {
+        return action;
+    }
+    let playing = match preview {
+        PreviewState::Playing(r) => r,
+        _ => None,
+    };
+    // From the start, or the rows Loop selection repeats.
+    let from_start = |st: &MusicUi| match st.loop_range(&v).filter(|_| is_music) {
+        Some((a, b)) => Action::Preview(a, Some(b)),
+        None => Action::Preview(0, None),
+    };
+    // The transport, on a row of its own.
+    ui.horizontal(|ui| {
+        // Space plays and stops; with Shift, from the bar the cursor is in.
+        if let Some(shift) = space_pressed(ui, st) {
+            action = Some(if preview != PreviewState::Off {
+                Action::Stop
+            } else if shift && is_music {
+                let bar = crate::score::Meter::of(&v).bar().max(1);
+                let from = st.cursor.1 / bar * bar;
+                Action::Preview(if from < music::row_count(&v) { from } else { 0 }, None)
+            } else {
+                from_start(st)
+            });
+        }
         // Preview and Stop: one width, so the buttons after them stay where they are.
         let transport = |ui: &mut Ui, glyph: &str, text: &str| crate::theme::icon_text_wide(ui, glyph, text, TRANSPORT_WIDTH);
         match preview {
             PreviewState::Off => {
-                let tip = if is_music { "Hear it as the game will play it (it loops)" } else { "Hear it as the game will play it" };
+                let tip = if is_music {
+                    "Hear it as the game will play it, from the start (Space). Shift+Space plays from the bar the cursor is in"
+                } else {
+                    "Hear it as the game will play it (Space)"
+                };
                 if crate::theme::hint(transport(ui, crate::icons::PLAY, "Preview"), tip).on_hover_text(tip).clicked() {
-                    action = Some(match st.loop_range(&v).filter(|_| is_music) {
-                        Some((a, b)) => Action::Preview(a, Some(b)),
-                        None => Action::Preview(0, None),
-                    });
+                    action = Some(from_start(st));
                 }
             }
             PreviewState::Starting(_) => {
@@ -439,14 +530,14 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
                 }
             }
             PreviewState::Playing(_) => {
-                let tip = "Playing: your changes are heard as you make them";
+                let tip = "Playing: your changes are heard as you make them (Space stops)";
                 if crate::theme::hint(transport(ui, crate::icons::STOP, "Stop"), tip).on_hover_text(tip).clicked() {
                     action = Some(Action::Stop);
                 }
             }
         }
         if is_music {
-            use crate::theme::icon_toggle;
+            use crate::theme::icon_text_toggle as icon_toggle;
             if icon_toggle(ui, st.metronome, crate::icons::METRONOME, "Metronome", "Metronome: Preview clicks on every beat, higher on a bar's first (in the editor only: the game doesn't)").clicked() {
                 st.metronome = !st.metronome;
             }
@@ -454,48 +545,49 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
                 st.looping = !st.looping;
                 st.restart = true;
             }
-            let rec = icon_toggle(ui, st.recording, crate::icons::RECORD, "Record", "Record: Preview plays, and what you play on a MIDI keyboard (or the keyboard as piano) is written on the piano's channel as you play it, snapped as the piano roll's Snap to says. Click again or Stop to end the take; Undo takes it all back");
+            let rec = icon_toggle(ui, st.recording, crate::icons::RECORD, "Record", "Record: Preview plays, and what you play on the piano below (with the mouse, a MIDI keyboard, or the computer's keys: A S D F... are the white keys) is written on the channel chosen as you play it, snapped as the piano roll's Snap to says. Click again or Stop to end the take; Undo takes it all back");
             if rec.clicked() {
                 st.recording = !st.recording;
                 if st.recording {
                     (st.rec_take, st.rec_live, st.rec_open, st.rec_row) = (st.rec_take + 1, false, None, None);
+                    // With no MIDI keyboard, the computer's keys play for the take.
+                    if !st.kb_piano && midi.connected().is_none() {
+                        (st.kb_piano, st.rec_kb) = (true, true);
+                    }
                     if preview == PreviewState::Off {
                         action = Some(match st.loop_range(&v) {
                             Some((a, b)) => Action::Preview(a, Some(b)),
                             None => Action::Preview(0, None),
                         });
                     }
-                } else if let Some(r) = st.rec_row {
-                    let end = st.looped.map_or(music::row_count(&v), |l| l.1);
-                    st.rec_close(r, end, &crate::score::Meter::of(&v));
+                } else {
+                    if let Some(r) = st.rec_row {
+                        let end = st.looped.map_or(music::row_count(&v), |l| l.1);
+                        st.rec_close(r, end, &crate::score::Meter::of(&v));
+                    }
+                    st.rec_done();
                 }
             }
         }
-        if ui.button("Export MIDI...").on_hover_text("A MIDI file of it, for other music programs").clicked()
-            && let Some(path) = rfd::FileDialog::new().set_title("Export MIDI").add_filter("MIDI", &["mid"]).set_file_name(format!("{name}.mid")).save_file()
-            && let Err(e) = std::fs::write(&path, crate::midi::export(&v))
-        {
-            st.problem = Some(format!("Couldn't write {}: {e}", path.display()));
-        }
-        if crate::theme::danger(ui, if is_music { "Delete music" } else { "Delete sound" }).clicked() {
-            match music::delete(&h.present, &id) {
-                Ok(next) => {
-                    h.apply(next, None);
-                    action = Some(Action::Deleted(format!("{name} deleted.")));
-                }
-                Err(e) => st.problem = Some(e),
+        ui.separator();
+        // Starting the console, then where it is: at the end of the row, so nothing moves.
+        match preview {
+            PreviewState::Starting(f) => {
+                ui.add(egui::ProgressBar::new(f).text("Starting the console...").desired_width(160.0));
             }
-        }
-        // Starting the console: at the end of the row, so nothing before it moves.
-        if let PreviewState::Starting(f) = preview {
-            ui.add(egui::ProgressBar::new(f).text("Starting the console...").desired_width(160.0));
+            _ => {
+                let text = RichText::new(position(&v, is_music, playing));
+                ui.label(if playing.is_some() { text.strong() } else { text.weak() }).on_hover_text("Where Preview is, and how long it lasts");
+                // Recording: what to do, where it shows.
+                if st.recording && is_music {
+                    let how = if st.kb_piano { "play the piano below, or A S D F G H J on the keyboard" } else { "play the piano below, or your MIDI keyboard" };
+                    ui.colored_label(ui.visuals().error_fg_color, format!("Recording on {}: {how}", CHANNEL_NAMES[st.piano_ch.min(2)]));
+                }
+            }
         }
     });
     if let Some(e) = &st.problem {
         ui.colored_label(ui.visuals().error_fg_color, e);
-    }
-    if matches!(action, Some(Action::Deleted(_))) {
-        return action;
     }
 
     // A recording.
@@ -528,14 +620,10 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
     }
 
     settings(ui, h, st, &id, &v, is_music);
-    let noise = !is_music && v["channel"].as_i64() == Some(2);
+    let noise = if is_music { st.piano_ch == 2 } else { v["channel"].as_i64() == Some(2) };
     egui::Panel::right(egui::Id::unique(("music-instruments", &id))).resizable(false).exact_size(360.0).show(ui, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| instruments(ui, h, st, &id, &v, noise));
     });
-    let playing = match preview {
-        PreviewState::Playing(r) => r,
-        _ => None,
-    };
     // The take: it goes live when Preview starts, and ends when Preview stops (a key still
     // held ends at the last row seen).
     if st.recording {
@@ -545,7 +633,7 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
                     let end = st.looped.map_or(music::row_count(&v), |l| l.1);
                     st.rec_close(r, end, &crate::score::Meter::of(&v));
                 }
-                st.recording = false;
+                st.rec_done();
             }
             PreviewState::Starting(_) | PreviewState::Playing(_) => st.rec_live = true,
             PreviewState::Off => {}
@@ -576,7 +664,15 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
         if is_music {
             ui.separator();
             for (c, n) in CHANNEL_NAMES.iter().enumerate().take(music::channels(&v).len().min(3)) {
-                ui.label(*n);
+                // Its name chooses it: the channel the piano plays and the piano roll edits.
+                let on = st.piano_ch == c;
+                let text = if on { RichText::new(*n) } else { RichText::new(*n).color(CHANNEL_COLOURS[c]) };
+                let tip = format!("Work on {n}: the piano plays it, the piano roll edits it and Record writes on it");
+                let chip = ui.add(egui::Button::selectable(on, text));
+                chip.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, format!("Work on {n}")));
+                if crate::theme::hint(chip, &tip).on_hover_text(&tip).clicked() {
+                    st.piano_ch = c;
+                }
                 let m = crate::theme::icon_toggle(ui, st.mute[c], if st.mute[c] { crate::icons::MUTE } else { crate::icons::SPEAKER }, &format!("Mute {n}"), &format!("Mute {n}: Preview leaves this channel silent"));
                 if m.clicked() {
                     st.mute[c] = !st.mute[c];
@@ -620,19 +716,66 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
     action
 }
 
+/// Export MIDI and Delete, beside the name (away from Preview).
+#[allow(clippy::too_many_arguments)]
+fn export_and_delete(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, name: &str, is_music: bool, action: &mut Option<Action>) {
+    if ui.button("Export MIDI...").on_hover_text("A MIDI file of it, for other music programs").clicked()
+        && let Some(path) = rfd::FileDialog::new().set_title("Export MIDI").add_filter("MIDI", &["mid"]).set_file_name(format!("{name}.mid")).save_file()
+        && let Err(e) = std::fs::write(&path, crate::midi::export(v))
+    {
+        st.problem = Some(format!("Couldn't write {}: {e}", path.display()));
+    }
+    if crate::theme::danger(ui, if is_music { "Delete music" } else { "Delete sound" }).clicked() {
+        match music::delete(&h.present, id) {
+            Ok(next) => {
+                h.apply(next, None);
+                *action = Some(Action::Deleted(format!("{name} deleted.")));
+            }
+            Err(e) => st.problem = Some(e),
+        }
+    }
+}
+
 fn settings(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, is_music: bool) {
     ui.horizontal_wrapped(|ui| {
-        let l = ui.label("Ticks per row").id;
-        let mut t = v["ticksPerRow"].as_i64().unwrap_or(6);
-        if ui.add(egui::DragValue::new(&mut t).range(1..=255)).labelled_by(l).on_hover_text("A tick is 1/60 of a second").changed() {
-            edit(h, id, Some(&format!("music:{id}:ticks")), |v| v["ticksPerRow"] = t.into());
-        }
+        let mut t = v["ticksPerRow"].as_i64().unwrap_or(6).clamp(1, 255);
         let meter = crate::score::Meter::of(v);
-        ui.weak(format!("{} ms a row; {:.0} beats a minute at {} rows a beat", t * 1000 / 60, 3600.0 / (t as f64 * meter.beat() as f64), meter.beat()));
+        if is_music {
+            // The tempo, in beats a minute: the file keeps ticks (1/60 s) a row, so tempos go
+            // in steps, and the one nearest to what's typed is used. Dragged right it's faster
+            // (fewer ticks), so the value dragged is the ticks, negative.
+            let beat = meter.beat().max(1) as f64;
+            let l = ui.label("Tempo").id;
+            let mut x = -t;
+            let tip = format!(
+                "How fast it plays, in beats a minute. Drag it, or click it and type. The console counts time in ticks, 60 a second, and a row lasts a whole number of them, so the nearest tempo it can play is used. Now: {t} ticks a row ({} ms), {} rows a beat",
+                t * 1000 / 60,
+                meter.beat()
+            );
+            let drag = egui::DragValue::new(&mut x)
+                .range(-255..=-1)
+                .speed(0.05)
+                .custom_formatter(move |x, _| format!("{:.0} BPM", 3600.0 / (-x).max(1.0) / beat))
+                .custom_parser(move |s| {
+                    let bpm: f64 = s.trim().trim_end_matches(|c: char| c.is_alphabetic() || c == ' ').parse().ok()?;
+                    (bpm > 0.0).then(|| -(3600.0 / (bpm * beat)).round().clamp(1.0, 255.0))
+                });
+            if ui.add(drag).labelled_by(l).on_hover_text(tip).changed() {
+                t = -x;
+                edit(h, id, Some(&format!("music:{id}:ticks")), |v| v["ticksPerRow"] = t.into());
+            }
+            ui.weak(format!("{t} ticks a row")).on_hover_text("A tick is 1/60 of a second: the fewer a row, the faster");
+        } else {
+            let l = ui.label("Ticks per row").id;
+            if ui.add(egui::DragValue::new(&mut t).range(1..=255)).labelled_by(l).on_hover_text("How long a row lasts. A tick is 1/60 of a second").changed() {
+                edit(h, id, Some(&format!("music:{id}:ticks")), |v| v["ticksPerRow"] = t.into());
+            }
+            ui.weak(format!("{} ms a row", t * 1000 / 60));
+        }
         ui.separator();
         if is_music {
             let mut lp = v["loop"].as_bool().unwrap_or(true);
-            if ui.checkbox(&mut lp, "Loop").on_hover_text("Play round and round, or stop after the last row").changed() {
+            if ui.checkbox(&mut lp, "Loops in the game").on_hover_text("In the game it plays round and round; off, it stops after the last row. (Loop selection, beside Preview, is for hearing a part of it over and over here)").changed() {
                 edit(h, id, None, |v| v["loop"] = lp.into());
             }
             // The meter and key: how the score, the roll's lines and the metronome count the
@@ -893,10 +1036,78 @@ fn instruments(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Val
             }
         }
     });
+    let is_music = music::is_music(v);
+    // Ready-made instruments, for the tone channels (not while working on Noise).
+    if !noise {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.y = 3.0;
+            ui.weak("Ready-made").on_hover_text("Instruments to start from: click one to add it and hear it, then shape it as you like");
+            for voice in &music::VOICES {
+                let label = match voice.name {
+                    "synthbass" => "Synth bass".to_owned(),
+                    "musicbox" => "Music box".to_owned(),
+                    n => format!("{}{}", n[..1].to_uppercase(), &n[1..]),
+                };
+                let tip = format!("{label}: {}. Adds it (or chooses it, if it's here already) and plays it", voice.about.to_lowercase());
+                let b = ui.small_button(&label);
+                b.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{label} instrument")));
+                if crate::theme::hint(b, &tip).on_hover_text(&tip).clicked() {
+                    commit_rename(h, st, id);
+                    edit(h, id, None, |v| music::add_voice(v, voice));
+                    st.inst = Some(voice.name.to_owned());
+                    st.rename = None;
+                    if is_music && st.piano_ch == 2 {
+                        st.piano_ch = 0;
+                    }
+                    if let Some(f) = music::find(&h.present, id) {
+                        let now = ui.input(|i| i.time);
+                        sound_key(st, &f.value, voice.note, now);
+                        st.release_at = Some(now + 0.5);
+                    }
+                }
+            }
+        });
+    }
+    // Drums, for the noise channel: music always (it gains the channel), an effect on Noise.
+    if is_music || noise {
+        ui.horizontal_wrapped(|ui| {
+            ui.weak("Drums").on_hover_text("Ready-made instruments for the Noise channel");
+            for d in &music::DRUMS {
+                let label = format!("{}{}", d.name[..1].to_uppercase(), &d.name[1..]);
+                let tip = format!(
+                    "Add the {} (or choose it, if it's here already) and hear it. It sounds best around {}, the key marked on the piano{}",
+                    d.name,
+                    note_name(d.note),
+                    if is_music { "; the piano and the piano roll go to Noise, which the music gains if it has none" } else { "" }
+                );
+                let b = ui.small_button(&label);
+                b.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{label} drum")));
+                if crate::theme::hint(b, &tip).on_hover_text(&tip).clicked() {
+                    commit_rename(h, st, id);
+                    edit(h, id, None, |v| music::add_drum(v, d));
+                    st.inst = Some(d.name.to_owned());
+                    st.rename = None;
+                    if is_music {
+                        st.piano_ch = 2;
+                    }
+                    // Heard at once, as it is in the file now (one already there keeps its own shape).
+                    if let Some(f) = music::find(&h.present, id) {
+                        let now = ui.input(|i| i.time);
+                        sound_key(st, &f.value, d.note, now);
+                        st.release_at = Some(now + MIN_NOTE);
+                    }
+                }
+            }
+        });
+    }
     let Some(inst) = st.inst.clone() else {
         ui.weak("No instruments yet: a note needs one.");
         return;
     };
+    if !ids.contains(&inst) {
+        ui.ctx().request_repaint(); // a drum added this frame: drawn from the next
+        return;
+    }
     ui.separator();
 
     // Its name: used when the field is left, renaming the rows that name it too.
@@ -1218,6 +1429,12 @@ fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Opti
         if *m % 12 == 0 {
             painter.text(r.center_bottom() - vec2(0.0, 4.0), egui::Align2::CENTER_BOTTOM, &name, egui::FontId::proportional(9.0), Color32::from_gray(80));
         }
+        // On Noise, the key a drum sounds best on.
+        if st.piano_ch == 2
+            && inst.as_deref().and_then(music::drum).is_some_and(|d| d.note == *m)
+        {
+            painter.circle_filled(Pos2::new(r.center().x, r.bottom() - 22.0), 3.0, CHANNEL_COLOURS[2]);
+        }
         // The computer's key that plays it.
         if st.kb_piano
             && let Some(k) = (*m as usize).checked_sub(kb_base(st.kb_octave) as usize).and_then(|i| KB_KEYS.get(i))
@@ -1291,10 +1508,20 @@ fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Opti
         (Some(m), _) => {
             start(st, m);
             st.release_at = None;
+            // Recording: a key pressed with the mouse is written as a MIDI key is.
+            if let Some(r) = rec {
+                st.rec_close(r, rec_end, &meter);
+                st.rec_open = Some((m, r));
+            }
         }
         (None, Some(h)) if st.release_at.is_none() && !st.midi_down.contains(&h) => {
             st.release_at = Some(st.pressed_at + MIN_NOTE);
             let_go = true;
+            if let Some(r) = rec
+                && st.rec_open.is_some_and(|o| o.0 == h)
+            {
+                st.rec_close(r, rec_end, &meter);
+            }
         }
         _ => {}
     }
@@ -1328,9 +1555,12 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
     let chans = music::channels(v);
     let ch = if is_music { st.piano_ch.min(chans.len().saturating_sub(1)) } else { 0 };
     ui.horizontal_wrapped(|ui| {
-        ui.weak(format!("Editing {} (choose the channel beside the piano).", if is_music { CHANNEL_NAMES[ch] } else { "the effect" }));
+        if is_music {
+            ui.weak(format!("Editing {}: click a channel's name above for another.", CHANNEL_NAMES[ch]));
+        }
         let l = ui.label("New notes last").id;
         ui.add(egui::DragValue::new(&mut st.roll_len).range(1..=64).suffix(" rows")).labelled_by(l);
+        crate::theme::keep_together(ui, 190.0); // the separator, Snap to and its menu
         ui.separator();
         let l = ui.label("Snap to").id;
         egui::ComboBox::from_id_salt(("roll-snap", id))
@@ -1343,6 +1573,9 @@ fn roll_view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value
             .response
             .labelled_by(l)
             .on_hover_text("Where notes start and end when you add, move or lengthen them");
+        // The zoom's three stay on one line, and on the view: a group that doesn't fit would
+        // run under the Instruments panel, and widen the roll under it too.
+        crate::theme::keep_together(ui, 140.0);
         ui.separator();
         ui.horizontal(|ui| {
             if crate::theme::icon_button_tip(ui, crate::icons::ZOOM_OUT, "Zoom out", "Zoom out: narrower (Ctrl and the mouse wheel)").clicked() {

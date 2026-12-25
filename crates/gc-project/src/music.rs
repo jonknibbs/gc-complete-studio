@@ -469,6 +469,113 @@ pub fn add_instrument(v: &mut Value) -> String {
     name
 }
 
+/// A ready-made instrument for the tone channels: its name, what it's like, its waveform as
+/// the strength of each harmonic (the first is the note itself; `voice_wave` adds them up),
+/// its volume envelope, and a note that shows it off.
+pub struct Voice {
+    pub name: &'static str,
+    pub about: &'static str,
+    pub harmonics: &'static [(u8, f32)],
+    pub volume: &'static [u8],
+    pub note: u8,
+}
+
+/// The ready-made instruments. The waveforms follow what each instrument's sound is made of
+/// (a flute nearly a pure tone, a clarinet the odd harmonics, brass and strings all of them,
+/// bells and bars a few far apart), as far as 32 steps of 16 levels can; the envelopes are
+/// struck (falling to silence), blown or bowed (rising, then held).
+pub const VOICES: [Voice; 16] = [
+    Voice { name: "lead", about: "A bright square lead, for a tune", harmonics: &[(1, 1.0), (3, 0.33), (5, 0.2), (7, 0.14), (9, 0.11)], volume: &[26, 22, 18, 15, 12, 10, 8], note: 72 },
+    Voice { name: "bass", about: "A round, steady bass", harmonics: &[(1, 1.0), (3, 0.11), (5, 0.04)], volume: &[26], note: 48 },
+    Voice { name: "synthbass", about: "A punchy bass that drops away", harmonics: &[(1, 1.0), (2, 0.5), (3, 0.33), (4, 0.25), (5, 0.2), (6, 0.17)], volume: &[30, 28, 24, 20, 17, 15, 14], note: 48 },
+    Voice { name: "piano", about: "Struck, then dying away", harmonics: &[(1, 1.0), (2, 0.5), (3, 0.3), (4, 0.15), (5, 0.08)], volume: &[30, 26, 22, 19, 16, 14, 12, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0], note: 72 },
+    Voice { name: "organ", about: "Full and steady, for as long as the note", harmonics: &[(1, 1.0), (2, 0.6), (4, 0.4), (8, 0.2)], volume: &[22], note: 72 },
+    Voice { name: "flute", about: "Soft and pure, breathed in", harmonics: &[(1, 1.0), (2, 0.15), (3, 0.05)], volume: &[10, 16, 20, 22, 22, 21, 20], note: 84 },
+    Voice { name: "clarinet", about: "Hollow and woody", harmonics: &[(1, 1.0), (3, 0.5), (5, 0.25), (7, 0.1)], volume: &[14, 20, 22], note: 72 },
+    Voice { name: "strings", about: "Bowed: swells in slowly", harmonics: &[(1, 1.0), (2, 0.5), (3, 0.33), (4, 0.25), (5, 0.2), (6, 0.16), (7, 0.12)], volume: &[6, 10, 14, 17, 19, 20, 21, 22], note: 72 },
+    Voice { name: "brass", about: "Bold, with a hard start", harmonics: &[(1, 1.0), (2, 0.8), (3, 0.6), (4, 0.4), (5, 0.25), (6, 0.15)], volume: &[16, 24, 28, 26, 24, 22], note: 67 },
+    Voice { name: "guitar", about: "Plucked, bright at first", harmonics: &[(1, 1.0), (2, 0.7), (3, 0.5), (4, 0.3), (5, 0.2), (6, 0.1)], volume: &[30, 24, 18, 14, 10, 8, 6, 4, 3, 2, 1, 0], note: 64 },
+    Voice { name: "harp", about: "Plucked and gentle", harmonics: &[(1, 1.0), (2, 0.25), (3, 0.11)], volume: &[28, 22, 17, 13, 10, 8, 6, 5, 4, 3, 2, 1, 0], note: 76 },
+    Voice { name: "bell", about: "Rings on after it's struck", harmonics: &[(1, 1.0), (4, 0.6), (6, 0.4), (9, 0.2)], volume: &[30, 24, 20, 17, 14, 12, 10, 8, 7, 6, 5, 4, 3, 2, 1, 0], note: 84 },
+    Voice { name: "marimba", about: "A wooden bar: short and round", harmonics: &[(1, 1.0), (4, 0.4)], volume: &[30, 20, 12, 6, 2, 0], note: 72 },
+    Voice { name: "musicbox", about: "Tiny and tinkling", harmonics: &[(1, 1.0), (3, 0.3), (6, 0.2)], volume: &[28, 20, 14, 10, 7, 5, 3, 2, 1, 0], note: 88 },
+    Voice { name: "whistle", about: "A pure, steady tone", harmonics: &[(1, 1.0)], volume: &[20], note: 84 },
+    Voice { name: "accordion", about: "Reedy and buzzing", harmonics: &[(1, 1.0), (2, 0.9), (3, 0.8), (4, 0.7), (5, 0.6), (6, 0.5), (7, 0.4), (8, 0.3)], volume: &[12, 18, 22, 22], note: 67 },
+];
+
+/// The ready-made instrument an instrument of this name is, if it is one.
+pub fn voice(name: &str) -> Option<&'static Voice> {
+    VOICES.iter().find(|v| v.name == name)
+}
+
+/// A ready-made instrument's waveform: its harmonics added up, as loud as the steps allow.
+pub fn voice_wave(voice: &Voice) -> Vec<i8> {
+    let at = |k: usize| -> f64 {
+        let t = (k as f64 + 0.5) / WAVE_STEPS as f64;
+        voice.harmonics.iter().map(|&(n, a)| a as f64 * (2.0 * std::f64::consts::PI * n as f64 * t).sin()).sum()
+    };
+    let raw: Vec<f64> = (0..WAVE_STEPS).map(at).collect();
+    let peak = raw.iter().fold(0.0f64, |m, x| m.max(x.abs())).max(1e-9);
+    raw.iter().map(|x| ((x / peak * 7.5 - 0.5).round() as i64).clamp(WAVE_MIN as i64, WAVE_MAX as i64) as i8).collect()
+}
+
+/// Add ready-made instrument `voice`, named after it, unless the file has one of that name
+/// already (it is kept as it is).
+pub fn add_voice(v: &mut Value, voice: &Voice) {
+    if !v["instruments"].is_object() {
+        v["instruments"] = json!({});
+    }
+    if v["instruments"].get(voice.name).is_none() {
+        v["instruments"][voice.name] = json!({ "wave": voice_wave(voice), "volume": voice.volume });
+    }
+}
+
+/// A drum for the noise channel: its instrument's name, the note it sounds best on (on Noise
+/// a note picks how the noise sounds, not a pitch) and its volume envelope.
+pub struct Drum {
+    pub name: &'static str,
+    pub note: u8,
+    pub volume: &'static [u8],
+}
+
+/// The drum presets (a MIDI file's drums become these too). Fitted to recordings of real
+/// drums (an acoustic kit and drum machines, measured, not kept): each volume envelope is the
+/// recordings' median loudness a tick, without dips, until it is 20 dB down; the notes go
+/// from dull to bright much as the recordings do, the kick on the lowest key and the hat on
+/// the highest, spread over the noise channel's range (the snare stays on A4, where the
+/// examples' music has it).
+pub const DRUMS: [Drum; 6] = [
+    Drum { name: "kick", note: 36, volume: &[31, 27, 24, 14, 7, 6, 6, 5, 5, 4, 0] },
+    Drum { name: "snare", note: 69, volume: &[28, 24, 13, 10, 7, 5, 4, 4, 0] },
+    Drum { name: "hat", note: 96, volume: &[14, 11, 8, 4, 3, 2, 0] },
+    Drum {
+        name: "crash",
+        note: 79,
+        volume: &[20, 17, 14, 14, 13, 13, 13, 11, 10, 10, 9, 9, 7, 7, 7, 7, 6, 6, 6, 6, 5, 5, 4, 4, 4, 4, 3, 3, 3, 3, 3, 3, 3, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0],
+    },
+    Drum { name: "tom", note: 45, volume: &[26, 23, 19, 15, 11, 11, 11, 10, 9, 8, 7, 7, 6, 6, 6, 6, 5, 5, 5, 5, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 0] },
+    Drum { name: "perc", note: 72, volume: &[22, 21, 13, 12, 8, 7, 5, 5, 0] },
+];
+
+/// The drum preset an instrument of this name is, if it is one.
+pub fn drum(name: &str) -> Option<&'static Drum> {
+    DRUMS.iter().find(|d| d.name == name)
+}
+
+/// Add drum preset `d` as an instrument named after it, unless the file has one of that
+/// name already (it is kept as it is); music without a noise channel gains one.
+pub fn add_drum(v: &mut Value, d: &Drum) {
+    if !v["instruments"].is_object() {
+        v["instruments"] = json!({});
+    }
+    if v["instruments"].get(d.name).is_none() {
+        v["instruments"][d.name] = json!({ "wave": preset("Square"), "volume": d.volume });
+    }
+    while is_music(v) && channels(v).len() < CHANNELS {
+        add_channel(v);
+    }
+}
+
 /// Rename an instrument, and the rows that use it, keeping its place in the list.
 pub fn rename_instrument(v: &mut Value, old: &str, new: &str) -> Result<(), String> {
     if old == new {

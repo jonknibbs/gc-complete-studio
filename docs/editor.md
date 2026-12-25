@@ -568,8 +568,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   instrument), `C4` (the channel's last instrument), `off`, or `-` to hold. Mistakes turn
   red, with the compiler's message above the grid and on hover. Down and Enter go to the next
   row (adding one at the end), Up to the one before; right-click a row number to preview from it, insert or
-  delete a row. **Ticks per row** sets the speed (shown in ms and beats a minute); music can
-  loop. **Instruments**: pick one; rename it (its rows follow), delete it (once no row names
+  delete a row. **Tempo** sets music's speed in beats a minute (a drag value over the file's
+  ticks per row, so the nearest tempo a whole number of ticks gives; an effect has **Ticks per
+  row**); music can loop (**Loops in the game**). **Instruments**: pick one; rename it (its rows follow), delete it (once no row names
   it), draw its waveform (32 steps, -8 to 7; presets Square, Pulse, Triangle, Saw, Sine) and
   its volume envelope (a level 0-31 a tick, the last held; its length; presets) with the
   mouse, a stroke an undo step. A sound effect can be **a recording** instead (Use a
@@ -592,6 +593,12 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   here** (right-click a row number) starts at that row: each channel keeps the instrument
   in use there and starts again a note still sounding; music that loops plays the rows
   before at the end, as it would. It stops when you leave the view or press Play.
+  **Space** is Preview and Stop, Shift+Space Preview from the cursor's bar (`space_pressed`:
+  not while a field, a Tab-focused button, a menu or a dialog has the keyboard); beside the
+  transport, the length and, playing, the bar and time (`music_ui::position`). The transport
+  (Preview, Metronome, Loop selection, Record, each with its name) is a row of its own, Export
+  MIDI and Delete beside the name. A channel's name beside the view tabs chooses the channel
+  worked on (`piano_ch`: the piano's, the roll's, Record's).
   **Mute** and **Solo** (M and S for each channel of music, beside the view tabs; not saved):
   Preview leaves muted channels silent (their rows emptied in the cart, so they keep time)
   and, with any soloed, plays only those; changing them while it plays is heard as an edit
@@ -634,7 +641,10 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   and letting it go goes back to one still held. Writing on the score, each key pressed is
   written at the cursor, as from the piano (one the chip can't play is neither sounded nor
   written). Keys played away from the Music view are dropped.
-- **Recording** (Record, beside Loop selection): Preview plays (it starts if it's off) and
+- **Ready-made** (the Instruments panel, not while working on Noise): sixteen instruments (`gc_project::music::VOICES`: a name, the strength of each harmonic, which `voice_wave` adds up into the 32 steps, an envelope and a note that shows it off; `add_voice` adds one unless that name is there), chosen and sounded when clicked.
+- **Drums** (the Instruments panel, for music and for an effect on Noise): Kick, Snare, Hat, Crash, Tom, Perc (`gc_project::music::DRUMS`, `add_drum`: the name, the note it sounds best on and the envelope; a MIDI file's drums are the same ones) add the instrument unless one of that name is there, give music its Noise channel, put the piano on Noise and sound it; the drum's note is dotted on the piano.
+  On the score's noise line the drum chosen has a place before it has a note (`lay`'s `extra`), any number of drums each have their own (`score_ui::drum_place`), a letter writes the drum chosen, and instruments take their colours in the file's order, so adding one doesn't recolour the rest.
+- **Recording** (Record, beside Loop selection): the piano's keys held with the mouse are recorded as a MIDI keyboard's are, and with no MIDI keyboard plugged in the take turns Keyboard as piano on and off again at its end (`rec_kb`, `rec_done`); beside the transport, "Recording on Tone 1" and what to play. Preview plays (it starts if it's off) and
   each key played on the piano, the MIDI keyboard or the keyboard as a piano is written on
   the piano's channel, with the instrument being edited, from the row playing when it was
   pressed to the row playing when it was let go (or another key was pressed: a channel plays
