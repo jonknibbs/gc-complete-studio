@@ -4,7 +4,8 @@ its sound effects from sounds_art.py, `sounds/<name>/<name>.json` (gcs-sound), e
 
 It checks each tune as it builds it, since text can't be heard: every bar adds up, every note
 is on the editor's piano (C2 to C7), notes that start on a chord's beat belong to the chord,
-and every other note is in the tune's scale. A sound effect's notes are on the piano, its
+and every other note is in the tune's scale. Its instruments are the editor's ready-made ones
+and its drums the drum presets. A sound effect's notes are on the piano, its
 instruments are all there and all used, it ends silent, and it lasts under a second and a half.
 """
 
@@ -35,6 +36,39 @@ DRUMS = {
     't': ('tom', 'A2', [26, 23, 19, 15, 11, 11, 11, 10, 9, 8, 7, 7, 6, 6, 6, 6, 5, 5, 5, 5, 4, 4, 4, 4, 4, 3, 3, 3, 3, 3, 0]),
     'p': ('perc', 'C5', [22, 21, 13, 12, 8, 7, 5, 5, 0]),
 }
+
+# The ready-made instruments (crates/gc-project/src/music.rs, VOICES: a test keeps these the
+# same): the strength of each harmonic, and the volume envelope.
+VOICES = {
+    'lead': ([(1, 1.0), (3, 0.33), (5, 0.2), (7, 0.14), (9, 0.11)], [26, 22, 18, 15, 12, 10, 8]),
+    'bass': ([(1, 1.0), (3, 0.11), (5, 0.04)], [26]),
+    'synthbass': ([(1, 1.0), (2, 0.5), (3, 0.33), (4, 0.25), (5, 0.2), (6, 0.17)], [30, 28, 24, 20, 17, 15, 14]),
+    'piano': ([(1, 1.0), (2, 0.5), (3, 0.3), (4, 0.15), (5, 0.08)], [30, 26, 22, 19, 16, 14, 12, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0]),
+    'organ': ([(1, 1.0), (2, 0.6), (4, 0.4), (8, 0.2)], [22]),
+    'flute': ([(1, 1.0), (2, 0.15), (3, 0.05)], [10, 16, 20, 22, 22, 21, 20]),
+    'clarinet': ([(1, 1.0), (3, 0.5), (5, 0.25), (7, 0.1)], [14, 20, 22]),
+    'strings': ([(1, 1.0), (2, 0.5), (3, 0.33), (4, 0.25), (5, 0.2), (6, 0.16), (7, 0.12)], [6, 10, 14, 17, 19, 20, 21, 22]),
+    'brass': ([(1, 1.0), (2, 0.8), (3, 0.6), (4, 0.4), (5, 0.25), (6, 0.15)], [16, 24, 28, 26, 24, 22]),
+    'guitar': ([(1, 1.0), (2, 0.7), (3, 0.5), (4, 0.3), (5, 0.2), (6, 0.1)], [30, 24, 18, 14, 10, 8, 6, 4, 3, 2, 1, 0]),
+    'harp': ([(1, 1.0), (2, 0.25), (3, 0.11)], [28, 22, 17, 13, 10, 8, 6, 5, 4, 3, 2, 1, 0]),
+    'bell': ([(1, 1.0), (4, 0.6), (6, 0.4), (9, 0.2)], [30, 24, 20, 17, 14, 12, 10, 8, 7, 6, 5, 4, 3, 2, 1, 0]),
+    'marimba': ([(1, 1.0), (4, 0.4)], [30, 20, 12, 6, 2, 0]),
+    'musicbox': ([(1, 1.0), (3, 0.3), (6, 0.2)], [28, 20, 14, 10, 7, 5, 3, 2, 1, 0]),
+    'whistle': ([(1, 1.0)], [20]),
+    'accordion': ([(1, 1.0), (2, 0.9), (3, 0.8), (4, 0.7), (5, 0.6), (6, 0.5), (7, 0.4), (8, 0.3)], [12, 18, 22, 22]),
+}
+
+
+def voice_wave(name):
+    """A ready-made instrument's waveform: its harmonics added up (music.rs, voice_wave)."""
+    raw = [sum(a * math.sin(2 * math.pi * n * (k + 0.5) / 32) for n, a in VOICES[name][0]) for k in range(32)]
+    peak = max(abs(x) for x in raw)
+    out = []
+    for x in raw:
+        y = x / peak * 7.5 - 0.5
+        out.append(max(-8, min(7, int(math.copysign(math.floor(abs(y) + 0.5), y)))))
+    return out
+
 
 LETTERS = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 SCALES = {'major': [0, 2, 4, 5, 7, 9, 11], 'minor': [0, 2, 3, 5, 7, 8, 10], 'harmonic minor': [0, 2, 3, 5, 7, 8, 10, 11]}
@@ -87,10 +121,16 @@ def melody(tune, part, inst, bar_rows, chord_rows):
     """A tone channel's rows, checked against the tune's chords and scale."""
     scale = scale_tones(tune['scale'])
     chords = [c for b in bars(tune['chords']) for c in b]
-    rows, first = [], True
+    rows, named, used = [], False, [inst]
     for b, bar in enumerate(bars(tune[part])):
         at = 0
         for tok in bar:
+            if tok.startswith('@'):
+                inst, named = tok[1:], False
+                if inst not in VOICES:
+                    raise ValueError(f"{tune['name']}, {part}: no ready-made instrument {inst}")
+                used.append(inst)
+                continue
             note, n = tok.rsplit('.', 1)
             n = int(n)
             where = f"{tune['name']}, {part}, bar {b + 1}, {tok}"
@@ -107,12 +147,12 @@ def melody(tune, part, inst, bar_rows, chord_rows):
                         raise ValueError(f'{where}: starts on {chord} but is not in it')
                 elif m % 12 not in scale:
                     raise ValueError(f"{where}: not in {tune['scale']}")
-                rows += [f'{note} {inst}' if first else note] + ['-'] * (n - 1)
-                first = False
+                rows += [note if named else f'{note} {inst}'] + ['-'] * (n - 1)
+                named = True
             at += n
         if at != bar_rows:
             raise ValueError(f"{tune['name']}, {part}, bar {b + 1}: {at} rows, not {bar_rows}")
-    return rows
+    return rows, used
 
 
 def drums(tune, bar_rows):
@@ -137,9 +177,12 @@ def build(tune):
     # A chord a half bar in 4/4, a bar in 3/4.
     chord_rows = bar_rows // 2 if beats == 4 else bar_rows
     n_chords = len([c for b in bars(tune['chords']) for c in b])
-    channels = [melody(tune, 'lead', 'lead', bar_rows, chord_rows), melody(tune, 'bass', 'bass', bar_rows, chord_rows)]
-    instruments = {'lead': {'wave': wave(tune['lead_inst']['wave']), 'volume': tune['lead_inst']['volume']},
-                   'bass': {'wave': wave(tune['bass_inst']['wave']), 'volume': tune['bass_inst']['volume']}}
+    lead, lead_used = melody(tune, 'lead', tune['lead_inst'], bar_rows, chord_rows)
+    bass, bass_used = melody(tune, 'bass', tune['bass_inst'], bar_rows, chord_rows)
+    channels = [lead, bass]
+    instruments = {}
+    for name in lead_used + bass_used:
+        instruments.setdefault(name, {'wave': voice_wave(name), 'volume': VOICES[name][1]})
     if 'drums' in tune:
         channels.append(drums(tune, bar_rows))
         for c in sorted(set(''.join(tune['drums'].split())) - set('.|'), key='kshctp'.index):

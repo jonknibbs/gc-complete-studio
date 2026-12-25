@@ -53,7 +53,9 @@ The music is text too, in `tools/music_art.py`: bars of notes for a lead and a b
 character a row for the drums, and each bar's chords. `python library/tools/music.py` (no
 Pillow needed; `build.py` runs it too) writes `music/`, and refuses a tune with a bar that
 doesn't add up, a note off the piano, a note that starts on a chord's beat without being in
-the chord, or a note outside the tune's scale. The drums are the editor's drum presets.
+the chord, or a note outside the tune's scale. The instruments are the editor's ready-made
+instruments, named by `lead_inst` and `bass_inst` (`@name` among the notes changes to another),
+and the drums are its drum presets; `music.py` keeps a copy of both tables, which a test checks.
 The sound effects are in `tools/sounds_art.py`, a word a row; the same script writes `sounds/`.
  The enemies' `hurt` and `die`
 animations are made from their standing pictures by `tools/ends_art.py`. `tools/zoom.py` draws chosen sprites

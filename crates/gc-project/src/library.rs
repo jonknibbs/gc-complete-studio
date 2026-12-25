@@ -756,6 +756,16 @@ mod tests {
                     assert_eq!(crate::music::volume(v, d.name), d.volume, "{}: {}", a.name, d.name);
                 }
             }
+            // Every other instrument is a ready-made one, as the editor would add it
+            // (library/tools/music.py has a copy of the table).
+            for name in v["instruments"].as_object().unwrap().keys() {
+                if crate::music::drum(name).is_some() {
+                    continue;
+                }
+                let voice = crate::music::voice(name).unwrap_or_else(|| panic!("{}: {name} isn't a ready-made instrument", a.name));
+                assert_eq!(crate::music::wave(v, name), crate::music::voice_wave(voice), "{}: {name}'s wave", a.name);
+                assert_eq!(crate::music::volume(v, name), voice.volume, "{}: {name}'s volume", a.name);
+            }
             // Each hit on the noise channel is a preset on its note.
             let mut inst = String::new();
             for row in chans.get(2).into_iter().flatten() {

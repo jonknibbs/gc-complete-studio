@@ -10,19 +10,14 @@ a wrong note is caught without hearing it.
 Every tune here was written for GC COMplete Studio. None is, or is taken from, another tune.
 """
 
-# Instruments: a waveform's name (music.py draws it) and a volume envelope, a level a tick.
-SQUARE = {'wave': 'Square', 'volume': [26, 22, 18, 15, 12, 10, 8]}
-PULSE = {'wave': 'Pulse', 'volume': [28, 24, 20, 17, 14, 12, 10]}
-SOFT = {'wave': 'Sine', 'volume': [14, 20, 22, 20, 18, 16, 14, 12]}
-BELL = {'wave': 'Triangle', 'volume': [28, 22, 17, 13, 10, 8, 6, 5, 4, 3]}
-BASS = {'wave': 'Triangle', 'volume': [26]}
-PLUCK_BASS = {'wave': 'Triangle', 'volume': [28, 26, 22, 18, 14, 10]}
+# `lead_inst` and `bass_inst` name the editor's ready-made instruments (music.py has them).
+# In `lead` or `bass`, `@name` changes to another from the next note on.
 
 TUNES = [
     {
         'name': 'Sunny Meadow', 'tags': ['overworld', 'cheerful', 'loop'], 'ticks': 7, 'loop': True,
         'about': 'A bright walking tune for an overworld or a first level.',
-        'scale': 'C major', 'lead_inst': SQUARE, 'bass_inst': BASS,
+        'scale': 'C major', 'lead_inst': 'flute', 'bass_inst': 'bass',
         'chords': 'C C | G G | Am Am | F F | C C | G G | F G | C C',
         'lead': '''E5.2 G5.2 C6.4 G5.2 E5.2 G5.4 | D5.2 G5.2 B5.4 G5.2 D5.2 G5.4 |
                    C5.2 E5.2 A5.4 E5.2 C5.2 E5.4 | F5.2 A5.2 C6.4 A5.2 G5.2 F5.4 |
@@ -36,7 +31,7 @@ TUNES = [
     {
         'name': 'Deep Dungeon', 'tags': ['dungeon', 'tense', 'loop'], 'ticks': 10, 'loop': True,
         'about': 'Slow and uneasy, for caves, crypts and dungeons.',
-        'scale': 'A harmonic minor', 'lead_inst': SOFT, 'bass_inst': BASS,
+        'scale': 'A harmonic minor', 'lead_inst': 'clarinet', 'bass_inst': 'organ',
         'chords': 'Am Am | Am Am | F F | E E | Am Am | Dm Dm | E E | Am Am',
         'lead': '''A4.8 C5.4 E5.4 | E5.6 D5.2 C5.8 | F5.8 A4.4 C5.4 | E5.6 D5.2 B4.4 G#4.4 |
                    A4.4 C5.4 E5.4 A5.4 | F5.6 E5.2 D5.8 | E5.4 G#5.4 B5.4 G#5.4 | A5.12 r.4''',
@@ -47,7 +42,7 @@ TUNES = [
     {
         'name': 'Boss Battle', 'tags': ['battle', 'fast', 'loop'], 'ticks': 5, 'loop': True,
         'about': 'Fast and driving, for a boss or a chase.',
-        'scale': 'E harmonic minor', 'lead_inst': PULSE, 'bass_inst': PLUCK_BASS,
+        'scale': 'E harmonic minor', 'lead_inst': 'lead', 'bass_inst': 'synthbass',
         'chords': 'Em Em | Em Em | C C | D D | Em Em | Em Em | C C | B B',
         'lead': '''E5.2 E5.2 G5.2 E5.2 B5.4 G5.2 E5.2 | E5.2 E5.2 G5.2 E5.2 B5.2 A5.2 G5.2 F#5.2 |
                    E5.2 E5.2 G5.2 E5.2 C6.4 G5.2 E5.2 | F#5.2 F#5.2 A5.2 F#5.2 D6.4 A5.2 F#5.2 |
@@ -63,7 +58,7 @@ TUNES = [
     {
         'name': 'Quiet Village', 'tags': ['town', 'calm', 'loop'], 'ticks': 8, 'loop': True,
         'about': 'A gentle waltz for a town, a house or a shop.',
-        'scale': 'F major', 'key': -1, 'beats': 3, 'lead_inst': SOFT, 'bass_inst': BELL,
+        'scale': 'F major', 'key': -1, 'beats': 3, 'lead_inst': 'musicbox', 'bass_inst': 'harp',
         'chords': 'F | C | Dm | Bb | F | C | Bb | F',
         'lead': '''A4.4 C5.4 F5.4 | E5.8 C5.4 | D5.4 F5.4 A5.4 | F5.8 D5.4 |
                    C5.4 F5.4 A5.4 | G5.8 E5.4 | F5.4 D5.4 E5.4 | F5.12''',
@@ -73,7 +68,7 @@ TUNES = [
     {
         'name': 'Title Theme', 'tags': ['title', 'heroic', 'loop'], 'ticks': 7, 'loop': True,
         'about': 'A bold march for a title screen or the start of an adventure.',
-        'scale': 'D major', 'key': 2, 'lead_inst': PULSE, 'bass_inst': BASS,
+        'scale': 'D major', 'key': 2, 'lead_inst': 'brass', 'bass_inst': 'bass',
         'chords': 'D D | A A | Bm Bm | G G | D D | A A | G A | D D',
         'lead': '''D5.4 F#5.2 A5.2 D6.6 A5.2 | C#6.4 A5.2 E5.2 A5.8 | B5.4 D6.2 B5.2 F#5.8 | G5.4 B5.2 D6.2 B5.6 G5.2 |
                    A5.4 D6.4 F#6.4 D6.4 | E6.4 C#6.4 A5.4 E5.4 | G5.2 B5.2 D6.4 A5.2 C#6.2 E6.4 | D6.8 A5.4 D5.4''',
@@ -85,11 +80,11 @@ TUNES = [
     {
         'name': 'Starfield', 'tags': ['space', 'shooter', 'loop'], 'ticks': 6, 'loop': True,
         'about': 'Rolling arpeggios for a space shooter or a night sky.',
-        'scale': 'A minor', 'lead_inst': SQUARE, 'bass_inst': PLUCK_BASS,
+        'scale': 'A minor', 'lead_inst': 'harp', 'bass_inst': 'synthbass',
         'chords': 'Am Am | F F | C C | G G | Am Am | F F | C C | G G',
         'lead': '''A4.2 C5.2 E5.2 A5.2 E5.2 C5.2 E5.2 A5.2 | A4.2 C5.2 F5.2 A5.2 F5.2 C5.2 F5.2 A5.2 |
                    G4.2 C5.2 E5.2 G5.2 E5.2 C5.2 E5.2 G5.2 | G4.2 B4.2 D5.2 G5.2 D5.2 B4.2 D5.2 G5.2 |
-                   E5.8 A5.4 C6.4 | C6.8 A5.4 F5.4 | G5.8 E5.4 G5.4 | B5.8 D6.4 B5.4''',
+                   @flute E5.8 A5.4 C6.4 | C6.8 A5.4 F5.4 | G5.8 E5.4 G5.4 | B5.8 D6.4 B5.4''',
         'bass': '''A2.4 A2.4 A2.4 A2.4 | F2.4 F2.4 F2.4 F2.4 | C3.4 C3.4 C3.4 C3.4 | G2.4 G2.4 G2.4 G2.4 |
                    A2.4 A2.4 E3.4 A2.4 | F2.4 F2.4 C3.4 F2.4 | C3.4 C3.4 G2.4 C3.4 | G2.4 G2.4 D3.4 G2.4''',
         'drums': '''k.h.h.h.s.h.h.h. | k.h.h.h.s.h.h.h. | k.h.h.h.s.h.h.h. | k.h.h.h.s.h.s.h. |
@@ -98,7 +93,7 @@ TUNES = [
     {
         'name': 'Market Day', 'tags': ['town', 'bouncy', 'loop'], 'ticks': 6, 'loop': True,
         'about': 'A bouncy tune for a busy town, a shop or a minigame.',
-        'scale': 'G major', 'key': 1, 'lead_inst': SQUARE, 'bass_inst': PLUCK_BASS,
+        'scale': 'G major', 'key': 1, 'lead_inst': 'accordion', 'bass_inst': 'guitar',
         'chords': 'G G | C C | G G | D D | G G | C C | D D | G G',
         'lead': '''B4.2 D5.2 G5.2 D5.2 B4.2 D5.2 G5.4 | C5.2 E5.2 G5.2 E5.2 C5.2 E5.2 G5.4 |
                    B5.4 G5.4 D5.4 G5.4 | A5.4 F#5.4 D5.4 r.4 |
@@ -114,7 +109,7 @@ TUNES = [
     {
         'name': 'Victory', 'tags': ['jingle', 'win'], 'ticks': 6, 'loop': False,
         'about': 'A short fanfare for a level cleared or a prize won. Plays once.',
-        'scale': 'C major', 'lead_inst': PULSE, 'bass_inst': BASS,
+        'scale': 'C major', 'lead_inst': 'brass', 'bass_inst': 'bass',
         'chords': 'C C | F G | C C',
         'lead': '''G4.2 C5.2 E5.2 G5.2 E5.2 G5.6 | A5.4 A5.2 A5.2 B5.4 B5.2 B5.2 | C6.12 r.4''',
         'bass': '''C3.8 G2.8 | F2.8 G2.8 | C3.12 r.4''',
@@ -123,7 +118,7 @@ TUNES = [
     {
         'name': 'Game Over', 'tags': ['jingle', 'lose'], 'ticks': 10, 'loop': False,
         'about': 'A short, sad ending. Plays once.',
-        'scale': 'A harmonic minor', 'lead_inst': SOFT, 'bass_inst': BASS,
+        'scale': 'A harmonic minor', 'lead_inst': 'strings', 'bass_inst': 'bass',
         'chords': 'Am Am | Dm E | Am Am',
         'lead': '''E5.4 C5.4 A4.8 | F4.4 D4.4 E4.8 | A4.12 r.4''',
         'bass': '''A2.16 | D3.8 E3.8 | A2.12 r.4''',
