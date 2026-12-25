@@ -51,6 +51,13 @@ An instrument is the sound of a note:
 - its **volume envelope**: how loud it is on each tick of the note, 0 to 31, the last level
   held for as long as the note lasts. Draw it, or pick a preset.
 
+**Ready-made**, under the instruments' names, has sixteen to start from: Lead, Bass, Synth
+bass, Piano, Organ, Flute, Clarinet, Strings, Brass, Guitar, Harp, Bell, Marimba, Music box,
+Whistle and Accordion. Click one to add it and hear it, then change its waveform or volume
+as you like. If the music already has an instrument of that name, the button chooses it and
+leaves it as it is. The console plays one short waveform a note, so these are in the spirit
+of each instrument, not a recording of it.
+
 Rename an instrument and every row that uses it follows. One can only be deleted once no
 row uses it.
 

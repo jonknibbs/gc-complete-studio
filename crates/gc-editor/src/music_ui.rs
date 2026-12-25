@@ -1036,8 +1036,39 @@ fn instruments(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Val
             }
         }
     });
-    // Drums, for the noise channel: music always (it gains the channel), an effect on Noise.
     let is_music = music::is_music(v);
+    // Ready-made instruments, for the tone channels (not while working on Noise).
+    if !noise {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.y = 3.0;
+            ui.weak("Ready-made").on_hover_text("Instruments to start from: click one to add it and hear it, then shape it as you like");
+            for voice in &music::VOICES {
+                let label = match voice.name {
+                    "synthbass" => "Synth bass".to_owned(),
+                    "musicbox" => "Music box".to_owned(),
+                    n => format!("{}{}", n[..1].to_uppercase(), &n[1..]),
+                };
+                let tip = format!("{label}: {}. Adds it (or chooses it, if it's here already) and plays it", voice.about.to_lowercase());
+                let b = ui.small_button(&label);
+                b.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{label} instrument")));
+                if crate::theme::hint(b, &tip).on_hover_text(&tip).clicked() {
+                    commit_rename(h, st, id);
+                    edit(h, id, None, |v| music::add_voice(v, voice));
+                    st.inst = Some(voice.name.to_owned());
+                    st.rename = None;
+                    if is_music && st.piano_ch == 2 {
+                        st.piano_ch = 0;
+                    }
+                    if let Some(f) = music::find(&h.present, id) {
+                        let now = ui.input(|i| i.time);
+                        sound_key(st, &f.value, voice.note, now);
+                        st.release_at = Some(now + 0.5);
+                    }
+                }
+            }
+        });
+    }
+    // Drums, for the noise channel: music always (it gains the channel), an effect on Noise.
     if is_music || noise {
         ui.horizontal_wrapped(|ui| {
             ui.weak("Drums").on_hover_text("Ready-made instruments for the Noise channel");

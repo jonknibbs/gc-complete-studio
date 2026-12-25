@@ -1258,6 +1258,55 @@ fn record_writes_what_the_mouse_and_the_keys_play() {
     assert!(near(notes[1].0, r3) && near(notes[1].0 + notes[1].1, r4), "C5 from {r3} to {r4}: {notes:?}");
 }
 
+/// The ready-made instruments: each has its own waveform, within the chip's steps and swinging
+/// both ways; Piano adds the piano, chooses it and plays it; clicked again after its wave is
+/// drawn on, it's chosen as it is; a note written then uses it, and it builds.
+#[test]
+fn ready_made_instruments_are_added_and_heard() {
+    let waves: Vec<Vec<i8>> = music::VOICES.iter().map(music::voice_wave).collect();
+    for (v, w) in music::VOICES.iter().zip(&waves) {
+        assert_eq!(w.len(), music::WAVE_STEPS, "{}", v.name);
+        assert!(w.iter().all(|x| (music::WAVE_MIN..=music::WAVE_MAX).contains(x)) && w.iter().any(|x| *x >= 5) && w.iter().any(|x| *x <= -6), "{}: {w:?}", v.name);
+        assert!(!v.volume.is_empty() && v.volume.len() <= music::ENVELOPE_MAX && v.volume.iter().all(|l| *l <= music::VOLUME_MAX), "{}", v.name);
+        assert!(music::check_instrument_name(&serde_json::json!({}), None, v.name).is_ok(), "{} is a name an instrument can have", v.name);
+        assert_eq!(waves.iter().filter(|x| *x == w).count(), 1, "{} sounds like no other", v.name);
+        assert!(music::drum(v.name).is_none());
+    }
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "New music");
+    h.get_by_label("Piano instrument").click();
+    h.step();
+    let v = file(&h, "mu_1");
+    let piano = music::voice("piano").unwrap();
+    assert_eq!(music::wave(&v, "piano"), music::voice_wave(piano));
+    assert_eq!(music::volume(&v, "piano"), piano.volume);
+    let st = h.state().music_ui().unwrap();
+    assert_eq!((st.inst.as_deref(), st.piano_ch, st.held), (Some("piano"), 0, Some(piano.note)), "chosen and heard");
+    h.run();
+    // The lead that new music has is kept as it is, and chosen.
+    let lead = music::wave(&v, "lead");
+    h.get_by_label("Lead instrument").click();
+    h.run();
+    assert_eq!(music::wave(&file(&h, "mu_1"), "lead"), lead);
+    assert_eq!(music::instrument_ids(&file(&h, "mu_1")), ["lead", "bass", "piano"]);
+    h.get_by_label("Flute instrument").click();
+    h.run();
+    h.get_by_label("Piano roll").click();
+    h.run();
+    roll_click(&mut h, 20, 72);
+    assert_eq!(music::channels(&file(&h, "mu_1"))[0][20], "C5 flute");
+    shot(&mut h, "ready-made");
+    // Working on Noise, the row makes way for the drums.
+    h.get_by_label("Kick drum").click();
+    h.run();
+    assert!(h.query_by_label("Piano instrument").is_none() && h.query_by_label("Snare drum").is_some());
+    if let Err(f) = gc_studio::build(&h.state().project().mem_files()) {
+        panic!("it builds: {:?}", f.errors);
+    }
+}
+
 /// The drum presets: Kick adds the kick, gives the music its Noise channel, puts the piano on
 /// it and sounds the drum at its note; Hat adds another; Kick again chooses the one there,
 /// keeping its shape; a note clicked in the roll is then a kick on Noise, and it builds.
