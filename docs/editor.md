@@ -641,7 +641,7 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   and letting it go goes back to one still held. Writing on the score, each key pressed is
   written at the cursor, as from the piano (one the chip can't play is neither sounded nor
   written). Keys played away from the Music view are dropped.
-- **Recording** (Record, beside Loop selection): Preview plays (it starts if it's off) and
+- **Recording** (Record, beside Loop selection): the piano's keys held with the mouse are recorded as a MIDI keyboard's are, and with no MIDI keyboard plugged in the take turns Keyboard as piano on and off again at its end (`rec_kb`, `rec_done`); beside the transport, "Recording on Tone 1" and what to play. Preview plays (it starts if it's off) and
   each key played on the piano, the MIDI keyboard or the keyboard as a piano is written on
   the piano's channel, with the instrument being edited, from the row playing when it was
   pressed to the row playing when it was let go (or another key was pressed: a channel plays

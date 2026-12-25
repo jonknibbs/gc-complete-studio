@@ -153,6 +153,9 @@ pub struct MusicUi {
     pub recording: bool,
     /// Recording has seen Preview start, so its stopping ends the take.
     rec_live: bool,
+    /// The take turned Keyboard as piano on (no MIDI keyboard was plugged in): its end turns
+    /// it off again.
+    rec_kb: bool,
     /// Counts takes: each is one undo step.
     rec_take: u32,
     /// The key sounding in the take and the row it started on (a channel plays one note).
@@ -329,6 +332,7 @@ impl MusicUi {
             looping: false,
             recording: false,
             rec_live: false,
+            rec_kb: false,
             rec_take: 0,
             rec_open: None,
             rec_row: None,
@@ -373,6 +377,14 @@ impl MusicUi {
         let a = snap_round(s as i64, g).max(0);
         let b = snap_round((s + len) as i64, g).max(a + g as i64);
         self.recorded.push((a as usize, (b - a) as usize, key));
+    }
+
+    /// The take is over: Keyboard as piano goes back off if the take turned it on.
+    fn rec_done(&mut self) {
+        self.recording = false;
+        if std::mem::take(&mut self.rec_kb) {
+            self.kb_piano = false;
+        }
     }
 
     /// The channels Preview leaves silent: those muted, and with any soloed, the others.
@@ -533,20 +545,27 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
                 st.looping = !st.looping;
                 st.restart = true;
             }
-            let rec = icon_toggle(ui, st.recording, crate::icons::RECORD, "Record", "Record: Preview plays, and what you play on a MIDI keyboard (or the keyboard as piano) is written on the piano's channel as you play it, snapped as the piano roll's Snap to says. Click again or Stop to end the take; Undo takes it all back");
+            let rec = icon_toggle(ui, st.recording, crate::icons::RECORD, "Record", "Record: Preview plays, and what you play on the piano below (with the mouse, a MIDI keyboard, or the computer's keys: A S D F... are the white keys) is written on the channel chosen as you play it, snapped as the piano roll's Snap to says. Click again or Stop to end the take; Undo takes it all back");
             if rec.clicked() {
                 st.recording = !st.recording;
                 if st.recording {
                     (st.rec_take, st.rec_live, st.rec_open, st.rec_row) = (st.rec_take + 1, false, None, None);
+                    // With no MIDI keyboard, the computer's keys play for the take.
+                    if !st.kb_piano && midi.connected().is_none() {
+                        (st.kb_piano, st.rec_kb) = (true, true);
+                    }
                     if preview == PreviewState::Off {
                         action = Some(match st.loop_range(&v) {
                             Some((a, b)) => Action::Preview(a, Some(b)),
                             None => Action::Preview(0, None),
                         });
                     }
-                } else if let Some(r) = st.rec_row {
-                    let end = st.looped.map_or(music::row_count(&v), |l| l.1);
-                    st.rec_close(r, end, &crate::score::Meter::of(&v));
+                } else {
+                    if let Some(r) = st.rec_row {
+                        let end = st.looped.map_or(music::row_count(&v), |l| l.1);
+                        st.rec_close(r, end, &crate::score::Meter::of(&v));
+                    }
+                    st.rec_done();
                 }
             }
         }
@@ -559,6 +578,11 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
             _ => {
                 let text = RichText::new(position(&v, is_music, playing));
                 ui.label(if playing.is_some() { text.strong() } else { text.weak() }).on_hover_text("Where Preview is, and how long it lasts");
+                // Recording: what to do, where it shows.
+                if st.recording && is_music {
+                    let how = if st.kb_piano { "play the piano below, or A S D F G H J on the keyboard" } else { "play the piano below, or your MIDI keyboard" };
+                    ui.colored_label(ui.visuals().error_fg_color, format!("Recording on {}: {how}", CHANNEL_NAMES[st.piano_ch.min(2)]));
+                }
             }
         }
     });
@@ -609,7 +633,7 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
                     let end = st.looped.map_or(music::row_count(&v), |l| l.1);
                     st.rec_close(r, end, &crate::score::Meter::of(&v));
                 }
-                st.recording = false;
+                st.rec_done();
             }
             PreviewState::Starting(_) | PreviewState::Playing(_) => st.rec_live = true,
             PreviewState::Off => {}
@@ -1410,10 +1434,20 @@ fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Opti
         (Some(m), _) => {
             start(st, m);
             st.release_at = None;
+            // Recording: a key pressed with the mouse is written as a MIDI key is.
+            if let Some(r) = rec {
+                st.rec_close(r, rec_end, &meter);
+                st.rec_open = Some((m, r));
+            }
         }
         (None, Some(h)) if st.release_at.is_none() && !st.midi_down.contains(&h) => {
             st.release_at = Some(st.pressed_at + MIN_NOTE);
             let_go = true;
+            if let Some(r) = rec
+                && st.rec_open.is_some_and(|o| o.0 == h)
+            {
+                st.rec_close(r, rec_end, &meter);
+            }
         }
         _ => {}
     }

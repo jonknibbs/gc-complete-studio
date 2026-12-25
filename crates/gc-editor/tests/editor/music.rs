@@ -1208,6 +1208,56 @@ fn space_plays_tempo_is_in_beats_and_a_channels_name_chooses_it() {
     assert!(h.query_by_label_contains("Editing Tone 2").is_some());
 }
 
+/// Record without a MIDI keyboard: a key of the piano held with the mouse while Preview plays
+/// is written from the row it went down on to the row it came up on, and the computer's keys
+/// play too for the take (Keyboard as piano comes on, and goes off again when it ends).
+#[test]
+fn record_writes_what_the_mouse_and_the_keys_play() {
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "New music");
+    let ui_st = |h: &Harness<App>| {
+        let s = h.state().music_ui().unwrap();
+        (s.recording, s.kb_piano, s.rec_row)
+    };
+    h.get_by_label("Record").click();
+    h.step();
+    assert_eq!((ui_st(&h).0, ui_st(&h).1), (true, true), "recording, the keys a piano");
+    assert!(h.query_by_label_contains("Recording on Tone 1").is_some());
+    let wait_for = |h: &mut Harness<App>, r: usize| {
+        for _ in 0..1200 {
+            if let Some(n) = ui_st(h).2.filter(|n| *n >= r) {
+                return n;
+            }
+            h.step();
+        }
+        panic!("Preview never got to row {r}");
+    };
+    // C6 held with the mouse for three rows.
+    let p = h.state().music_ui().unwrap().keys.iter().find(|k| k.0 == 84).unwrap().1.center_bottom() - egui::vec2(0.0, 6.0);
+    let r1 = wait_for(&mut h, 1);
+    h.event(Event::PointerMoved(p));
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.step();
+    let r2 = wait_for(&mut h, r1 + 3);
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.step();
+    // Then K (C5 with A as C4) on the computer's keyboard for two.
+    let r3 = wait_for(&mut h, r2 + 1);
+    key(&mut h, Key::K, true);
+    let r4 = wait_for(&mut h, r3 + 2);
+    key(&mut h, Key::K, false);
+    h.get_by_label("Stop").click();
+    h.run();
+    assert_eq!((ui_st(&h).0, ui_st(&h).1), (false, false), "the take over, the keys the score's again");
+    let notes: Vec<(usize, usize, u8)> = gc_editor::roll::channel_notes(&file(&h, "mu_1"), 0).iter().filter(|n| n.midi >= 72).map(|n| (n.start, n.len, n.midi)).collect();
+    let near = |got: usize, want: usize| got.abs_diff(want) <= 1;
+    assert_eq!(notes.iter().map(|n| n.2).collect::<Vec<_>>(), [84, 72], "{notes:?}");
+    assert!(near(notes[0].0, r1) && near(notes[0].0 + notes[0].1, r2), "C6 from {r1} to {r2}: {notes:?}");
+    assert!(near(notes[1].0, r3) && near(notes[1].0 + notes[1].1, r4), "C5 from {r3} to {r4}: {notes:?}");
+}
+
 /// A key of the computer's keyboard pressed or let go.
 fn key(h: &mut Harness<App>, key: Key, pressed: bool) {
     h.event(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });

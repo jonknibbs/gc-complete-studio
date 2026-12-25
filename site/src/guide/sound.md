@@ -115,6 +115,11 @@ start and end on the piano roll's **Snap to**, so pick Half beats or Beats to ti
 timing. With Loop on, play over the tune as it goes round. Turn Record off, or stop Preview,
 when you're done: the whole take is one undo.
 
+You don't need a MIDI keyboard to record. Hold the piano's keys with the mouse, or play the
+computer's keyboard: with no MIDI keyboard plugged in, Record turns **Keyboard as piano** on
+for the take and off again when it ends. While you record, the editor says beside Preview
+which channel the notes are going on.
+
 ## The piano roll
 
 The **Piano roll** tab above the rows shows the same rows as notes: time goes across, a
