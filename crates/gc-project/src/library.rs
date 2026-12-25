@@ -740,7 +740,15 @@ mod tests {
     #[test]
     fn the_librarys_music_builds_and_its_drums_are_the_presets() {
         let tunes: Vec<Asset> = assets().into_iter().filter(|a| a.kind == "music" && !a.mine).collect();
-        assert!(tunes.len() >= 9, "only {} tunes", tunes.len());
+        assert!(tunes.len() >= 15, "only {} tunes", tunes.len());
+        // Between them the tunes show every ready-made instrument.
+        for voice in &crate::music::VOICES {
+            let used = tunes.iter().any(|a| {
+                let (p, id) = add(&example("demo"), &a.id).unwrap();
+                crate::music::find(&p, &id).unwrap().value["instruments"].get(voice.name).is_some()
+            });
+            assert!(used, "no tune plays the {}", voice.name);
+        }
         for a in &tunes {
             assert_eq!(heading(a), "Music");
             assert!(a.about.is_some(), "{} says what it's for", a.name);
