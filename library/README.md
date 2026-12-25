@@ -1,6 +1,6 @@
 # The studio's library
 
-Ready-made art and music for Game.com games: characters, enemies, objects, collectables, effects,
+Ready-made art, music and sound effects for Game.com games: characters, enemies, objects, collectables, effects,
 backgrounds, stamps, scene templates, actors with their scripts, and tunes for the console's three sound channels, all original; the art drawn for its 200x160 screen and four shades. It is
 CC0 (`LICENSE`): use it in your games however you like.
 
@@ -18,6 +18,7 @@ Each `asset.json` lists its files and where they go in a project.
 | `scenes/<name>/` | a scene template for a background, its walls painted, and `asset.json`; the `dungeon_*` rooms are a set, their doors joined (below) |
 | `actors/<name>/` | an actor to place in a scene: its `gcs-actor` JSON (written by hand, not by `build.py`) and `asset.json`, which `needs` its sprite and lists the game variables it uses |
 | `music/<name>/` | a tune: its `gcs-music` JSON and `asset.json` |
+| `sounds/<name>/` | a sound effect: its `gcs-sound` JSON and `asset.json` |
 | `sheet/` | the whole library on review sheets, in the LCD's colours; `walls.png` the templates' walls |
 | `tools/` | the text art and the script that builds everything above from it |
 
@@ -53,6 +54,7 @@ character a row for the drums, and each bar's chords. `python library/tools/musi
 Pillow needed; `build.py` runs it too) writes `music/`, and refuses a tune with a bar that
 doesn't add up, a note off the piano, a note that starts on a chord's beat without being in
 the chord, or a note outside the tune's scale. The drums are the editor's drum presets.
+The sound effects are in `tools/sounds_art.py`, a word a row; the same script writes `sounds/`.
  The enemies' `hurt` and `die`
 animations are made from their standing pictures by `tools/ends_art.py`. `tools/zoom.py` draws chosen sprites
 large for checking. Raise an asset's `revision` (`REVISIONS` in `build.py`) when it changes, so projects

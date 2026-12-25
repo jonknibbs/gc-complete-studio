@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sounds/explosion",
+  "name": "Explosion",
+  "about": "A boom that sinks to a rumble.",
+  "kind": "sound",
+  "tags": [
+    "weapon",
+    "enemy"
+  ],
+  "credit": "Made for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "explosion.json": "sounds/explosion.json"
+  }
+}

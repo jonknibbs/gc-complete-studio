@@ -1,0 +1,24 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_explosion",
+  "name": "Explosion",
+  "ticksPerRow": 4,
+  "channel": 2,
+  "instruments": {
+    "boom": {
+      "volume": [31, 30, 29, 28]
+    },
+    "mid": {
+      "volume": [24, 23, 22, 21]
+    },
+    "low": {
+      "volume": [18, 16, 14, 12]
+    },
+    "tail": {
+      "volume": [10, 8, 6, 4, 3, 2, 1, 0]
+    }
+  },
+  "rows": ["A3 boom", "F3", "D3 mid", "C3", "A2 low", "F2", "D2 tail", "-", "off"]
+}

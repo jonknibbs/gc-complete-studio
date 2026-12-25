@@ -323,6 +323,7 @@ library/stamps/<set>/                a PNG a stamp, asset.json
 library/scenes/<name>/               <name>.json (gcs-scene: a background's template, its walls painted), asset.json
 library/actors/<name>/               <name>.json (gcs-actor: an actor to place in any scene), asset.json
 library/music/<name>/                <name>.json (gcs-music), asset.json; from tools/music_art.py, by tools/music.py
+library/sounds/<name>/               <name>.json (gcs-sound), asset.json; from tools/sounds_art.py, by tools/music.py
 ```
 
 A `gcs-actor` file (`schemas/actor.schema.json`) holds an `id`, a `name` and `actor`: what a

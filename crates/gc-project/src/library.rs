@@ -378,12 +378,13 @@ pub fn heading(a: &Asset) -> &'static str {
         ("actor", _) => "Actors",
         ("script", _) => "Scripts",
         ("music", _) => "Music",
+        ("sound", _) => "Sound effects",
         _ => "Other",
     }
 }
 
 /// The headings, in the order the Library view shows them.
-pub const HEADINGS: [&str; 12] = ["My library", "Characters", "Enemies", "Objects", "Collectables", "Effects", "HUD pictures", "Actors", "Backgrounds", "Stamps", "Scene templates", "Music"];
+pub const HEADINGS: [&str; 13] = ["My library", "Characters", "Enemies", "Objects", "Collectables", "Effects", "HUD pictures", "Actors", "Backgrounds", "Stamps", "Scene templates", "Music", "Sound effects"];
 
 fn json_part(a: &Asset) -> Result<Value, String> {
     let (bytes, _) = part(a, ".json").ok_or_else(|| format!("{} has no JSON file", a.id))?;
@@ -775,6 +776,32 @@ mod tests {
             });
             let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{}: {:?}", a.name, f.errors));
             assert!(b.source.contains(&format!("g_mu_{id}__d:")), "{} is in the cart", a.name);
+        }
+    }
+
+    /// The library's sound effects (`library/tools/sounds_art.py`): each is added to a game
+    /// and builds with something playing it, its rows pass the editor's checks, and it's short.
+    #[test]
+    fn the_librarys_sound_effects_build() {
+        let effects: Vec<Asset> = assets().into_iter().filter(|a| a.kind == "sound" && !a.mine).collect();
+        assert!(effects.len() >= 28, "only {} effects", effects.len());
+        for a in &effects {
+            assert_eq!(heading(a), "Sound effects");
+            let (p, id) = add(&example("demo"), &a.id).unwrap_or_else(|e| panic!("{}: {e}", a.name));
+            let f = crate::music::find(&p, &id).unwrap();
+            assert!(!f.is_music() && f.name() == a.name);
+            let rows = &crate::music::channels(&f.value)[0];
+            let wrong: Vec<String> = crate::music::check_rows(rows, &crate::music::instrument_ids(&f.value)).into_iter().flatten().collect();
+            assert!(wrong.is_empty(), "{}: {wrong:?}", a.name);
+            let secs = rows.len() as f64 * f.value["ticksPerRow"].as_f64().unwrap() / 60.0;
+            assert!(secs <= 1.5, "{} lasts {secs:.2} s", a.name);
+            let start = model::project_json(&p)["start"]["scene"].as_str().unwrap().to_owned();
+            let play = json!({ "id": "e_fx", "type": "sound.effect", "sound": id });
+            let p = model::update_scene(&p, &start, |s| {
+                let init = s["scripts"]["init"].as_array().cloned().unwrap_or_default();
+                s["scripts"]["init"] = json!([play].into_iter().chain(init).collect::<Vec<_>>());
+            });
+            gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{}: {:?}", a.name, f.errors));
         }
     }
 

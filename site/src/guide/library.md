@@ -9,7 +9,9 @@ sound channels:
 - sets of stamps to paint backgrounds with;
 - actors that come with their scripts, such as a shopkeeper and a locked door with its key;
 - music: seven tunes that loop (an overworld, a dungeon, a boss, two towns, a title screen
-  and a space shooter) and two short ones that play once, for winning and for game over.
+  and a space shooter) and two short ones that play once, for winning and for game over;
+- sound effects: 28 of them, for jumping and landing, coins and keys, lasers, hits and
+  explosions, doors, menus and text.
 
 Every piece is free to use however you like, in any game, sold or not. The library is
 CC0, so you don't even need to credit it (the licence and credits are in the download's

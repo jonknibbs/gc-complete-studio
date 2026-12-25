@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sounds/heal",
+  "name": "Heal",
+  "about": "A gentle rise.",
+  "kind": "sound",
+  "tags": [
+    "pickup",
+    "magic"
+  ],
+  "credit": "Made for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "heal.json": "sounds/heal.json"
+  }
+}

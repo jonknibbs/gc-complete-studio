@@ -446,7 +446,7 @@ def main():
     animation_gif(os.path.join(ROOT, 'sheet', 'animations.gif'))
     mock_scenes(os.path.join(ROOT, 'sheet', 'scenes.png'))
     walls_sheet(os.path.join(ROOT, 'sheet', 'walls.png'))
-    print(music.write_music(), 'tunes')
+    print(music.write_music(), 'tunes,', music.write_sounds(), 'sound effects')
     print(len(sprites_art.ASSETS), 'sprites,', len(bg_art.BACKGROUNDS), 'backgrounds,', len(bg_art.STAMPS), 'stamps')
 
 

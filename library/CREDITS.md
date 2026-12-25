@@ -6,6 +6,7 @@ Every asset in the GC COMplete Studio library was made for the studio, from noth
 |---|---|---|
 | All sprites (characters, enemies, objects, collectables), backgrounds and stamps | Drawn for GC COMplete Studio (2026), as text pixel art in `tools/` | CC0-1.0 |
 | All music | Composed for GC COMplete Studio (2026), as text in `tools/music_art.py` | CC0-1.0 |
+| All sound effects | Made for GC COMplete Studio (2026), as text in `tools/sounds_art.py` | CC0-1.0 |
 
 None of it comes from Tiger's carts, BIOS or SDK, or from any other game or tune.
 

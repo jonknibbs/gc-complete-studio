@@ -1,9 +1,11 @@
-"""Builds the library's music from music_art.py: `music/<name>/<name>.json` (gcs-music) and
+"""Builds the library's music from music_art.py, `music/<name>/<name>.json` (gcs-music), and
+its sound effects from sounds_art.py, `sounds/<name>/<name>.json` (gcs-sound), each with its
 `asset.json`. Run on its own (`python library/tools/music.py`) or from build.py.
 
 It checks each tune as it builds it, since text can't be heard: every bar adds up, every note
 is on the editor's piano (C2 to C7), notes that start on a chord's beat belong to the chord,
-and every other note is in the tune's scale.
+and every other note is in the tune's scale. A sound effect's notes are on the piano, its
+instruments are all there and all used, it ends silent, and it lasts under a second and a half.
 """
 
 import json
@@ -15,9 +17,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
 import music_art  # noqa: E402
+import sounds_art  # noqa: E402
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), '..'))
 CREDIT = 'Composed for GC COMplete Studio'
+SOUND_CREDIT = 'Made for GC COMplete Studio'
 LICENCE = 'CC0-1.0'
 # Raise a tune's when it changes, so games with a copy are offered the newer one.
 REVISIONS = {}
@@ -184,5 +188,54 @@ def write_music():
     return len(music_art.TUNES)
 
 
+def sound(fx):
+    """A sound effect's file, checked."""
+    name, used, rows = fx['name'], set(), []
+    for k, tok in enumerate(fx['rows'].split()):
+        if tok in ('-', 'off'):
+            rows.append(tok)
+            continue
+        note, _, inst = tok.partition('@')
+        if not 36 <= midi(note) <= 96:
+            raise ValueError(f'{name}: {note} is off the piano (C2 to C7)')
+        if inst:
+            if inst not in fx['instruments']:
+                raise ValueError(f'{name}: no instrument {inst}')
+            used.add(inst)
+        elif not used:
+            raise ValueError(f'{name}: its first note names no instrument')
+        rows.append(f'{note} {inst}' if inst else note)
+    if not rows or rows[0] in ('-', 'off') or rows[-1] != 'off':
+        raise ValueError(f'{name}: it starts with a note and ends with off')
+    if used != set(fx['instruments']):
+        raise ValueError(f"{name}: unused instruments {sorted(set(fx['instruments']) - used)}")
+    for i, (w, _) in fx['instruments'].items():
+        if (w is None) != (fx['channel'] == 2):
+            raise ValueError(f'{name}: {i} has a waveform only on a tone channel')
+    secs = len(rows) * fx['ticks'] / 60
+    if secs > 1.5:
+        raise ValueError(f'{name}: {secs:.2f} s is long for an effect')
+    sl = slug(name)
+    insts = {i: ({'wave': wave(w), 'volume': v} if w else {'volume': v}) for i, (w, v) in fx['instruments'].items()}
+    v = {'$schema': '../../../schemas/music.schema.json', 'format': 'gcs-sound', 'version': 1, 'id': 'sf_' + sl, 'name': name,
+         'ticksPerRow': fx['ticks'], 'channel': fx['channel'], 'instruments': insts, 'rows': rows}
+    return sl, v
+
+
+def write_sounds():
+    shutil.rmtree(os.path.join(ROOT, 'sounds'), ignore_errors=True)
+    for fx in sounds_art.SOUNDS:
+        sl, v = sound(fx)
+        folder = os.path.join(ROOT, 'sounds', sl)
+        write_json(os.path.join(folder, sl + '.json'), v)
+        id_ = f'sounds/{sl}'
+        asset = {'format': 'gcs-asset', 'version': 1, 'id': id_, 'name': fx['name'], 'about': fx['about'], 'kind': 'sound', 'tags': fx['tags'],
+                 'credit': SOUND_CREDIT, 'licence': LICENCE, 'revision': REVISIONS.get(id_, 1), 'files': {sl + '.json': f'sounds/{sl}.json'}}
+        with open(os.path.join(folder, 'asset.json'), 'w', encoding='utf-8', newline='\n') as f:
+            json.dump(asset, f, indent=2, ensure_ascii=False)
+            f.write('\n')
+    return len(sounds_art.SOUNDS)
+
+
 if __name__ == '__main__':
-    print(write_music(), 'tunes')
+    print(write_music(), 'tunes,', write_sounds(), 'sound effects')

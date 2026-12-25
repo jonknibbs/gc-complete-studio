@@ -1,0 +1,17 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sounds/coin",
+  "name": "Coin",
+  "about": "Two bright notes.",
+  "kind": "sound",
+  "tags": [
+    "pickup"
+  ],
+  "credit": "Made for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "coin.json": "sounds/coin.json"
+  }
+}
