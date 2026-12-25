@@ -568,8 +568,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   instrument), `C4` (the channel's last instrument), `off`, or `-` to hold. Mistakes turn
   red, with the compiler's message above the grid and on hover. Down and Enter go to the next
   row (adding one at the end), Up to the one before; right-click a row number to preview from it, insert or
-  delete a row. **Ticks per row** sets the speed (shown in ms and beats a minute); music can
-  loop. **Instruments**: pick one; rename it (its rows follow), delete it (once no row names
+  delete a row. **Tempo** sets music's speed in beats a minute (a drag value over the file's
+  ticks per row, so the nearest tempo a whole number of ticks gives; an effect has **Ticks per
+  row**); music can loop (**Loops in the game**). **Instruments**: pick one; rename it (its rows follow), delete it (once no row names
   it), draw its waveform (32 steps, -8 to 7; presets Square, Pulse, Triangle, Saw, Sine) and
   its volume envelope (a level 0-31 a tick, the last held; its length; presets) with the
   mouse, a stroke an undo step. A sound effect can be **a recording** instead (Use a
@@ -592,6 +593,12 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   here** (right-click a row number) starts at that row: each channel keeps the instrument
   in use there and starts again a note still sounding; music that loops plays the rows
   before at the end, as it would. It stops when you leave the view or press Play.
+  **Space** is Preview and Stop, Shift+Space Preview from the cursor's bar (`space_pressed`:
+  not while a field, a Tab-focused button, a menu or a dialog has the keyboard); beside the
+  transport, the length and, playing, the bar and time (`music_ui::position`). The transport
+  (Preview, Metronome, Loop selection, Record, each with its name) is a row of its own, Export
+  MIDI and Delete beside the name. A channel's name beside the view tabs chooses the channel
+  worked on (`piano_ch`: the piano's, the roll's, Record's).
   **Mute** and **Solo** (M and S for each channel of music, beside the view tabs; not saved):
   Preview leaves muted channels silent (their rows emptied in the cart, so they keep time)
   and, with any soloed, plays only those; changing them while it plays is heard as an edit

@@ -1119,6 +1119,95 @@ fn loop_plays_the_selection_in_the_piano_roll() {
     h.run();
 }
 
+/// The transport: Space starts Preview and stops it, Shift+Space starts at the bar the cursor
+/// is in; a field being typed in keeps its spaces. Beside it, how long the tune is and, as it
+/// plays, where it is. Tempo is typed in beats a minute and kept as the nearest ticks a row. A
+/// channel's name chooses the channel the piano and the roll work on.
+#[test]
+fn space_plays_tempo_is_in_beats_and_a_channels_name_chooses_it() {
+    use gc_editor::music_ui::position;
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "New music");
+    let v = file(&h, "mu_1");
+    // 16 rows of 8 ticks in 4/4: one bar, two seconds.
+    assert_eq!(position(&v, true, None), "1 bar \u{b7} 0:02");
+    assert_eq!(position(&v, true, Some(8)), "Bar 1 of 1 \u{b7} 0:01 / 0:02");
+    assert!(h.query_by_label("1 bar \u{b7} 0:02").is_some(), "shown beside Preview");
+    for name in ["Metronome", "Loop selection", "Record"] {
+        assert!(h.get_by_label(name).rect().width() > 60.0, "{name} has its name on it");
+    }
+
+    // Space plays from the start, and stops.
+    press(&mut h, Modifiers::NONE, &[Key::Space]);
+    h.step();
+    assert!(h.state().preview().is_some(), "Space starts Preview");
+    assert!(h.query_by_label("Stop").is_some());
+    press(&mut h, Modifiers::NONE, &[Key::Space]);
+    h.run();
+    assert!(h.state().preview().is_none(), "and stops it");
+
+    // A field typed in keeps its spaces.
+    h.get_by_label("Name").focus();
+    h.run();
+    h.get_by_label("Name").type_text(" x");
+    h.run();
+    press(&mut h, Modifiers::NONE, &[Key::Space]);
+    h.run();
+    assert!(h.state().preview().is_none(), "typing a space doesn't play");
+    // (Escape leaves the field.)
+    press(&mut h, Modifiers::NONE, &[Key::Escape]);
+    h.run();
+
+    // Shift+Space: from the bar the cursor is in (the second bar, once there is one).
+    tracker(&mut h);
+    h.get_by_label("+ 16 rows").click();
+    h.run();
+    h.get_by_label("Piano roll").click();
+    h.run();
+    roll_click(&mut h, 21, 60);
+    assert_eq!(h.state().music_ui().unwrap().cursor.1, 21);
+    // The roll and its toolbar stay clear of the Instruments panel, however long the tune.
+    let panel = h.get_by_label("Waveform (draw on it)").rect().left();
+    for name in ["Zoom in", "Notes (the piano roll)"] {
+        let r = h.get_by_label(name).rect();
+        assert!(r.right() <= panel || name.starts_with("Notes"), "{name} is on the view: {r:?}, the panel from {panel}");
+    }
+    press(&mut h, Modifiers::SHIFT, &[Key::Space]);
+    let mut first = None;
+    for _ in 0..400 {
+        h.step();
+        first = h.state().preview().and_then(|pv| pv.row());
+        if first.is_some() {
+            break;
+        }
+    }
+    assert_eq!(first, Some(16), "from the cursor's bar");
+    assert!(h.query_by_label_contains("Bar 2 of 2").is_some(), "where it is");
+    shot(&mut h, "transport");
+    press(&mut h, Modifiers::NONE, &[Key::Space]);
+    h.run();
+    assert!(h.state().preview().is_none());
+
+    // Tempo: 8 ticks a row is 112 beats a minute; 150 typed is 6 ticks, 140 the nearest (6).
+    assert_eq!(file(&h, "mu_1")["ticksPerRow"], 8);
+    assert!(h.query_by_label_contains("8 ticks a row").is_some());
+    for (typed, ticks) in [("150", 6), ("140", 6), ("90 BPM", 10)] {
+        retype(&mut h, "Tempo", typed);
+        press(&mut h, Modifiers::NONE, &[Key::Enter]);
+        h.run();
+        assert_eq!(file(&h, "mu_1")["ticksPerRow"], ticks, "{typed} beats a minute");
+    }
+
+    // A channel's name chooses the channel worked on.
+    assert_eq!(h.state().music_ui().unwrap().piano_ch, 0);
+    h.get_by_label("Work on Tone 2").click();
+    h.run();
+    assert_eq!(h.state().music_ui().unwrap().piano_ch, 1);
+    assert!(h.query_by_label_contains("Editing Tone 2").is_some());
+}
+
 /// A key of the computer's keyboard pressed or let go.
 fn key(h: &mut Harness<App>, key: Key, pressed: bool) {
     h.event(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });

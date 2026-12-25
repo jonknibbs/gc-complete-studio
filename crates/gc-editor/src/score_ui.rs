@@ -600,7 +600,7 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
         st.value.dotted = false;
     }
     // How to use it: in the status bar while the pointer is on the score; a short line here.
-    ui.weak(if st.writing { "Writing at the cursor: Esc stops." } else { "Click the score, then N to write notes." });
+    ui.weak(if st.writing { "Writing at the cursor: Esc stops." } else { "Write notes (N) to write here; click a note to select it." });
     let help = if st.writing && st.kb_piano {
         "Writing: the keyboard plays the piano, and each key is written at the cursor (A is C; Z and X an octave). 1-5 the length, . dotted, 0 a rest, Up and Down a semitone (Ctrl an octave), Alt+Up and Alt+Down the stave above or below, Ctrl+D the bar twice. Esc stops."
     } else if st.writing {
@@ -718,6 +718,7 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
         };
 
         // The keyboard, while the score has it; writing, it keeps it unless a field is typed in.
+        st.score_id = Some(resp.id);
         let typing = ui.ctx().egui_wants_keyboard_input() && !resp.has_focus();
         if std::mem::take(&mut st.focus_score) || resp.clicked() || (st.writing && !typing && !resp.has_focus()) {
             resp.request_focus();
