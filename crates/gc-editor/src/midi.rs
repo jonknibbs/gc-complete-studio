@@ -242,7 +242,10 @@ pub fn default_pick(src: &[Source]) -> Pick {
 }
 
 /// The noise instruments General MIDI's drums become, and the note each plays.
-pub const DRUMS: [(&str, u8); 6] = [("kick", 36), ("snare", 69), ("hat", 96), ("crash", 93), ("tom", 52), ("perc", 72)];
+pub const DRUMS: [(&str, u8); 6] = {
+    let d = &music::DRUMS;
+    [(d[0].name, d[0].note), (d[1].name, d[1].note), (d[2].name, d[2].note), (d[3].name, d[3].note), (d[4].name, d[4].note), (d[5].name, d[5].note)]
+};
 
 /// The noise instrument a General MIDI drum becomes unless the drum map says otherwise.
 pub fn default_drum(key: u8) -> &'static str {
@@ -516,11 +519,7 @@ pub fn import_with(smf: &Smf, src: &[Source], pick: Pick, opts: &Options) -> Imp
         let v = match i.as_str() {
             "lead" => json!({ "wave": music::preset("Square"), "volume": [24, 22, 20, 18, 16, 15, 14] }),
             "bass" => json!({ "wave": music::preset("Triangle"), "volume": [26] }),
-            "kick" => json!({ "volume": [28, 20, 12, 6, 0] }),
-            "snare" => json!({ "volume": [24, 18, 12, 8, 4, 0] }),
-            "hat" => json!({ "volume": [14, 6, 0] }),
-            "crash" => json!({ "volume": [22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2, 0] }),
-            _ => json!({ "volume": [22, 16, 10, 4, 0] }),
+            other => json!({ "volume": music::drum(other).map_or(&[22, 16, 10, 4, 0][..], |d| d.volume) }),
         };
         instruments.insert(i, v);
     }

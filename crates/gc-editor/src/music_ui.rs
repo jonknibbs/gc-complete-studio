@@ -620,7 +620,7 @@ pub fn show(ui: &mut Ui, h: &mut History, st: &mut MusicUi, preview: PreviewStat
     }
 
     settings(ui, h, st, &id, &v, is_music);
-    let noise = !is_music && v["channel"].as_i64() == Some(2);
+    let noise = if is_music { st.piano_ch == 2 } else { v["channel"].as_i64() == Some(2) };
     egui::Panel::right(egui::Id::unique(("music-instruments", &id))).resizable(false).exact_size(360.0).show(ui, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| instruments(ui, h, st, &id, &v, noise));
     });
@@ -1036,10 +1036,47 @@ fn instruments(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Val
             }
         }
     });
+    // Drums, for the noise channel: music always (it gains the channel), an effect on Noise.
+    let is_music = music::is_music(v);
+    if is_music || noise {
+        ui.horizontal_wrapped(|ui| {
+            ui.weak("Drums").on_hover_text("Ready-made instruments for the Noise channel");
+            for d in &music::DRUMS {
+                let label = format!("{}{}", d.name[..1].to_uppercase(), &d.name[1..]);
+                let tip = format!(
+                    "Add the {} (or choose it, if it's here already) and hear it. It sounds best around {}, the key marked on the piano{}",
+                    d.name,
+                    note_name(d.note),
+                    if is_music { "; the piano and the piano roll go to Noise, which the music gains if it has none" } else { "" }
+                );
+                let b = ui.small_button(&label);
+                b.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{label} drum")));
+                if crate::theme::hint(b, &tip).on_hover_text(&tip).clicked() {
+                    commit_rename(h, st, id);
+                    edit(h, id, None, |v| music::add_drum(v, d));
+                    st.inst = Some(d.name.to_owned());
+                    st.rename = None;
+                    if is_music {
+                        st.piano_ch = 2;
+                    }
+                    // Heard at once, as it is in the file now (one already there keeps its own shape).
+                    if let Some(f) = music::find(&h.present, id) {
+                        let now = ui.input(|i| i.time);
+                        sound_key(st, &f.value, d.note, now);
+                        st.release_at = Some(now + MIN_NOTE);
+                    }
+                }
+            }
+        });
+    }
     let Some(inst) = st.inst.clone() else {
         ui.weak("No instruments yet: a note needs one.");
         return;
     };
+    if !ids.contains(&inst) {
+        ui.ctx().request_repaint(); // a drum added this frame: drawn from the next
+        return;
+    }
     ui.separator();
 
     // Its name: used when the field is left, renaming the rows that name it too.
@@ -1360,6 +1397,12 @@ fn piano(ui: &mut Ui, st: &mut MusicUi, v: &Value, is_music: bool, playing: Opti
         painter.rect_stroke(*r, 2.0, Stroke::new(1.0, Color32::from_gray(60)), egui::StrokeKind::Inside);
         if *m % 12 == 0 {
             painter.text(r.center_bottom() - vec2(0.0, 4.0), egui::Align2::CENTER_BOTTOM, &name, egui::FontId::proportional(9.0), Color32::from_gray(80));
+        }
+        // On Noise, the key a drum sounds best on.
+        if st.piano_ch == 2
+            && inst.as_deref().and_then(music::drum).is_some_and(|d| d.note == *m)
+        {
+            painter.circle_filled(Pos2::new(r.center().x, r.bottom() - 22.0), 3.0, CHANNEL_COLOURS[2]);
         }
         // The computer's key that plays it.
         if st.kb_piano

@@ -1258,6 +1258,50 @@ fn record_writes_what_the_mouse_and_the_keys_play() {
     assert!(near(notes[1].0, r3) && near(notes[1].0 + notes[1].1, r4), "C5 from {r3} to {r4}: {notes:?}");
 }
 
+/// The drum presets: Kick adds the kick, gives the music its Noise channel, puts the piano on
+/// it and sounds the drum at its note; Hat adds another; Kick again chooses the one there,
+/// keeping its shape; a note clicked in the roll is then a kick on Noise, and it builds.
+#[test]
+fn drum_presets_add_noise_instruments() {
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "New music");
+    assert_eq!(music::channels(&file(&h, "mu_1")).len(), 2);
+    h.get_by_label("Kick drum").click();
+    h.step();
+    let v = file(&h, "mu_1");
+    assert_eq!(music::channels(&v).len(), 3, "the Noise channel is added");
+    assert_eq!(music::volume(&v, "kick"), music::drum("kick").unwrap().volume);
+    let st = h.state().music_ui().unwrap();
+    assert_eq!((st.inst.as_deref(), st.piano_ch, st.held), (Some("kick"), 2, Some(36)), "chosen, on Noise, heard on C2");
+    h.run();
+    assert!(h.query_by_label("Work on Noise").is_some());
+    h.get_by_label("Hat drum").click();
+    h.run();
+    assert_eq!(music::instrument_ids(&file(&h, "mu_1")), ["lead", "bass", "kick", "hat"]);
+    // One already there is chosen, not made again or reset.
+    drag(&mut h, "Volume envelope (draw on it)", &[(0.1, 0.9), (0.9, 0.9)]);
+    let drawn = music::volume(&file(&h, "mu_1"), "hat");
+    h.get_by_label("Kick drum").click();
+    h.run();
+    h.get_by_label("Hat drum").click();
+    h.run();
+    assert_eq!(music::volume(&file(&h, "mu_1"), "hat"), drawn, "its shape is kept");
+    assert_eq!(music::instrument_ids(&file(&h, "mu_1")).len(), 4);
+    // A kick in the roll, on Noise.
+    h.get_by_label("Kick drum").click();
+    h.run();
+    h.get_by_label("Piano roll").click();
+    h.run();
+    roll_click(&mut h, 0, 36);
+    assert_eq!(music::channels(&file(&h, "mu_1"))[2][0], "C2 kick");
+    shot(&mut h, "drums");
+    if let Err(f) = gc_studio::build(&h.state().project().mem_files()) {
+        panic!("it builds: {:?}", f.errors);
+    }
+}
+
 /// A key of the computer's keyboard pressed or let go.
 fn key(h: &mut Harness<App>, key: Key, pressed: bool) {
     h.event(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });

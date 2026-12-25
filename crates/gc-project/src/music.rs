@@ -469,6 +469,43 @@ pub fn add_instrument(v: &mut Value) -> String {
     name
 }
 
+/// A drum for the noise channel: its instrument's name, the note it sounds best on (on Noise
+/// a note picks how the noise sounds, not a pitch) and its volume envelope.
+pub struct Drum {
+    pub name: &'static str,
+    pub note: u8,
+    pub volume: &'static [u8],
+}
+
+/// The drum presets (a MIDI file's drums become these too).
+pub const DRUMS: [Drum; 6] = [
+    Drum { name: "kick", note: 36, volume: &[28, 20, 12, 6, 0] },
+    Drum { name: "snare", note: 69, volume: &[24, 18, 12, 8, 4, 0] },
+    Drum { name: "hat", note: 96, volume: &[14, 6, 0] },
+    Drum { name: "crash", note: 93, volume: &[22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2, 0] },
+    Drum { name: "tom", note: 52, volume: &[22, 16, 10, 4, 0] },
+    Drum { name: "perc", note: 72, volume: &[22, 16, 10, 4, 0] },
+];
+
+/// The drum preset an instrument of this name is, if it is one.
+pub fn drum(name: &str) -> Option<&'static Drum> {
+    DRUMS.iter().find(|d| d.name == name)
+}
+
+/// Add drum preset `d` as an instrument named after it, unless the file has one of that
+/// name already (it is kept as it is); music without a noise channel gains one.
+pub fn add_drum(v: &mut Value, d: &Drum) {
+    if !v["instruments"].is_object() {
+        v["instruments"] = json!({});
+    }
+    if v["instruments"].get(d.name).is_none() {
+        v["instruments"][d.name] = json!({ "wave": preset("Square"), "volume": d.volume });
+    }
+    while is_music(v) && channels(v).len() < CHANNELS {
+        add_channel(v);
+    }
+}
+
 /// Rename an instrument, and the rows that use it, keeping its place in the list.
 pub fn rename_instrument(v: &mut Value, old: &str, new: &str) -> Result<(), String> {
     if old == new {
