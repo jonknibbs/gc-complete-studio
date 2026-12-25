@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_hurt",
+  "name": "Hurt",
+  "ticksPerRow": 3,
+  "channel": 1,
+  "instruments": {
+    "hurt": {
+      "wave": [-8, -8, -7, -7, -6, -6, -5, -5, -4, -4, -3, -3, -2, -2, -1, -1, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7],
+      "volume": [28, 24, 20]
+    }
+  },
+  "rows": ["E4 hurt", "C4", "A3", "F3", "off"]
+}

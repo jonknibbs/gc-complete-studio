@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "music/jungle_run",
+  "name": "Jungle Run",
+  "about": "A quick marimba run over toms, for a jungle, a race or a climb.",
+  "kind": "music",
+  "tags": [
+    "jungle",
+    "fast",
+    "loop"
+  ],
+  "credit": "Composed for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "jungle_run.json": "music/jungle_run.json"
+  }
+}

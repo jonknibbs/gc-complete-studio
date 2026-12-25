@@ -208,7 +208,10 @@ fn song_card(ui: &mut Ui, st: &mut Picker, a: &Asset, rect: Rect, playing: Optio
     let on = playing == Some(a.id.as_str());
     let button = Rect::from_center_size(rect.left_center() + vec2(18.0, 0.0), vec2(26.0, 26.0));
     let (glyph, what) = if on { (icons::STOP, "Stop") } else { (icons::PLAY, "Play") };
-    let r = ui.put(button, egui::Button::new(RichText::new(glyph).family(egui::FontFamily::Name(theme::ICONS.into()))));
+    // In a child of its own: `put` would move the grid on from the button, not from the card,
+    // and the next card would lie over this one.
+    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(button));
+    let r = inner.add_sized(button.size(), egui::Button::new(RichText::new(glyph).family(egui::FontFamily::Name(theme::ICONS.into()))));
     let r = r.on_hover_text(format!("{what} {}", a.name));
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{what} {}", a.name)));
     r.clicked().then(|| if on { Action::Stop } else { Action::Audition(a.id.clone()) })

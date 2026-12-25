@@ -377,12 +377,14 @@ pub fn heading(a: &Asset) -> &'static str {
         ("scene", _) => "Scene templates",
         ("actor", _) => "Actors",
         ("script", _) => "Scripts",
+        ("music", _) => "Music",
+        ("sound", _) => "Sound effects",
         _ => "Other",
     }
 }
 
 /// The headings, in the order the Library view shows them.
-pub const HEADINGS: [&str; 11] = ["My library", "Characters", "Enemies", "Objects", "Collectables", "Effects", "HUD pictures", "Actors", "Backgrounds", "Stamps", "Scene templates"];
+pub const HEADINGS: [&str; 13] = ["My library", "Characters", "Enemies", "Objects", "Collectables", "Effects", "HUD pictures", "Actors", "Backgrounds", "Stamps", "Scene templates", "Music", "Sound effects"];
 
 fn json_part(a: &Asset) -> Result<Value, String> {
     let (bytes, _) = part(a, ".json").ok_or_else(|| format!("{} has no JSON file", a.id))?;
@@ -730,6 +732,95 @@ mod tests {
 
     fn example(name: &str) -> Project {
         crate::project::read_folder(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples").join(name)).unwrap()
+    }
+
+    /// The library's music (`library/tools/music_art.py`): each tune is added to a game and
+    /// builds with something playing it; a loop is whole bars; and its drums are the drum
+    /// presets, each on its preset's note (music.py has a copy of them).
+    #[test]
+    fn the_librarys_music_builds_and_its_drums_are_the_presets() {
+        let tunes: Vec<Asset> = assets().into_iter().filter(|a| a.kind == "music" && !a.mine).collect();
+        assert!(tunes.len() >= 15, "only {} tunes", tunes.len());
+        // Between them the tunes show every ready-made instrument.
+        for voice in &crate::music::VOICES {
+            let used = tunes.iter().any(|a| {
+                let (p, id) = add(&example("demo"), &a.id).unwrap();
+                crate::music::find(&p, &id).unwrap().value["instruments"].get(voice.name).is_some()
+            });
+            assert!(used, "no tune plays the {}", voice.name);
+        }
+        for a in &tunes {
+            assert_eq!(heading(a), "Music");
+            assert!(a.about.is_some(), "{} says what it's for", a.name);
+            let (p, id) = add(&example("demo"), &a.id).unwrap_or_else(|e| panic!("{}: {e}", a.name));
+            let f = crate::music::find(&p, &id).unwrap();
+            assert_eq!(f.name(), a.name);
+            let v = &f.value;
+            let chans = crate::music::channels(v);
+            assert!(chans.iter().all(|c| c.len() == chans[0].len()), "{}: channels of one length", a.name);
+            assert_eq!(chans[0].len() % 4, 0, "{}: whole beats", a.name);
+            for d in &crate::music::DRUMS {
+                if v["instruments"].get(d.name).is_some() {
+                    assert_eq!(crate::music::volume(v, d.name), d.volume, "{}: {}", a.name, d.name);
+                }
+            }
+            // Every other instrument is a ready-made one, as the editor would add it
+            // (library/tools/music.py has a copy of the table).
+            for name in v["instruments"].as_object().unwrap().keys() {
+                if crate::music::drum(name).is_some() {
+                    continue;
+                }
+                let voice = crate::music::voice(name).unwrap_or_else(|| panic!("{}: {name} isn't a ready-made instrument", a.name));
+                assert_eq!(crate::music::wave(v, name), crate::music::voice_wave(voice), "{}: {name}'s wave", a.name);
+                assert_eq!(crate::music::volume(v, name), voice.volume, "{}: {name}'s volume", a.name);
+            }
+            // Each hit on the noise channel is a preset on its note.
+            let mut inst = String::new();
+            for row in chans.get(2).into_iter().flatten() {
+                let w: Vec<&str> = row.split_whitespace().collect();
+                if let Some(i) = w.get(1) {
+                    inst = i.to_string();
+                }
+                if !w.is_empty() && !matches!(w[0], "-" | "off") {
+                    let d = crate::music::drum(&inst).unwrap_or_else(|| panic!("{}: {inst} isn't a drum", a.name));
+                    assert_eq!(gc_studio::sound::period(w[0]), gc_studio::sound::period(&format!("{}{}", ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][d.note as usize % 12], d.note / 12 - 1)), "{}: {row}", a.name);
+                }
+            }
+            let start = model::project_json(&p)["start"]["scene"].as_str().unwrap().to_owned();
+            let play = json!({ "id": "e_song", "type": "sound.music", "music": id });
+            let p = model::update_scene(&p, &start, |s| {
+                let init = s["scripts"]["init"].as_array().cloned().unwrap_or_default();
+                s["scripts"]["init"] = json!([play].into_iter().chain(init).collect::<Vec<_>>());
+            });
+            let b = gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{}: {:?}", a.name, f.errors));
+            assert!(b.source.contains(&format!("g_mu_{id}__d:")), "{} is in the cart", a.name);
+        }
+    }
+
+    /// The library's sound effects (`library/tools/sounds_art.py`): each is added to a game
+    /// and builds with something playing it, its rows pass the editor's checks, and it's short.
+    #[test]
+    fn the_librarys_sound_effects_build() {
+        let effects: Vec<Asset> = assets().into_iter().filter(|a| a.kind == "sound" && !a.mine).collect();
+        assert!(effects.len() >= 28, "only {} effects", effects.len());
+        for a in &effects {
+            assert_eq!(heading(a), "Sound effects");
+            let (p, id) = add(&example("demo"), &a.id).unwrap_or_else(|e| panic!("{}: {e}", a.name));
+            let f = crate::music::find(&p, &id).unwrap();
+            assert!(!f.is_music() && f.name() == a.name);
+            let rows = &crate::music::channels(&f.value)[0];
+            let wrong: Vec<String> = crate::music::check_rows(rows, &crate::music::instrument_ids(&f.value)).into_iter().flatten().collect();
+            assert!(wrong.is_empty(), "{}: {wrong:?}", a.name);
+            let secs = rows.len() as f64 * f.value["ticksPerRow"].as_f64().unwrap() / 60.0;
+            assert!(secs <= 1.5, "{} lasts {secs:.2} s", a.name);
+            let start = model::project_json(&p)["start"]["scene"].as_str().unwrap().to_owned();
+            let play = json!({ "id": "e_fx", "type": "sound.effect", "sound": id });
+            let p = model::update_scene(&p, &start, |s| {
+                let init = s["scripts"]["init"].as_array().cloned().unwrap_or_default();
+                s["scripts"]["init"] = json!([play].into_iter().chain(init).collect::<Vec<_>>());
+            });
+            gc_studio::build(&p.mem_files()).unwrap_or_else(|f| panic!("{}: {:?}", a.name, f.errors));
+        }
     }
 
     #[test]

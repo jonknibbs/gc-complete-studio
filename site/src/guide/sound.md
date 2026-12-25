@@ -24,6 +24,12 @@ Sharps and flats are written `F#3` and `Bb5`. Down and Enter go to the next row 
 the one before. A mistake turns red, with the reason above the grid. Right-click a row
 number to preview from that row, or to insert or delete a row.
 
+The New music window also lists the library's tunes under **Or start from the library**:
+press a tune's ▶ to hear it, and click its card to add a copy to your game, yours to change.
+The Library view has them under **Music**. The New sound window lists the library's sound
+effects the same way, and the Library view has them under **Sound effects**. A tune or
+effect you are hearing stops when you close the window.
+
 **From a MIDI file...** in the New music window imports a tune from a MIDI file. Choose which
 of its tracks each channel plays (two tunes for the tone channels, drums for Noise); the
 window lists what will change to fit the console, such as chords cut to their top note or a

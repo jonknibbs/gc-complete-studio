@@ -1,12 +1,17 @@
 # The library
 
-The studio comes with a library of art and ready-made pieces for your games. They're all
-drawn for the Game.com's screen and its four shades:
+The studio comes with a library of art, music and ready-made pieces for your games. The art
+is drawn for the Game.com's screen and its four shades, the music written for its three
+sound channels:
 
 - characters, enemies, objects, collectables and effects;
 - backgrounds, and scenes built on them;
 - sets of stamps to paint backgrounds with;
-- actors that come with their scripts, such as a shopkeeper and a locked door with its key.
+- actors that come with their scripts, such as a shopkeeper and a locked door with its key;
+- music: seven tunes that loop (an overworld, a dungeon, a boss, two towns, a title screen
+  and a space shooter) and two short ones that play once, for winning and for game over;
+- sound effects: 28 of them, for jumping and landing, coins and keys, lasers, hits and
+  explosions, doors, menus and text.
 
 Every piece is free to use however you like, in any game, sold or not. The library is
 CC0, so you don't even need to credit it (the licence and credits are in the download's

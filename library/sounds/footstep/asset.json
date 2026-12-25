@@ -1,0 +1,17 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sounds/footstep",
+  "name": "Footstep",
+  "about": "A tiny tick, for walking.",
+  "kind": "sound",
+  "tags": [
+    "player"
+  ],
+  "credit": "Made for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "footstep.json": "sounds/footstep.json"
+  }
+}
