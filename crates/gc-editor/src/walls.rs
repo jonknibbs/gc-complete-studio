@@ -71,6 +71,10 @@ pub fn toolbar(ui: &mut egui::Ui, t: &mut WallTool, h: &mut crate::history::Hist
             t.set_shape(s);
         }
     }
+    crate::guess_ui::button(ui, t);
+    if t.guess.is_some() {
+        return;
+    }
     match t.shape {
         Shape::Brush | Shape::Line => {
             for n in SIZES {
@@ -146,6 +150,10 @@ fn flip(t: &mut WallTool, h: &mut crate::history::History, sid: &str, cols: usiz
 /// out, Esc, and copy, cut and paste. `hover`: the cell under the pointer, where a paste goes.
 #[allow(clippy::too_many_arguments)]
 pub fn keys(ui: &mut egui::Ui, t: &mut WallTool, h: &mut crate::history::History, sid: &str, scene: &Value, cols: usize, rows: usize, hover: Option<(i64, i64)>) {
+    if t.guess.is_some() {
+        crate::guess_ui::keys(ui, t, h, sid, scene);
+        return;
+    }
     let mut acts = vec![];
     ui.input_mut(|i| {
         for (s, _, key, _, _) in SHAPES {
@@ -205,7 +213,7 @@ pub fn keys(ui: &mut egui::Ui, t: &mut WallTool, h: &mut crate::history::History
 /// Deletes the cells selected (and what stands on them, when it goes with them): whether
 /// there were any.
 pub fn delete(t: &mut WallTool, h: &mut crate::history::History, sid: &str, cols: usize, rows: usize) -> bool {
-    let Some(r) = t.sel else { return false };
+    let Some(r) = t.sel.filter(|_| t.guess.is_none()) else { return false };
     let p = h.present.clone();
     h.apply(cut(&p, sid, cols, rows, r, t.carry), None);
     true
@@ -231,8 +239,12 @@ pub fn canvas(
 ) {
     let p = h.present.clone();
     let clamp = |c: (i64, i64)| (c.0.clamp(0, cols as i64 - 1), c.1.clamp(0, rows as i64 - 1));
-    let grid = Cells::of_scene(scene, cols, rows);
     let hover = resp.hover_pos().map(cell_at);
+    if t.guess.is_some() {
+        crate::guess_ui::canvas(ui, resp, painter, t, &p, scene, panning, hover, cell_at, cell_rect);
+        return;
+    }
+    let grid = Cells::of_scene(scene, cols, rows);
     if let (Some(f), Some(c)) = (&mut t.float, hover)
         && !matches!(t.drag, Some(Drag::Move))
     {
@@ -571,13 +583,15 @@ pub struct WallTool {
     pub carry: bool,
     pub sel: Option<CellRect>,
     pub float: Option<Float>,
+    /// A guess being looked at, before it's applied (phase 31).
+    pub guess: Option<Box<crate::guess_ui::Guessing>>,
     drag: Option<Drag>,
     strokes: u32,
 }
 
 impl Default for WallTool {
     fn default() -> Self {
-        WallTool { shape: Shape::Brush, filled: true, size: 1, kind: WALL, carry: false, sel: None, float: None, drag: None, strokes: 0 }
+        WallTool { shape: Shape::Brush, filled: true, size: 1, kind: WALL, carry: false, sel: None, float: None, guess: None, drag: None, strokes: 0 }
     }
 }
 
@@ -585,6 +599,9 @@ impl WallTool {
     /// The help line for the status bar.
     pub fn help(&self, platformer: bool) -> String {
         let (_, name, _, _, what) = SHAPES.iter().find(|s| s.0 == self.shape).unwrap();
+        if self.guess.is_some() {
+            return "The walls guessed: click or drag over cells to change them, then Apply (Enter), or Cancel (Esc).".into();
+        }
         let kinds = if platformer { "Pick Wall, One-way, Ladder or Rub out" } else { "Pick Wall or Rub out" };
         if self.float.as_ref().is_some_and(|f| f.again) {
             return "Click to put the wall stamp down, as often as you like; Esc when done.".into();

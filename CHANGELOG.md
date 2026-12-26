@@ -17,6 +17,14 @@ version is a `## VERSION (date)` heading; keep the newest first.
   than it can draw in time.
 - A tutorial, "Sparks and smoke".
 
+### Guessing the walls
+- Guess the walls, in the Walls tool, works out a scene's walls from its picture and shows
+  them over it. Click the cells it got wrong, then Apply. It finds thin platforms and ladders
+  in platformers, and leaves doors open.
+- A background's layers can say Walls or Not walls to help it, and walls can be kept with a
+  background, for the next scene that uses it.
+- AI agents can do it too, with `guess-walls`.
+
 ## 0.5.0 (2026-12-24)
 
 Games for two players, characters that notice the player, sword fights, a much bigger

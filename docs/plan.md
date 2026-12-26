@@ -35,7 +35,7 @@ and puzzles across a world) and phase 27 (a HUD). All three are done: phase 29 o
 2026-12-19, phases 16 and 27 on 2026-12-20. Phase 30, depth (walking behind trees,
 tables and each other), planned on 2026-12-20, is done the same day (milestones 0-5): actors
 drawn in order of their feet, scenery in front of them, the editor's side, the library, and
-the tests and book. Planned too are phase 31, guessing a scene's walls from its background, to explore, and phase 32, a
+the tests and book. Phase 31, guessing a scene's walls from its background, is built (2026-12-24). Planned too was phase 32, a
 headless mode so AI agents can make and test games for people (2026-12-20). Phase 33, actors'
 behaviour (patrols between two points and paths of several, running away, noticing the player
 to chase or flee and give up, a Set movement event and a near-the-player condition), was asked
@@ -1321,11 +1321,11 @@ reading any docs.
 
 | # | What | State |
 |---|---|---|
-| 0 | The yardstick and the clues: (a)-(d) above, written in `docs/editor.md` with the scores | Planned |
-| 1 | **Guess the walls**: the best guess from milestone 0, shown as a ghost over the scene (each kind in its own colour) before it's applied, then applied as one undo step; to the whole scene, or only inside a selection (phase 28, milestone 2); cells already painted kept or replaced, as a choice | Planned |
-| 2 | Fixing a guess: the ghost's cells clicked to keep or drop before applying; the eagerness slider and the clues to use, the ghost updating as they move; the guess for a platformer's ledges as one-way, ladders where the picture has rungs | Planned |
-| 3 | Marks that help it: a layer marked Walls, Not walls or Guess (phase 29), stamps' walls used as they are, the library's backgrounds marked; a background's guess kept with it so every scene that uses it starts from the same walls | Planned |
-| 4 | Tests and the book: the yardstick's scores as a test that fails if a change makes them worse (`tests/editor/guess_walls.rs`), the ghost, applying and undoing driven in the window; the book's backgrounds and scenes pages | Planned |
+| 0 | The yardstick and the clues: (a)-(d) above, written in `docs/editor.md` with the scores | Done (2026-12-24): 96.4% of cells right over 26 pictures (81.8% on the worst), rules rather than a learned model, one slider and a tick box a clue; `docs/editor.md`, Guessing the walls |
+| 1 | **Guess the walls**: the best guess from milestone 0, shown as a ghost over the scene (each kind in its own colour) before it's applied, then applied as one undo step; to the whole scene, or only inside a selection (phase 28, milestone 2); cells already painted kept or replaced, as a choice | Done (2026-12-24): `gc_project::guess`, `guess_ui.rs`, over the scene and the background\'s picture; and `guess-walls` for agents |
+| 2 | Fixing a guess: the ghost's cells clicked to keep or drop before applying; the eagerness slider and the clues to use, the ghost updating as they move; the guess for a platformer's ledges as one-way, ladders where the picture has rungs | Done (2026-12-24) |
+| 3 | Marks that help it: a layer marked Walls, Not walls or Guess (phase 29), stamps' walls used as they are, the library's backgrounds marked; a background's guess kept with it so every scene that uses it starts from the same walls | Done (2026-12-24): a layer\'s `walls`, a background\'s `walls`; 16 of the library\'s 20 backgrounds marked, the others scoring worse with marks |
+| 4 | Tests and the book: the yardstick's scores as a test that fails if a change makes them worse (`tests/editor/guess_walls.rs`), the ghost, applying and undoing driven in the window; the book's backgrounds and scenes pages | Done (2026-12-24) but for someone new trying it without the docs |
 
 It needs nothing from the other planned phases. It sits beside phase 28 (drawing walls
 faster): the guess shown over the background view goes with phase 28's milestone 4, and
