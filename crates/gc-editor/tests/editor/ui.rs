@@ -595,7 +595,7 @@ fn the_budget_bar_follows_the_edits() {
     let mut h = harness();
     h.run();
     wait_for_build(&mut h, 3); // answer, talks, visits
-    let u = *h.state().usage().unwrap();
+    let u = h.state().usage().unwrap().clone();
     assert_eq!((u.flags, u.image_banks), (1, 4), "two image banks, one for the text and motion banks, one for scripts and scenes");
     assert!(u.code > 4096 && u.code < u.code_limit, "{u:?}");
     assert!(u.engine > 8_000 && u.engine < u.code, "the engine's own part of Code: {u:?}");

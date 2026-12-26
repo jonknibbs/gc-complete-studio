@@ -110,7 +110,7 @@ fn the_status_bar_has_a_hud_meter_when_the_game_has_a_hud() {
     drop(h);
     let with = Copy::new("with", &with_hud(&demo()));
     let h = with.built();
-    let u = *h.state().usage().unwrap();
+    let u = h.state().usage().unwrap().clone();
     // Two elements of 16; the bar's 13 bytes of 144.
     assert_eq!((u.hud_elements, u.hud_bytes), (2, 13));
     assert_eq!(h.query_all_by_label("HUD").count(), without + 1, "the HUD meter");
@@ -320,7 +320,7 @@ fn the_status_bar_has_a_particles_meter_when_the_game_has_particles() {
     let p = insert(&p, "scenes/room.json", "/scripts/init", None, ev);
     let with = Copy::new("particles", &p);
     let h = with.built();
-    let u = *h.state().usage().unwrap();
+    let u = h.state().usage().unwrap().clone();
     assert_eq!((u.particles, u.particle_limit, u.emitters), (4, 16, 0));
     assert_eq!(h.query_all_by_label("Particles").count(), 1, "the Particles meter");
     assert!(h.query_all_by_label("25%").next().is_some(), "25% beside it");

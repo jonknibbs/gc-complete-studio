@@ -13,7 +13,7 @@ gcs studio build DIR -o out/game.tgc            # .sym, .map and .s are written 
 |---|---|
 | `.tgc` | the cart image, both security checks passing |
 | `.sym` | every label, `BB:AAAA name`, as `gcs asm` writes |
-| `Build::usage` | code bytes, image banks, number variables and flags, each with its limit (the editor's budget bar) |
+| `Build::usage` | code bytes, image banks, number variables and flags, each with its limit (the editor's budget bar); and about how busy each scene keeps the CPU (`cpu`, `docs/cpu-budget.md`) |
 | `.map` | JSON: each variable's RAM address (flags with their bit; a scene's variables with their `scene`, an actor's with its `scene` and `actor`, in its record), each scene's address, each scene's actors in the order of their RAM records (`actors`, from the second record: the first is the player's), each event's address (`g_ev_<id>` labels), `playing` (where the engine keeps the scene playing, `cur_scene`) and `vm` (`next`, the VM's fetch, and `threads`). For the editor's live watch and script trace |
 | `.s` | the generated assembly, for reading and debugging |
 

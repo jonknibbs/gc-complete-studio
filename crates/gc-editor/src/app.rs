@@ -1779,6 +1779,7 @@ impl eframe::App for App {
                 }
                 View::Scene(id) => {
                     let st = self.scene_ui.get_or_insert_with(|| SceneUi::new(&id));
+                    st.cost = self.usage.as_ref().and_then(|u| Some((u.scenes.iter().find(|c| c.scene == id)?.clone(), u.cpu_limit)));
                     let note = scene::show(ui, &mut self.history, &mut self.images, st, &mut self.scripts);
                     let from = st.play_from.take();
                     if let Some(fx) = st.open_effect.take() {

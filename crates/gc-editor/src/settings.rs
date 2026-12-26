@@ -171,6 +171,21 @@ fn settings(ui: &mut Ui, h: &mut History, images: &mut Images) {
         .on_hover_text("How fast the player walks (a tick is a step of the game, about 60 a second)");
     });
 
+    section(ui, "Speed", |ui| {
+        let default = gc_studio::cpu::LIMIT_PERCENT as i64;
+        let mut limit = j["cpuLimit"].as_i64().unwrap_or(default);
+        let tip = "The CPU meter and the build warn about a scene that takes more of each frame than this. Higher lets a scene be busier before you hear of it; it doesn't make the game faster.";
+        if row(ui, "Warn when a scene takes", |ui| ui.add(DragValue::new(&mut limit).range(20..=200).suffix("% of a frame"))).on_hover_text(tip).changed() {
+            let set = |j: &mut serde_json::Value| match j.as_object_mut() {
+                Some(o) if limit == default => {
+                    o.remove("cpuLimit");
+                }
+                _ => j["cpuLimit"] = limit.into(),
+            };
+            h.apply(update_project_json(&p, set), Some("cpu-limit"));
+        }
+    });
+
     // A platformer's jump (player.platform; defaults as gc_studio::project::Platform).
     if scenes(&p).iter().any(|s| s.scene["type"] == "platformer") {
         section(ui, "Jumping and running", |ui| platform(ui, h, &p, &j));

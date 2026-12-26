@@ -62,6 +62,12 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     let (load, particle_scene_cycles) = if sc.particles { particle_loads(p, &spr.scene_actors, r) } else { Default::default() };
     let mut ib = image_banks(files, p, &mut spr.t, backgrounds, icon, sc.panels, r)?;
     let world = World { scene_bg, scene_size, scene_grid, scene_actors: spr.scene_actors, front };
+    let costs: Vec<_> = p.scenes.iter().zip(&world.scene_size).zip(&world.front).map(|((s, size), front)| cpu::scene(p, s, *size, front.len())).collect();
+    for c in &costs {
+        if let Some(w) = cpu::warning(c, p.cpu_limit) {
+            r.warn(&c.file, w);
+        }
+    }
     let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, &huds, r);
     let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, sc.link, sc.particles.then_some(&pictures[..]), r)?;
     let mut b = finish(p, s, &sy, &sv, &spr.t, &ib, data, r)?;
@@ -84,6 +90,8 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
         b.usage.emitter_limit = particles::EM_MAX;
         b.usage.particle_scene_cycles = particle_scene_cycles;
     }
+    b.usage.scenes = costs;
+    b.usage.cpu_limit = p.cpu_limit;
     Some(b)
 }
 
@@ -911,7 +919,7 @@ fn particle_loads(p: &Project, scene_actors: &[Vec<ActorRec>], r: &mut Report) -
     let (mut most, mut dearest) = (particles::Load::default(), 0);
     for (i, s) in p.scenes.iter().enumerate() {
         // Its own scripts, what objects do when used in it, and the custom scripts they call.
-        let mut from = scene_own_scripts(s);
+        let mut from = s.scripts();
         from.extend(p.objects.iter().flat_map(|o| &o.uses).filter(|u| match &u.on {
             project::UseOn::Anywhere => true,
             project::UseOn::Actor(a) => s.actors.iter().any(|x| x.id == *a),

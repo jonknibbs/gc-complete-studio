@@ -91,6 +91,13 @@
       "required": ["sprite", "speed"],
       "additionalProperties": false
     },
+    "cpuLimit": {
+      "description": "The build warns about a scene estimated to take more than this much of each frame, in percent (docs/cpu-budget.md). Past about 60 a scene may slow down to 30 pictures a second.",
+      "type": "integer",
+      "minimum": 20,
+      "maximum": 200,
+      "default": 60
+    },
     "variables": {
       "description": "Global variables and flags, keyed by id.",
       "type": "object",

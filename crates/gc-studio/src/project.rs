@@ -309,6 +309,8 @@ pub struct Project {
     pub hud: Option<crate::hud::Hud>,
     /// The particle effects (`particles/`), in the engine's order.
     pub particles: Vec<crate::particles::Effect>,
+    /// The percentage of a frame past which a scene is warned about (`cpuLimit`; cpu.rs).
+    pub cpu_limit: usize,
 }
 
 pub struct Scene {
@@ -351,6 +353,21 @@ pub struct Scene {
     pub collectables: Vec<Placed>,
     /// Its `hud`: the game's, none or its own.
     pub hud: crate::hud::SceneHud,
+}
+
+impl Scene {
+    /// Its scripts: its own, its actors', triggers' and touch regions'.
+    pub fn scripts(&self) -> Vec<&Script> {
+        let mut v: Vec<&Script> = self.init.iter().chain(&self.update).chain(&self.touch).chain(&self.release).chain(&self.player_hit).collect();
+        for a in &self.actors {
+            v.extend(a.init.iter().chain(&a.interact).chain(&a.update).chain(&a.anim_end).chain(&a.hit).chain(&a.stomped).chain(&a.on_notice));
+        }
+        for t in &self.triggers {
+            v.extend(t.enter.iter().chain(&t.leave));
+        }
+        v.extend(self.touch_regions.iter().flat_map(|t| t.tap.iter().chain(&t.release)));
+        v
+    }
 }
 
 /// Collision groups (engine/ram.s, GROUP_*): bits of an actor's group and hit-by mask.
@@ -1594,6 +1611,7 @@ fn load_project(n: &N) -> Result<Project, String> {
         },
         hud: n.get("hud").map(|h| crate::hud::parse(&h, true)).transpose()?,
         particles: vec![],
+        cpu_limit: n.opt_int_in("cpuLimit", 20, 200)?.map_or(crate::cpu::LIMIT_PERCENT, |v| v as usize),
     })
 }
 

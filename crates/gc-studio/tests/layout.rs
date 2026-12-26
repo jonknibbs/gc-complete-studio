@@ -154,10 +154,11 @@ fn the_compilers_copies_match_the_engine() {
 }
 
 /// Bytes of banks $20-$21 the engine's code may take. The game's tables share the rest of
-/// the 16 KiB (gc_studio::CODE_LIMIT): at least 6 KB, with this at 10 KiB. Raise it only on
+/// the 16 KiB (gc_studio::CODE_LIMIT): about 5.7 KB, with this at 10,496. Raise it only on
 /// purpose, and update the engine's size in docs/plan.md and docs/studio.md with it. (It was
-/// 12,800 until phase 11's milestone 0 moved saves, passwords, sound data and movement out.)
-const ENGINE_BUDGET: i64 = 10_240;
+/// 12,800 until phase 11's milestone 0 moved saves, passwords, sound data and movement out, and
+/// 10,240 until phase 34's faster paths, 205 bytes worth about 4,000 cycles of every frame.)
+const ENGINE_BUDGET: i64 = 10_496;
 
 #[test]
 fn the_engine_stays_inside_its_budget() {

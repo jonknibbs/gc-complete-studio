@@ -339,6 +339,7 @@ s_mv = s_mv0 - 1
 s_give = s_give0 - 1
 s_time = s_time0 - 1
 s_scr = s_scr0 - 2
+trig_msk:   .ds 2               ; trig_mask's last answer (trig_box, below)
 fr_end:
         .org $E4FE
 cur_level:  .ds 2               ; the level playing (ENGINE_LEVEL): just below vars, so a save
@@ -381,6 +382,8 @@ mn_pan:     .ds 3               ; the open menu's panel (menu.s, MN_BOX): its le
 fr_vis:     .ds FR_VIS * FR_SIZE ; the pieces the screen shows: x0, x1, y0, y1 (on the screen,
                                 ;   ends excluded), the source line and row less x0 and y0,
                                 ;   image bank, pen map, key (word)
+trig_box:   .ds 6               ; the box (box_x to box_h) trig_msk is the answer for (x $8000:
+                                ;   none in this scene yet)
 ram_end:
         .org $E100 + A_EXT
 actor_ext:  .ds ACTOR_SIZE * MAX_ACTORS ; the A_EXT fields (cleared by scene_start)

@@ -252,7 +252,7 @@ make it safe wherever the engine routine or the table it reads sits.
 that every call out of `motion.s` goes to a wrapper below `$6000` and that it names no label
 of the engine's banks, and holds it to a budget of 4,096 bytes; `scrolling_keeps_up_in_the_emulator`
 still runs a tick per tick. The engine is 8,898 bytes after milestone 0 (12,134 before), held
-to 10,240 by `tests/layout.rs`, so a game has at least 6 KB of the 16 KB for its tables.
+to 10,240 by `tests/layout.rs` (10,496 since phase 34, `docs/cpu-budget.md`), so a game has at least 6 KB of the 16 KB for its tables.
 
 The sound driver (`sound.s`, Sound below) followed it into the motion bank in phase 12's
 milestone 1 (2026-12-07): about 680 bytes that touch only RAM, the sound chip and the data

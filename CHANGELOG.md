@@ -25,6 +25,11 @@ version is a `## VERSION (date)` heading; keep the newest first.
   background, for the next scene that uses it.
 - AI agents can do it too, with `guess-walls`.
 
+### Speed
+- Every game runs lighter: about 3% of each frame less, and a little less for each actor.
+- The CPU meter says how busy a scene keeps the console, and the scene's settings list what
+  takes the time. The build warns when a scene may slow down, and names what to cut.
+
 ## 0.5.0 (2026-12-24)
 
 Games for two players, characters that notice the player, sword fights, a much bigger
