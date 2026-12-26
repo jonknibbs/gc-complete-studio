@@ -14,7 +14,7 @@ fn main() {
 fn library() -> Result<(), String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library");
     let mut files = vec![];
-    for dir in ["sprites", "backgrounds", "particles", "stamps", "scenes", "actors"] {
+    for dir in ["sprites", "backgrounds", "particles", "stamps", "scenes", "actors", "music", "sounds"] {
         let d = root.join(dir);
         println!("cargo:rerun-if-changed={}", d.display());
         walk(&d, &mut files).map_err(|e| format!("{}: {e}", d.display()))?;

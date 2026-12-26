@@ -538,6 +538,16 @@ impl App {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(10));
     }
 
+    /// The dialogs; one that closes (cancelled, or a tune picked from it) takes with it the
+    /// library tune being heard from its cards.
+    fn dialogs_and_auditions(&mut self, ui: &mut Ui) {
+        let open = self.dialog.is_some();
+        self.dialogs(ui);
+        if open && self.dialog.is_none() && self.preview.as_ref().is_some_and(|pv| crate::library::asset(&pv.id).is_some()) {
+            self.stop_preview();
+        }
+    }
+
     pub fn stop_preview(&mut self) {
         self.preview = None;
         if let Some(Ok(o)) = &self.audio {
@@ -1658,7 +1668,7 @@ impl eframe::App for App {
         self.track_window(ui);
         if self.home {
             egui::CentralPanel::default().show(ui, |ui| self.home_screen(ui));
-            self.dialogs(ui);
+            self.dialogs_and_auditions(ui);
             self.notices_ui(ui);
             self.keep_title(ui);
             self.focus_ring(ui);
@@ -1798,7 +1808,7 @@ impl eframe::App for App {
                 }
             }
         });
-        self.dialogs(ui);
+        self.dialogs_and_auditions(ui);
         self.import_window(ui);
         self.notices_ui(ui);
         self.keep_recovery(ui);

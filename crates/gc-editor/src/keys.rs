@@ -230,6 +230,7 @@ pub const VIEW_KEYS: &[(&str, &[(&str, &str)])] = &[
             ("Esc", "Stop writing"),
         ],
     ),
+    ("Music and sounds", &[("Space", "Preview, or stop"), ("Shift+Space", "Preview from the cursor's bar")]),
     ("The piano (music)", &[("A row of letter keys", "Play notes, when the keyboard is the piano"), ("Z / X", "Octave down / up")]),
     (
         "While a game plays",

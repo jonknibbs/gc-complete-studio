@@ -1,0 +1,17 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sounds/sword_swing",
+  "name": "Sword Swing",
+  "about": "A whoosh that grows.",
+  "kind": "sound",
+  "tags": [
+    "weapon"
+  ],
+  "credit": "Made for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "sword_swing.json": "sounds/sword_swing.json"
+  }
+}

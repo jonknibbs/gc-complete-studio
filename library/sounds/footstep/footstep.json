@@ -1,0 +1,15 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_footstep",
+  "name": "Footstep",
+  "ticksPerRow": 2,
+  "channel": 2,
+  "instruments": {
+    "step": {
+      "volume": [16, 6, 0]
+    }
+  },
+  "rows": ["G3 step", "off"]
+}

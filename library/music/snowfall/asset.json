@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "music/snowfall",
+  "name": "Snowfall",
+  "about": "Bells over a rolling piano, for snow, ice or a quiet night.",
+  "kind": "music",
+  "tags": [
+    "snow",
+    "calm",
+    "loop"
+  ],
+  "credit": "Composed for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "snowfall.json": "music/snowfall.json"
+  }
+}

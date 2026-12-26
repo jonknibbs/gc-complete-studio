@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_bounce",
+  "name": "Bounce",
+  "ticksPerRow": 2,
+  "channel": 1,
+  "instruments": {
+    "boing": {
+      "wave": [-8, -7, -6, -5, -4, -3, -2, -1, 0, 0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1, 0, 0, -1, -2, -3, -4, -5, -6, -7],
+      "volume": [28, 24, 20, 16]
+    }
+  },
+  "rows": ["G4 boing", "C4", "G4", "C5", "E5", "-", "off"]
+}
