@@ -673,3 +673,25 @@ pa_land:    .ds 1               ; a platformer scene's landing: the effect + 1 (
 pa_air:     .ds 1               ;   ticks the player has been in the air (255 at most)
 pa_end:
         .endif
+
+; The game's own assembly (phase 15, user.s): in a game built with ASM only, what is left of
+; the RAM the engine leaves alone (F400-F7FF): its own few bytes, then the game's, cleared by
+; ua_boot. Particles have F400-F57F, link play F600-F7FF.
+        .if LINK
+UA_TOP = $F600
+        .else
+UA_TOP = $F800
+        .endif
+        .if ASM
+        .if PARTICLES
+        .org $F580
+        .else
+        .org $F400
+        .endif
+ua_ram:
+ua_fn:      .ds 2               ; op_asm: the routine to call
+ua_n:       .ds 1               ;   and the arguments still to pop
+            .ds 1
+ua_args:    .ds 16              ; its arguments (words; ARG0-ARG7 in user.s)
+ua_game:                        ; from here, the game's
+        .endif

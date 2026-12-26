@@ -8,6 +8,7 @@ license.workspace = true
 
 [dependencies]
 gc-studio.workspace = true
+gc-asm.workspace = true
 gc-core.workspace = true
 gc-host.workspace = true
 gc-pack.workspace = true

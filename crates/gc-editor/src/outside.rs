@@ -17,9 +17,9 @@ pub fn is_picture(path: &str) -> bool {
 }
 
 /// The files watched for saves from other programs: pictures, and the project's JSON (scenes,
-/// sprites, backgrounds, music, scripts, project.json).
+/// sprites, backgrounds, music, scripts, project.json) and its own assembly.
 pub fn is_watched(path: &str) -> bool {
-    is_picture(path) || path.to_lowercase().ends_with(".json")
+    is_picture(path) || path.to_lowercase().ends_with(".json") || path.starts_with("asm/")
 }
 
 /// Each watched file's modified time and size on disk, as last seen.

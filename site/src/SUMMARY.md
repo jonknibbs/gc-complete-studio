@@ -14,6 +14,7 @@
 - [Score, lives and health](tutorials/score-lives-and-health.md)
 - [A game for two players](tutorials/two-players.md)
 - [Sparks and smoke](tutorials/sparks-and-smoke.md)
+- [Your own assembly](tutorials/your-own-assembly.md)
 
 # Guide
 
@@ -39,5 +40,6 @@
 
 - [The command line](programmers/command-line.md)
 - [Making games with an AI agent](programmers/ai-agents.md)
+- [Your own assembly](programmers/your-own-assembly.md)
 - [Project files](programmers/project-files.md)
 - [Under the hood](programmers/under-the-hood.md)

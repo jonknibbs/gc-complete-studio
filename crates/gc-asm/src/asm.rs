@@ -133,6 +133,47 @@ pub struct Output {
     pub kernel: bool,
     pub symbols: Vec<(String, Symbol)>,
     pub cart: CartInfo,
+    /// Where each source line's code and data went, by bank and address. A line in a macro
+    /// is the line that called it.
+    pub lines: Vec<LineAt>,
+}
+
+/// The bytes a source line became (the line table: breakpoints, the code view's hover).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineAt {
+    /// Cart bank and CPU address of its first byte.
+    pub bank: u8,
+    pub addr: u16,
+    pub len: u16,
+    /// The file as the source names it, and the line from 1.
+    pub file: std::sync::Arc<str>,
+    pub line: u32,
+    /// An instruction, not data.
+    pub code: bool,
+}
+
+/// A bank with something in it, and how many of its 8 KiB are free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BankUse {
+    pub bank: u8,
+    pub used: usize,
+    pub free: usize,
+}
+
+impl Output {
+    /// The cart banks the source fills any of, in order (the header counts as used).
+    pub fn banks(&self) -> Vec<BankUse> {
+        let first = if self.kernel { 0 } else { FIRST_CART_BANK };
+        self.used
+            .chunks(BANK_SIZE)
+            .enumerate()
+            .filter_map(|(i, c)| {
+                let header = if i == 0 && !self.kernel { c.iter().take(HEADER_LEN).filter(|u| !**u).count() } else { 0 };
+                let used = c.iter().filter(|u| **u).count() + header;
+                (used > header).then_some(BankUse { bank: first + i as u8, used, free: BANK_SIZE - used })
+            })
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -478,6 +519,11 @@ struct Pass<'a> {
     /// The other location counter (`.data` / `.program`), and whether `.data`'s is in use.
     other: (u8, u32),
     in_data: bool,
+    /// Set where code ran on from a full bank into the next (until the next `.org` or
+    /// `.bank`): the bank it filled.
+    ran_on: Option<u8>,
+    /// Where the lines' bytes went (the strict pass).
+    lines: Vec<LineAt>,
     /// Open `.if`s: whether the lines around it are assembled, and its condition.
     conds: Vec<Cond>,
 }
@@ -524,6 +570,8 @@ impl<'a> Pass<'a> {
             raw_header: false,
             other: (FIRST_CART_BANK, 0),
             in_data: false,
+            ran_on: None,
+            lines: Vec::new(),
             conds: Vec::new(),
         }
     }
@@ -562,7 +610,10 @@ impl<'a> Pass<'a> {
         self.pc += 1;
         if (0x2000..0xA000).contains(&self.pc) && (self.pc as usize).is_multiple_of(BANK_SIZE) {
             match self.bank.checked_add(1) {
-                Some(b) if !self.kernel || b < KERNEL_BANKS => self.bank = b,
+                Some(b) if !self.kernel || b < KERNEL_BANKS => {
+                    self.ran_on = Some(self.bank);
+                    self.bank = b;
+                }
                 _ if self.kernel => self.error("ran past kernel bank $1F"),
                 _ => self.error("ran past cart bank $FF"),
             }
@@ -590,7 +641,8 @@ impl<'a> Pass<'a> {
             return Err(if internal {
                 format!("overlaps earlier output at ${:04X}", self.pc)
             } else {
-                format!("overlaps earlier output at {:02X}:{:04X}", self.bank, self.pc)
+                let full = self.ran_on.map_or(String::new(), |b| format!(": bank ${b:02X} is full, and this ran on into bank ${:02X}", self.bank));
+                format!("overlaps earlier output at {:02X}:{:04X}{full}", self.bank, self.pc)
             });
         }
         Ok((internal, o))
@@ -750,10 +802,16 @@ impl<'a> Pass<'a> {
         }
         match encode::encode(mnemonic, &ops, self.pc as u16) {
             Some(bytes) => self.emit(&bytes),
-            None if self.branch_out_of_range(mnemonic, &ops) => self.error(format!(
-                "branch target out of range (-128..127 bytes): `{mnemonic} {}`; use jmp",
-                args.join(", ")
-            )),
+            None if self.branch_out_of_range(mnemonic, &ops) => {
+                self.error(format!("branch target out of range (-128..127 bytes): `{mnemonic} {}`; use jmp", args.join(", ")));
+                // Its size all the same: left out, the labels after it would move, bringing
+                // the target into range and out again, and the passes never settle.
+                let mut near = ops;
+                *near.last_mut().unwrap() = operand::Op::Abs(self.pc as u16);
+                if let Some(bytes) = encode::encode(mnemonic, &near, self.pc as u16) {
+                    self.emit(&bytes);
+                }
+            }
             None => self.error(format!("no encoding for `{mnemonic} {}`", args.join(", "))),
         }
     }
@@ -832,6 +890,7 @@ impl<'a> Pass<'a> {
             "org" if arity(n == 1, "ADDRESS") => {
                 if let Some(v) = self.int(&args[0], 0..=0xFFFF, "address") {
                     self.pc = v as u32;
+                    self.ran_on = None;
                 }
             }
             "bank" if arity(n == 1, "BANK") => {
@@ -842,6 +901,7 @@ impl<'a> Pass<'a> {
                 };
                 if let Some(v) = v {
                     self.bank = v as u8;
+                    self.ran_on = None;
                 }
             }
             "kernel" if arity(n == 0, "") => {
@@ -969,7 +1029,15 @@ fn run<'a>(lines: &[Line], strict: bool, prev: &'a HashMap<String, Symbol>, raw_
     for line in lines {
         p.location.clone_from(&line.location);
         for st in &line.stmts {
+            let (bank, pc) = (p.bank, p.pc);
             p.stmt(st);
+            // (`.ds` with no fill reserves without bytes: nothing to show there but labels.)
+            if strict && p.pc > pc && (0x2000..0xA000).contains(&pc) && matches!(st, Stmt::Instr(..) | Stmt::Dir(..) | Stmt::Incbin(_)) && !matches!(st, Stmt::Dir(d, _) if d == "org" || d == "program" || d == "data")
+                && let Some((file, n, _)) = crate::place(&line.location)
+            {
+                let file = p.lines.last().map(|l| &l.file).filter(|f| &***f == file).cloned().unwrap_or_else(|| file.into());
+                p.lines.push(LineAt { bank, addr: pc as u16, len: (p.pc - pc).min(0xFFFF) as u16, file, line: n as u32, code: matches!(st, Stmt::Instr(..)) });
+            }
         }
     }
     if !p.conds.is_empty() {
@@ -1028,7 +1096,7 @@ fn assemble_as(file: &str, source: &str, loader: &Loader, tiger: bool) -> Result
     if p.kernel {
         internal.resize(INTERNAL.len(), 0);
     }
-    Ok(Output { image: p.image, used: p.used, internal, kernel: p.kernel, symbols, cart: p.cart })
+    Ok(Output { image: p.image, used: p.used, internal, kernel: p.kernel, symbols, cart: p.cart, lines: p.lines })
 }
 
 #[cfg(test)]
@@ -1124,6 +1192,34 @@ nop
 ret
 ").unwrap_err();
         assert_eq!(err[0].0, "t.s:6: overlaps earlier output at 21:6000");
+    }
+
+    #[test]
+    fn a_branch_too_far_is_said_and_doesnt_unsettle_the_passes() {
+        // Left out for being out of range, the branch let its target back into range.
+        for gap in [126, 127, 128, 129, 200] {
+            let e = asm(&format!("start: br end\n dbnz r1, end\n .ds {gap}, 0\nend: ret\n"));
+            match e {
+                Ok(_) => assert!(gap < 126),
+                Err(e) => assert!(e.iter().all(|e| e.0.contains("out of range")), "{gap}: {e:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn each_line_knows_where_it_went() {
+        let load = |n: &str| if n == "b.s" { Ok(b"sub: nop\n ret\n".to_vec()) } else { Err("no".into()) };
+        let src = " .macro two\n nop\n nop\n .endm\nstart: two\n .db 1, 2, 3\n .include \"b.s\"\nv = 1\n .org $E000\nram: .ds 4\n";
+        let out = assemble("dir/a.s", src, &load).unwrap();
+        let l: Vec<_> = out.lines.iter().map(|l| (&*l.file, l.line, l.bank, l.addr, l.len, l.code)).collect();
+        assert_eq!(l, [("dir/a.s", 5, 0x20, 0x4020, 1, true), ("dir/a.s", 5, 0x20, 0x4021, 1, true), ("dir/a.s", 6, 0x20, 0x4022, 3, false), ("b.s", 1, 0x20, 0x4025, 1, true), ("b.s", 2, 0x20, 0x4026, 1, true)]);
+        assert_eq!(out.banks(), [BankUse { bank: 0x20, used: 0x27, free: 0x2000 - 0x27 }]);
+    }
+
+    #[test]
+    fn a_full_bank_is_named() {
+        let e = asm(".bank $23\n .org $6000\n nop\n .bank $22\n .org $6000\n .ds 8192, 1\n nop\n").unwrap_err();
+        assert_eq!(e[0].0, "t.s:7: overlaps earlier output at 23:8000: bank $22 is full, and this ran on into bank $23");
     }
 
     #[test]

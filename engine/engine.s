@@ -66,6 +66,9 @@ start:  di
         .if PARTICLES
         farcall pa_boot         ; the particles' RAM cleared (particles.s)
         .endif
+        .if ASM
+        farcall ua_boot         ; the game's own assembly: its RAM cleared (user.s)
+        .endif
         movw rr0, #STORE        ; the BIOS's store, empty (F0 00 00 FF), and its signature,
         mov r2, #$F0            ; so the console's BIOS keeps battery RAM at the next power-on
         mov (rr0)+, r2          ; (ram.s)
@@ -95,6 +98,10 @@ start:  di
         call obj_reset          ; every object at its home
         movw rr2, #start_scene
         call scene_start
+        .if ASM
+        mov r4, #UA_START
+        farcall ua_hook         ; the first scene has started (user.s)
+        .endif
         ei
 
 ; ---------------------------------------------------------------- main loop
@@ -481,6 +488,28 @@ op_part:
         jmp vm_next
         .endif
 
+        .if ASM
+; ASM (the game's own assembly, user.s): routine (word), arguments: pop them, the last first,
+; into ua_args; call the routine in the user bank; push what it leaves in rr0.
+op_asm: call vm_word
+        movw ua_fn, rr0
+        mov r0, (rr12)+
+        mov ua_n, r0
+.arg:   mov r0, ua_n
+        cmp r0, #0
+        br z, .go
+        dec r0
+        mov ua_n, r0
+        call vm_pop
+        mov r3, ua_n
+        sll r3
+        clr r2
+        movw ua_args(rr2), rr0
+        br .arg
+.go:    farcall ua_run
+        jmp push_next
+        .endif
+
 ; Wait for the next vblank (LCDC request), or 2 ticks if none comes.
 wait_vblank:
         mov r1, ticks
@@ -814,6 +843,38 @@ m_step_of:
         engine_call step_of
 m_thread_start:
         engine_call thread_start
+        .if ASM
+; What a game's own routines may call (docs/assembly.md, Assembly in a studio game;
+; gc_studio::asm lists them): run from the user bank at 6000, so each maps bank $21 back.
+api_random:                     ; rr0 = a random number, 0-65535
+        engine_call random
+api_actor:                      ; rr10 = actor r4's record. Uses r4
+        engine_call actor_ptr
+api_anim:                       ; the actor at rr10 plays animation r0, facing r1. Uses rr0-rr4, rr8
+        engine_call set_anim
+api_remove:                     ; remove the actor at rr10 (not the player). Uses rr0-rr8
+        engine_call remove_actor
+api_sound:                      ; play the sound effect rr0 (SOUND_id). Uses rr0-rr4, r7-rr10
+        engine_call sfx_play
+api_music:                      ; play the music rr0 (MUSIC_id; 0: silence). Uses the same
+        push MMU3
+        mov MMU3, #$21
+        call far_at
+        pop MMU3
+        farcall sd_music
+        ret
+api_flag:                       ; rr2 = flag rr0's byte, r4 = its bit in it
+        jmp flag_at
+api_div:                        ; rr0 / rr2, unsigned
+        jmp udiv
+api_cell:                       ; r0 = the collision cell at column r2, row r1. Uses rr8, rr12
+        push MMU4
+        mov r0, grid_bank
+        mov MMU4, r0
+        call cell_at
+        pop MMU4
+        ret
+        .endif
 tx_end:
 
 ; ---------------------------------------------------------------- what the text bank calls
@@ -1296,7 +1357,12 @@ change_scene:
         cmp r0, #0
         br z, .go
         call fx_out
-.go:    movw rr10, #actors
+.go:
+        .if ASM
+        mov r4, #UA_END
+        farcall ua_hook         ; the scene is ending (user.s)
+        .endif
+        movw rr10, #actors
         mov r0, A_DIR(rr10)
         push r0
         movw rr2, next_scene
@@ -1321,6 +1387,10 @@ change_scene:
         movw next_scene, rr0
         call trig_mask
         movw trig_in, rr10
+        .if ASM
+        mov r4, #UA_START
+        farcall ua_hook         ; the new one has started, its player placed (user.s)
+        .endif
         jmp fx_in
 
 ; ---------------------------------------------------------------- logic (one tick)
@@ -1338,7 +1408,11 @@ update:
         mov shake_t, r0
 .calm:  mov r0, menu_open       ; a pause menu: the actors, hits and buttons hold
         cmp r0, #2
+        .if ASM & LINK          ; (further with both)
+        jmp z, .held
+        .else
         br z, .held
+        .endif
         movw rr10, #actors
         mov r5, #MAX_ACTORS
 .a:     mov r0, A_FLAGS(rr10)
@@ -1370,6 +1444,10 @@ update:
         call check_talk
         call check_tap
         call check_keys
+        .if ASM
+        mov r4, #UA_TICK
+        farcall ua_hook         ; the game's own assembly, every tick (user.s)
+        .endif
         .if LINK
         farcall lk_p2_in        ; linked: player 2's turn, swapped in as the player (link.s)
         br nc, .held
@@ -3004,123 +3082,6 @@ fr_over:
         jmp nz, .e
         ret
 
-; d_key: the actors drawn (active and visible), in the order they are drawn, each as its
-; key: a lower key is drawn first. The list is made again, in slot order, only when which
-; slots are drawn changes (d_dead). A key's low 4 bits are its slot, so keys are unique and
-; ties go to the lower slot; the order depends only on where the actors stand (the editor
-; works it out the same way). Above the slot: 0 behind, $FFF in front, else in a by-feet
-; scene (d_feet) its feet, its hitbox's bottom (y + height, 1-4094), else $800, so slot
-; order. Only for d_sort's scenes (render draws the others in slot order without it). One
-; pass, an insertion sort: each
-; entry's key is worked out again where its actor stands now, then it goes among the entries
-; before it, which are in order already. The list is nearly in order from the last frame, so
-; an entry rarely moves. Uses r0-r5, r7-r13.
-depth_sort:
-        movw rr10, #actors      ; rr0: bit n set if slot n isn't drawn
-        mov r5, #MAX_ACTORS
-.m:     mov r4, A_FLAGS(rr10)
-        and r4, #F_ACTIVE | F_VISIBLE
-        cmp r4, #F_ACTIVE | F_VISIBLE ; carry: not both
-        rrc r0
-        rrc r1
-        addw rr10, #ACTOR_SIZE
-        dbnz r5, .m
-        movw rr2, d_dead
-        cmpw rr0, rr2
-        br z, .same
-        movw d_dead, rr0        ; which are drawn changed: the list again, in slot order
-        movw rr12, #d_key
-        movw rr10, #actors
-        clr r5
-        clr r7
-.b:     mov r4, A_FLAGS(rr10)
-        and r4, #F_ACTIVE | F_VISIBLE
-        cmp r4, #F_ACTIVE | F_VISIBLE
-        br nz, .bn
-        clr r4
-        mov (rr12)+, r4
-        mov (rr12)+, r5
-        inc r7
-.bn:    addw rr10, #ACTOR_SIZE
-        inc r5
-        cmp r5, #MAX_ACTORS
-        br nz, .b
-        mov d_n, r7
-.same:  mov r7, d_n
-        cmp r7, #2
-        br nc, .go
-        cmp r7, #0
-        br z, .out              ; none
-        mov r0, fr_bank         ; one: nothing to put in order, but scenery in front
-        cmp r0, #0              ;   compares its key
-        br nz, .go
-.out:   ret
-.go:        movw rr12, #d_key
-.k:     mov r5, 1(rr12)         ; the entry's slot
-        and r5, #$0F
-        mov r11, r5             ; its record: actors + slot * 32
-        swap r11
-        clr r10
-        sll r11
-        rlc r10
-        addw rr10, #actors
-        clr r0                  ; rr0: the key, 0 + slot if it's behind
-        mov r1, r5
-        clr r8
-        mov r9, r5
-        mov r4, d_depth(rr8)
-        cmp r4, #DEPTH_BEHIND
-        br z, .put
-        cmp r4, #DEPTH_FRONT
-        br z, .front
-        mov r4, d_feet
-        cmp r4, #0
-        br z, .mid
-        mov r4, A_SPRITE(rr10)  ; its height: a sprite starts with its hitbox's width and
-        clr r8                  ;   height
-        mov r9, r4
-        sll r9
-        addw rr8, #sprites
-        movw rr8, @rr8
-        mov r4, 1(rr8)
-        mov r2, A_YH(rr10)      ; its feet: y + height
-        mov r3, A_Y(rr10)
-        add r3, r4
-        adc r2, #0
-        cmp r2, #$10
-        br c, .sh
-        mov r2, #$0F            ; (past 4094: 4094)
-        mov r3, #$FE
-.sh:    sll r3                  ; * 16 + the slot
-        rlc r2
-        sll r3
-        rlc r2
-        sll r3
-        rlc r2
-        sll r3
-        rlc r2
-        or r3, r5
-        movw rr0, rr2
-        br .put
-.mid:   mov r0, #$80
-        br .put
-.front: mov r0, #$FF
-        or r1, #$F0
-.put:   movw rr8, rr12          ; where it goes: past each higher key before it
-.j:     cmpw rr8, #d_key
-        br z, .ins
-        movw rr2, -2(rr8)
-        cmpw rr2, rr0
-        br c, .ins              ; a lower key: it goes after it
-        movw @rr8, rr2          ; a higher one moves up
-        subw rr8, #2
-        br .j
-.ins:   movw @rr8, rr0
-        addw rr12, #2
-        dec r7
-        jmp nz, .k
-        ret
-
 ; rr8 = this page's (back_page's) rows to wipe, in pt_wipe. Uses r0.
 wipe_ptr:
         movw rr8, #pt_wipe
@@ -3256,8 +3217,8 @@ clip:   bbc r0, #7, .pos
         ret
 
 ; r4 = 1 if the text box is open and screen rows r1 .. r1 + r4 - 1 reach into it.
-; The particle bank calls it, so it stays below $6000, ahead of the camera's routines
-; (tests/layout.rs, link_play_and_particles_fit_together: the largest engine).
+; The particle bank calls it, and clip and pt_mark, so they stay below $6000 (the largest engine:
+; tests/assembly.rs, assembly_and_particles_fit_together).
 under_box:
         push r0
         mov r0, text_open       ; closed, as nearly always
@@ -3278,6 +3239,126 @@ under_box:
         ret
 .shut:  pop r0
 .clear: clr r4
+        ret
+
+; From here on, routines only the engine's own banks call: these may pass $6000, in a game with
+; much built in.
+
+; d_key: the actors drawn (active and visible), in the order they are drawn, each as its
+; key: a lower key is drawn first. The list is made again, in slot order, only when which
+; slots are drawn changes (d_dead). A key's low 4 bits are its slot, so keys are unique and
+; ties go to the lower slot; the order depends only on where the actors stand (the editor
+; works it out the same way). Above the slot: 0 behind, $FFF in front, else in a by-feet
+; scene (d_feet) its feet, its hitbox's bottom (y + height, 1-4094), else $800, so slot
+; order. Only for d_sort's scenes (render draws the others in slot order without it). One
+; pass, an insertion sort: each
+; entry's key is worked out again where its actor stands now, then it goes among the entries
+; before it, which are in order already. The list is nearly in order from the last frame, so
+; an entry rarely moves. Uses r0-r5, r7-r13.
+depth_sort:
+        movw rr10, #actors      ; rr0: bit n set if slot n isn't drawn
+        mov r5, #MAX_ACTORS
+.m:     mov r4, A_FLAGS(rr10)
+        and r4, #F_ACTIVE | F_VISIBLE
+        cmp r4, #F_ACTIVE | F_VISIBLE ; carry: not both
+        rrc r0
+        rrc r1
+        addw rr10, #ACTOR_SIZE
+        dbnz r5, .m
+        movw rr2, d_dead
+        cmpw rr0, rr2
+        br z, .same
+        movw d_dead, rr0        ; which are drawn changed: the list again, in slot order
+        movw rr12, #d_key
+        movw rr10, #actors
+        clr r5
+        clr r7
+.b:     mov r4, A_FLAGS(rr10)
+        and r4, #F_ACTIVE | F_VISIBLE
+        cmp r4, #F_ACTIVE | F_VISIBLE
+        br nz, .bn
+        clr r4
+        mov (rr12)+, r4
+        mov (rr12)+, r5
+        inc r7
+.bn:    addw rr10, #ACTOR_SIZE
+        inc r5
+        cmp r5, #MAX_ACTORS
+        br nz, .b
+        mov d_n, r7
+.same:  mov r7, d_n
+        cmp r7, #2
+        br nc, .go
+        cmp r7, #0
+        br z, .out              ; none
+        mov r0, fr_bank         ; one: nothing to put in order, but scenery in front
+        cmp r0, #0              ;   compares its key
+        br nz, .go
+.out:   ret
+.go:        movw rr12, #d_key
+.k:     mov r5, 1(rr12)         ; the entry's slot
+        and r5, #$0F
+        mov r11, r5             ; its record: actors + slot * 32
+        swap r11
+        clr r10
+        sll r11
+        rlc r10
+        addw rr10, #actors
+        clr r0                  ; rr0: the key, 0 + slot if it's behind
+        mov r1, r5
+        clr r8
+        mov r9, r5
+        mov r4, d_depth(rr8)
+        cmp r4, #DEPTH_BEHIND
+        br z, .put
+        cmp r4, #DEPTH_FRONT
+        br z, .front
+        mov r4, d_feet
+        cmp r4, #0
+        br z, .mid
+        mov r4, A_SPRITE(rr10)  ; its height: a sprite starts with its hitbox's width and
+        clr r8                  ;   height
+        mov r9, r4
+        sll r9
+        addw rr8, #sprites
+        movw rr8, @rr8
+        mov r4, 1(rr8)
+        mov r2, A_YH(rr10)      ; its feet: y + height
+        mov r3, A_Y(rr10)
+        add r3, r4
+        adc r2, #0
+        cmp r2, #$10
+        br c, .sh
+        mov r2, #$0F            ; (past 4094: 4094)
+        mov r3, #$FE
+.sh:    sll r3                  ; * 16 + the slot
+        rlc r2
+        sll r3
+        rlc r2
+        sll r3
+        rlc r2
+        sll r3
+        rlc r2
+        or r3, r5
+        movw rr0, rr2
+        br .put
+.mid:   mov r0, #$80
+        br .put
+.front: mov r0, #$FF
+        or r1, #$F0
+.put:   movw rr8, rr12          ; where it goes: past each higher key before it
+.j:     cmpw rr8, #d_key
+        br z, .ins
+        movw rr2, -2(rr8)
+        cmpw rr2, rr0
+        br c, .ins              ; a lower key: it goes after it
+        movw @rr8, rr2          ; a higher one moves up
+        subw rr8, #2
+        br .j
+.ins:   movw @rr8, rr0
+        addw rr12, #2
+        dec r7
+        jmp nz, .k
         ret
 
 ; The camera centres the player's hitbox, kept inside the scene: 0 .. scene_w - SCREEN_W

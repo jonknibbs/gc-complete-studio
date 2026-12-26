@@ -22,6 +22,7 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, su: &mut crate::s
             ui.add_space(6.0);
         });
         section(ui, "Levels", |ui| levels(ui, h));
+        crate::script_ui::hooks(ui, h, None);
     });
 }
 

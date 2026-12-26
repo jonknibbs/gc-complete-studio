@@ -139,10 +139,16 @@ OP_PART = 87                    ; which, an effect, then (1, 4 and 6) an actor: 
                                 ; scene's weather); stop the emitters of the effect ($FF:
                                 ; of any), 5 all or 6 an actor's; 8 a platformer scene's
                                 ; landing: a burst at the player's feet each time they land
+OP_ASM = 88                     ; routine (word), arguments: pop them, call the game's own
+                                ; routine with them, push its result (op_asm; user.s), with ASM
+        .if ASM
+VM_OP_COUNT = 89                ; each has its own number whatever else is built in: those left
+        .else                   ; out below the last are placeholders (vm_ops)
         .if PARTICLES
-VM_OP_COUNT = 88                ; PART only with particles (and 86 a placeholder without LINK)
+VM_OP_COUNT = 88
         .else
 VM_OP_COUNT = 86 + LINK         ; LINK only with link play
+        .endif
         .endif
 ENGINE_TOUCH_COL = 0            ; the last touch cell
 ENGINE_TOUCH_ROW = 1
@@ -377,12 +383,20 @@ vm_ops: .dw op_stop, op_push, op_pushb, op_load, op_store, op_loadl, op_storel
         .dw op_talk, op_hudshow, op_hudhide, op_asense, op_apath, op_anear
         .if LINK
         .dw op_link
-        .endif
-        .if PARTICLES
-        .if LINK == 0
+        .else
+        .if PARTICLES | ASM
         .dw op_stop             ; (86: LINK, without link play)
         .endif
+        .endif
+        .if PARTICLES
         .dw op_part
+        .else
+        .if ASM
+        .dw op_stop             ; (87: PART, without particles)
+        .endif
+        .endif
+        .if ASM
+        .dw op_asm
         .endif
 
 ; rr10 = the actor named by the byte operand at the PC (SELF: the owner, or the player).

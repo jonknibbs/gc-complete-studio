@@ -132,6 +132,8 @@ pub fn check(p: &Project) -> Value {
                 "scene": c.scene, "percent": c.percent(), "cycles": c.cycles, "sample": c.sample,
                 "parts": c.parts.iter().map(|p| json!({ "what": p.what, "cycles": p.cycles, "percent": gc_studio::cpu::percent(p.cycles) })).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
+            "assembly": part(u.asm, u.asm_limit),
+            "assembly_ram": part(u.asm_ram, u.asm_ram_limit),
         })
     });
     json!({

@@ -43,7 +43,8 @@ and scripts added after it.
 
 The **VM bytecode** event inserts bytes into a script as they are. The opcodes are listed in
 the repository's `engine/vm.s`. It's meant for trying out new engine features before they
-have an event of their own.
+have an event of their own. For routines in assembly, called from a script or on every tick,
+see [Your own assembly](your-own-assembly.md).
 
 ## Writing a game in assembly
 

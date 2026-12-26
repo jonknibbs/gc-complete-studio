@@ -408,6 +408,7 @@ impl App {
     pub(super) fn problems_panel(&mut self, ui: &mut Ui) {
         let p = theme::palette(ui);
         let mut go = None;
+        let mut line = None;
         let mut add = None;
         ui.horizontal(|ui| {
             ui.label(RichText::new("Problems").family(egui::FontFamily::Name(theme::SEMIBOLD.into())));
@@ -424,13 +425,18 @@ impl App {
                         theme::message(ui, Tone::Done, "No problems.");
                     }
                     for w in &b.warnings {
-                        theme::message(ui, Tone::Warning, w.to_string());
+                        if !code_problem(ui, w, Tone::Warning, &mut line) {
+                            theme::message(ui, Tone::Warning, w.to_string());
+                        }
                     }
                     ui.label(RichText::new(&b.summary).color(p.weak));
                 }
                 Some(Err(f)) => {
                     ui.label(RichText::new(format!("{} the build:", model::count(f.errors.len(), "problem stops", "problems stop"))).color(p.danger));
                     for e in &f.errors {
+                        if code_problem(ui, e, Tone::Error, &mut line) {
+                            continue;
+                        }
                         // Where it is, for people, with a link there; else the file and message.
                         match crate::events::locate(self.project(), &e.file, &e.message) {
                             Some(l) => {
@@ -462,7 +468,9 @@ impl App {
                         }
                     }
                     for w in &f.warnings {
-                        theme::message(ui, Tone::Warning, w.to_string());
+                        if !code_problem(ui, w, Tone::Warning, &mut line) {
+                            theme::message(ui, Tone::Warning, w.to_string());
+                        }
                     }
                 }
                 None => {
@@ -473,10 +481,30 @@ impl App {
         if let Some(l) = go {
             self.go_to_problem(l);
         }
+        if let Some((file, n)) = line {
+            self.go_to_line(&file, n);
+        }
         if let Some(id) = add {
             self.add_to_game(&id);
         }
     }
+}
+
+/// A problem in the game's own assembly, linked to its line; false when it's elsewhere.
+fn code_problem(ui: &mut Ui, d: &gc_studio::Diag, tone: Tone, go: &mut Option<(String, usize)>) -> bool {
+    let Some((n, what)) = crate::code_ui::line_of(&d.message).filter(|_| d.file.starts_with("asm/")) else { return false };
+    let p = theme::palette(ui);
+    let (glyph, colour) = if tone == Tone::Error { (icons::ERROR, p.danger) } else { (icons::WARNING, p.warning) };
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.label(theme::icon(glyph).color(colour));
+        ui.add_space(theme::space::XS);
+        if ui.link(format!("{}, line {n}", d.file)).on_hover_text("Go there").clicked() {
+            *go = Some((d.file.clone(), n));
+        }
+        ui.colored_label(colour, format!(": {what}"));
+    });
+    true
 }
 
 /// How full each of the cart's limited spaces is, from the last build that worked: small
@@ -582,8 +610,20 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, open: Option<&str>, stale: bool, no
             ),
         ));
     }
+    // The game's own assembly (phase 15), shown when it has some: its bank or its RAM,
+    // whichever is fuller.
+    if u.asm > 0 {
+        let full = share(u.asm, u.asm_limit).max(share(u.asm_ram, u.asm_ram_limit));
+        meters.push((
+            "Assembly",
+            full,
+            full,
+            format!("{} / {} bytes, {} / {} bytes of RAM", u.asm, u.asm_limit, u.asm_ram, u.asm_ram_limit),
+            "Your own assembly: its files share one 8 KiB bank, and what they keep in .data has a piece of RAM of its own.".to_owned(),
+        ));
+    }
     // Their percentages too when there's room, so neither the hint nor the build's state is
-    // squeezed out (a game with a HUD, scenery in front and particles has nine meters), and not
+    // squeezed out (a game with a HUD, scenery in front, particles and assembly has ten meters), and not
     // beside a notice, whose button they would move.
     let numbers = !notice && ui.available_width() >= 150.0 * meters.len() as f32;
     // Right to left: the last meter first.

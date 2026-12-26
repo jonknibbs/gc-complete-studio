@@ -40,6 +40,7 @@
       "$ref": "common.schema.json#/$defs/id"
     },
     "background": { "$ref": "common.schema.json#/$defs/id" },
+    "assembly": { "description": "Routines called in this scene, after the game's own (project.json's assembly).", "$ref": "common.schema.json#/$defs/assembly" },
     "collision": {
       "description": "Cells on an 8x8 grid, one string per row, top first: '.' open, '#' solid; in platformer scenes also '-' one-way (stood on from above, passed through from below and the sides) and 'H' ladder (climbed; its top is stood on). A scene is its background's size: 200x160 (20 rows of 25) for one screen, up to 2040x2040 (255 rows of 255) for one that scrolls, at most 8 KiB of cells.",
       "type": "array",

@@ -22,7 +22,8 @@ in the screenful with the most to draw; the rest cost only their logic. What the
 launch counts as half of it in the air at once.
 
 It leaves out what comes and goes: a recording playing (about 36% of a frame while it does,
-marked as `sample`), a HUD value changing, a one-off event. So a scene can be busier for a
+marked as `sample`), a HUD value changing, a one-off event. It can't tell what a game's own
+assembly takes (phase 15), so the routines run every tick aren't in it either. So a scene can be busier for a
 moment than its estimate, and is usually quieter.
 
 - `Build::usage.scenes` has a `SceneCost` a scene: cycles, and its parts, the dearest first.

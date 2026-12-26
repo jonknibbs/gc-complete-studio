@@ -7,6 +7,7 @@
 
 LINK = 0                        ; no link play (link.s)
 PARTICLES = 0                   ; no particles (particles.s)
+ASM = 0                         ; nor assembly of the game's own (user.s)
         .include "ram.s"
 
         .bank $20

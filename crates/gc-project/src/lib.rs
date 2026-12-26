@@ -8,6 +8,7 @@
 pub mod areas;
 pub mod assets;
 pub mod cart_icon;
+pub mod code;
 pub mod collectables;
 pub mod depth;
 pub mod duplicate;

@@ -13,6 +13,7 @@ pub use gc_project::{
 pub mod app;
 pub mod assets_ui;
 pub mod audio;
+pub mod code_ui;
 pub mod collectables;
 pub mod config;
 pub mod front;

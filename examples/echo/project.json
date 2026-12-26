@@ -1,0 +1,27 @@
+{
+  "format": "gcs-project",
+  "version": 1,
+  "cart": {
+    "name": "ECHO",
+    "programId": "0000",
+    "icon": {
+      "source": "icon.png"
+    }
+  },
+  "start": {
+    "scene": "sc_start",
+    "x": 100,
+    "y": 86,
+    "direction": "down"
+  },
+  "player": {
+    "sprite": "sp_hero",
+    "speed": 1
+  },
+  "variables": {
+    "v_1": {
+      "name": "luck",
+      "kind": "number"
+    }
+  }
+}

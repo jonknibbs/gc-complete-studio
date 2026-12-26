@@ -32,7 +32,16 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
         return None;
     }
     let huds = huds(p, &sy, &sheets, &mut spr.t, r);
-    let sc = scripts(p, &sy, &sv, &names, spr.launch_sprites.clone(), &scene_size, &huds, r)?;
+    // The game's own assembly (asm.rs), and the routines the engine is to call.
+    let own = asm::Own::load(files);
+    for (file, hooks) in std::iter::once(("project.json", &p.assembly)).chain(p.scenes.iter().map(|s| (s.file.as_str(), &s.assembly))) {
+        for (h, (key, _)) in hooks.iter().zip(asm::HOOKS) {
+            if let Some(why) = h.as_ref().and_then(|h| own.missing(h)) {
+                r.error(file, format!("assembly.{key}: {why}"));
+            }
+        }
+    }
+    let sc = scripts(p, &sy, &sv, &names, spr.launch_sprites.clone(), &scene_size, &huds, &own, r)?;
     if sc.link {
         // Link play: the last actor slot is player 2's (engine/ram.s LK_P2_SLOT).
         for s in &p.scenes {
@@ -68,9 +77,9 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
             r.warn(&c.file, w);
         }
     }
-    let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, &huds, r);
-    let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, sc.link, sc.particles.then_some(&pictures[..]), r)?;
-    let mut b = finish(p, s, &sy, &sv, &spr.t, &ib, data, r)?;
+    let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, &huds, !own.is_empty(), r);
+    let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, (sc.link, &own, &var_slots(&sy)), sc.particles.then_some(&pictures[..]), r)?;
+    let mut b = finish(files, p, s, &sy, &sv, &spr.t, &ib, data, &own, r)?;
     b.baked = baked;
     for (_, h, recs) in &huds.tables {
         let u = &mut b.usage;
@@ -92,6 +101,21 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     b.usage.scenes = costs;
     b.usage.cpu_limit = p.cpu_limit;
     Some(b)
+}
+
+/// Every number variable of the game and its scenes, with its place in `vars`.
+fn var_slots(sy: &Symbols) -> Vec<(String, u8)> {
+    let mut v: Vec<(String, u8)> = sy
+        .syms
+        .iter()
+        .filter_map(|(id, s)| match s {
+            Sym::Global(i) => Some((id.clone(), *i)),
+            Sym::SceneVar { slot, .. } => Some((id.clone(), *slot)),
+            _ => None,
+        })
+        .collect();
+    v.sort_by(|a, b| (a.1, &a.0).cmp(&(b.1, &b.0)));
+    v
 }
 
 /// What the scripts and data name: ids to symbols, and how many variables and flags.
@@ -990,10 +1014,11 @@ struct Scripts {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_sprites: HashMap<String, usize>, scene_size: &[(usize, usize)], huds: &Huds, r: &mut Report) -> Option<Scripts> {
+fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_sprites: HashMap<String, usize>, scene_size: &[(usize, usize)], huds: &Huds, own: &asm::Own, r: &mut Report) -> Option<Scripts> {
     let (syms, nglobal) = (&sy.syms, sy.nglobal);
     let (save, pass, pass_bytes) = (&sv.save, &sv.pass, sv.pass_bytes);
     let mut g = Gen::new(syms);
+    g.own = own.clone();
     g.hud_ids = huds.ids.clone();
     g.effects = p.particles.iter().enumerate().map(|(i, e)| (e.id.clone(), i as u8)).collect();
     g.falling = p.particles.iter().filter(|e| e.from == crate::particles::From::Top).map(|e| e.id.clone()).collect();
@@ -1576,7 +1601,7 @@ struct Chunk {
 /// The source up to `g_end`: the engine and the tables in its banks ($20-$21), with a far
 /// pointer for each chunk, and the chunks for the data banks.
 #[allow(clippy::too_many_arguments)]
-fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<String, usize>, w: &World, sc: &Scripts, t: &Tables, ib: &ImageBanks, huds: &Huds, r: &mut Report) -> (String, Vec<Chunk>) {
+fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<String, usize>, w: &World, sc: &Scripts, t: &Tables, ib: &ImageBanks, huds: &Huds, asm: bool, r: &mut Report) -> (String, Vec<Chunk>) {
     let sprite = |id: &str| p.sprites.iter().find(|s| s.id == id);
     let syms = &sy.syms;
     let scene_grid = &w.scene_grid;
@@ -1599,6 +1624,8 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
     // Particles (engine/particles.s; docs/engine.md, Particles): only in a game whose scripts
     // use them.
     line(&format!("PARTICLES = {}", sc.particles as u8));
+    // The game's own assembly (engine/user.s; asm.rs), in a game with some.
+    line(&format!("ASM = {}", asm as u8));
     line(&format!("LK_PID = ${:04X}", p.program_id));
     line("        .include \"ram.s\"");
     line("        .bank $20");
@@ -1945,12 +1972,14 @@ fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<St
 struct DataBanks {
     count: usize,
     image_banks: usize,
+    /// The game's own assembly's memory bank.
+    user_bank: Option<u8>,
 }
 
 /// The rest of the source: the chunks packed into data banks, the text, motion and save
 /// banks (with the save and password tables), the image and sample banks.
 #[allow(clippy::too_many_arguments)]
-fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayout, objects: &[(usize, &str, usize, i32, i32, i32)], ib: &mut ImageBanks, link: bool, particles: Option<&[Vec<Option<ParticlePicture>>]>, r: &mut Report) -> Option<(String, DataBanks)> {
+fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayout, objects: &[(usize, &str, usize, i32, i32, i32)], ib: &mut ImageBanks, (link, own, slots): (bool, &asm::Own, &[(String, u8)]), particles: Option<&[Vec<Option<ParticlePicture>>]>, r: &mut Report) -> Option<(String, DataBanks)> {
     let mut line = |l: &str| {
         s.push_str(l);
         s.push('\n');
@@ -1997,6 +2026,20 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
     } else {
         None
     };
+    // The game's own assembly has a bank too: the half still free, or half of another.
+    let mut user_bank = None;
+    if !own.is_empty() {
+        user_bank = spare.take();
+        if user_bank.is_none() {
+            let Some(b) = new_bank() else {
+                r.error("", "the game's own assembly doesn't fit in a 2 MiB cart".into());
+                return None;
+            };
+            data_image_banks += 1;
+            spare = Some(2 * b + 1);
+            user_bank = Some(2 * b);
+        }
+    }
     for c in chunks {
         if c.size > DATA_BANK_SIZE {
             r.error("", format!("{} takes {} bytes; a data bank holds {DATA_BANK_SIZE}", c.what, c.size));
@@ -2094,6 +2137,11 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
             line(l);
         }
     }
+    if let Some(ub) = user_bank {
+        for l in asm::source(p, own, ub, slots) {
+            line(&l);
+        }
+    }
     for (mb, _, lines) in &data_banks {
         line(&format!("        .bank ${mb:02X}"));
         line("        .org $8000");
@@ -2107,10 +2155,12 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
     // The build's hash, which a HELLO carries, so two builds of a game refuse to pair: of the
     // whole source but the pictures' and samples' bytes (in their own files).
     if link {
-        let hash = crc16(s.as_bytes());
+        let mut all = s.clone();
+        all.extend(own.files.iter().map(|(_, t)| t.as_str()));
+        let hash = crc16(all.as_bytes());
         s.push_str(&format!("LK_HASH = ${hash:04X}\n"));
     }
-    Some((s, DataBanks { count: data_banks.len(), image_banks: data_image_banks }))
+    Some((s, DataBanks { count: data_banks.len(), image_banks: data_image_banks, user_bank }))
 }
 
 /// CRC-16/CCITT-FALSE.
@@ -2128,7 +2178,7 @@ fn crc16(bytes: &[u8]) -> u16 {
 /// Assemble the source with the engine and the banks' pictures and samples, pack the cart,
 /// and say how much it takes.
 #[allow(clippy::too_many_arguments)]
-fn finish(p: &Project, s: String, sy: &Symbols, sv: &SaveLayout, t: &Tables, ib: &ImageBanks, data: DataBanks, r: &mut Report) -> Option<Build> {
+fn finish(files: &dyn Files, p: &Project, s: String, sy: &Symbols, sv: &SaveLayout, t: &Tables, ib: &ImageBanks, data: DataBanks, own: &asm::Own, r: &mut Report) -> Option<Build> {
     let (banks, sample_banks, placed) = (&ib.banks, &ib.sample_banks, &ib.placed);
     let (syms, nglobal, nflag, scene_var_max, save_bits) = (&sy.syms, sy.nglobal, sy.nflag, sy.scene_var_max, sv.save_bits);
     let (icon_image, skipped_banks, data_image_banks) = (ib.icon_image, ib.skipped_banks, data.image_banks);
@@ -2142,11 +2192,20 @@ fn finish(p: &Project, s: String, sy: &Symbols, sv: &SaveLayout, t: &Tables, ib:
     }
     let load = |name: &str| match engine::SOURCES.iter().find(|(n, _)| *n == name) {
         Some((_, text)) => Ok(text.as_bytes().to_vec()),
-        None => bins.get(name).cloned().ok_or_else(|| "not found".to_owned()),
+        None => match (bins.get(name), asm::path_of(files, name)) {
+            (Some(b), _) => Ok(b.clone()),
+            (None, Some(path)) => files.read(&path),
+            (None, None) => Err("not found".to_owned()),
+        },
     };
     let out = match gc_asm::assemble("game.s", &s, &load) {
         Ok(o) => o,
         Err(errors) => {
+            // What's wrong in the game's own assembly comes first: it can upset the rest.
+            if let Some(own) = asm::errors(files, &errors, data.user_bank) {
+                r.errors.extend(own);
+                return None;
+            }
             // Tables that run past the fixed banks' end fail here, before the check below.
             if errors.iter().any(|e| e.0.contains("outside the cart windows")) {
                 r.error("", format!("the engine and the game's tables (sprites, animations, frames, variables) take more than {CODE_LIMIT} bytes"));
@@ -2177,6 +2236,27 @@ fn finish(p: &Project, s: String, sy: &Symbols, sv: &SaveLayout, t: &Tables, ib:
             return None;
         }
     };
+    // The game's own assembly: that it fits its bank and its RAM, what it names of the
+    // engine's, and where its lines went.
+    let mut asm_usage = (0, 0, 0, 0);
+    let mut lines = vec![];
+    if let Some(ub) = data.user_bank {
+        let at = |l: &str| lookup(&out, l).map_or((None, 0), |s| (s.bank, s.value as usize));
+        let (start, end) = (at("ua_own").1, at("ua_code_end"));
+        let size = (end.0.map_or(0, |b| b as usize) * asm::BANK + (end.1 & 0x1FFF)).saturating_sub(ub as usize * asm::BANK + (start & 0x1FFF));
+        let room = asm::BANK - (start & 0x1FFF);
+        let (ram, ram_end, top) = (at("ua_game").1, at("ua_ram_end").1, lookup(&out, "UA_TOP").map_or(0, |s| s.value as usize));
+        if ram_end > top {
+            r.error(asm::DIR, format!("the game's own assembly asks for {} bytes of RAM (.data); it has {}", ram_end - ram, top - ram));
+        }
+        asm_usage = (size, room, ram_end.saturating_sub(ram), top - ram);
+        let names: HashSet<&str> = out.symbols.iter().map(|(n, _)| n.as_str()).filter(|n| !n.contains('.')).collect();
+        r.warnings.extend(asm::private_names(own, &names));
+        lines = out.lines.iter().filter_map(|l| Some(gc_asm::LineAt { file: asm::path_of(files, &l.file)?.into(), ..l.clone() })).collect();
+        if !r.errors.is_empty() {
+            return None;
+        }
+    }
     let sym = cart::symbol_file(&out);
     let consts = out.symbols.iter().filter(|(_, s)| !s.label).map(|(n, s)| (n.clone(), s.value)).collect();
     let map = symbol_map(p, syms, &out, nglobal);
@@ -2204,7 +2284,11 @@ fn finish(p: &Project, s: String, sy: &Symbols, sv: &SaveLayout, t: &Tables, ib:
         flag_limit: engine::ram::MAX_FLAGS,
         save_bits,
         save_bit_limit: SAVE_BITS,
+        asm: asm_usage.0,
+        asm_limit: asm_usage.1,
+        asm_ram: asm_usage.2,
+        asm_ram_limit: asm_usage.3,
         ..Usage::default()
     };
-    Some(Build { rom, sym, map, source: s, consts, warnings: vec![], summary, usage, baked: vec![] })
+    Some(Build { rom, sym, map, source: s, consts, warnings: vec![], summary, usage, baked: vec![], lines })
 }

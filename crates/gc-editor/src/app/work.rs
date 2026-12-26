@@ -150,6 +150,7 @@ impl App {
             View::Sprite(id) => assets::find(p, Kind::Sprite, id).map(|a| ("sprite", a.name().to_owned())),
             View::Background(id) => assets::find(p, Kind::Background, id).map(|a| ("background", a.name().to_owned())),
             View::Music(id) => music::find(p, id).map(|s| (if s.is_music() { "music" } else { "sound" }, s.name().to_owned())),
+            View::Code(path) => Some(("code file", gc_project::code::stem(path).to_owned())),
             _ => None,
         });
         let text = match named {
