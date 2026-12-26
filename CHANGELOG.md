@@ -42,6 +42,15 @@ version is a `## VERSION (date)` heading; keep the newest first.
 - `gcs asm` says how full each bank is, an overflow names the bank, and errors give the file
   and line they are in.
 
+### Music and sound
+- Fifteen tunes and 28 sound effects in the library, to hear and add from the Library view or
+  as you make a new tune or sound.
+- Sixteen ready-made instruments for the tone channels, from piano to accordion, and drum
+  presets for the noise channel.
+- A friendlier Music view: Space plays and stops, the tempo is in beats a minute, the bar and
+  the time show as it plays, and clicking a channel's name chooses it.
+- Record takes the piano's keys held with the mouse, and the computer's keys.
+
 ## 0.5.0 (2026-12-24)
 
 Games for two players, characters that notice the player, sword fights, a much bigger
