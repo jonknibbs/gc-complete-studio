@@ -23,11 +23,15 @@ gcs = { path = "crates/gcs" }
 # the editor), so it's optimised a little too; dependencies (the emulator) fully.
 [profile.dev]
 opt-level = 1
+# Line numbers only: a panic still shows its file and line, and each test program and
+# incremental cache is smaller. To step through variables in a debugger, build with
+# `--config "profile.dev.debug=true"`.
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 2
 # No debug info for the libraries (wgpu, egui, naga, ...): it was nine tenths of each test
-# program, copied into every one. The workspace's own crates keep theirs.
+# program, copied into every one. The workspace's crates keep line numbers.
 debug = false
 
 # The portable zip's build (`cargo run -p xtask -- dist`): release, without the debug info
