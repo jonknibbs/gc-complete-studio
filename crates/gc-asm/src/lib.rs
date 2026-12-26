@@ -14,7 +14,7 @@ pub mod names;
 pub mod operand;
 pub mod tiger;
 
-pub use asm::{CartInfo, Loader, Output, Symbol, assemble, assemble_tiger};
+pub use asm::{BankUse, CartInfo, LineAt, Loader, Output, Symbol, assemble, assemble_tiger};
 
 use std::fmt;
 
@@ -28,6 +28,24 @@ impl fmt::Display for AsmError {
 }
 
 impl std::error::Error for AsmError {}
+
+impl AsmError {
+    /// The file and line (from 1) it is about, and the message without them, if it has them.
+    pub fn place(&self) -> Option<(&str, usize, &str)> {
+        place(&self.0)
+    }
+}
+
+/// `file:12: message` (or `file:12 (macro m, file:3): message`, or a location alone) apart.
+/// A file name may have a colon of its own (`C:/game/a.s`), but not one before a number.
+pub fn place(s: &str) -> Option<(&str, usize, &str)> {
+    let (at, n, end) = s.match_indices(':').find_map(|(i, _)| {
+        let digits = s[i + 1..].bytes().take_while(u8::is_ascii_digit).count();
+        let end = i + 1 + digits;
+        (digits > 0 && (end == s.len() || s[end..].starts_with(": ") || s[end..].starts_with(" (macro "))).then(|| (i, &s[i + 1..end], end))
+    })?;
+    Some((&s[..at], n.parse().ok()?, s[end..].trim_start_matches(':').trim_start()))
+}
 
 /// Assemble one instruction, as it would sit at `addr` (for relative branches).
 /// Text after `;` is a comment.
@@ -64,6 +82,15 @@ mod tests {
         for ((text, bytes), addr) in src.iter().zip(addrs) {
             assert_eq!(assemble_instr(text, addr).as_deref(), Ok(*bytes), "{text}");
         }
+    }
+
+    #[test]
+    fn an_errors_file_and_line() {
+        let p = |s: &str| place(s).map(|(f, l, m)| (f.to_owned(), l, m.to_owned()));
+        assert_eq!(p("C:/g/a.s:12: no: such"), Some(("C:/g/a.s".into(), 12, "no: such".into())));
+        assert_eq!(p("a.s:3 (macro m, b.s:9): bad"), Some(("a.s".into(), 3, "(macro m, b.s:9): bad".into())));
+        assert_eq!(p("a.s:3"), Some(("a.s".into(), 3, String::new())));
+        assert_eq!(p("a.s: symbol values did not settle"), None);
     }
 
     #[test]

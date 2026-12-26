@@ -40,6 +40,7 @@
       "required": ["name", "programId"],
       "additionalProperties": false
     },
+    "assembly": { "description": "Routines of the game's own assembly that the engine calls in every scene.", "$ref": "common.schema.json#/$defs/assembly" },
     "hud": {
       "description": "The game's HUD, shown by the scenes of the types it lists (scenes can have none, or their own).",
       "$ref": "common.schema.json#/$defs/hud"
@@ -90,6 +91,13 @@
       },
       "required": ["sprite", "speed"],
       "additionalProperties": false
+    },
+    "cpuLimit": {
+      "description": "The build warns about a scene estimated to take more than this much of each frame, in percent (docs/cpu-budget.md). Past about 60 a scene may slow down to 30 pictures a second.",
+      "type": "integer",
+      "minimum": 20,
+      "maximum": 200,
+      "default": 60
     },
     "variables": {
       "description": "Global variables and flags, keyed by id.",

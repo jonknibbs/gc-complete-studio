@@ -142,7 +142,7 @@ impl ImportUi {
         if !img::is_picture(file) {
             return Err(match kind {
                 Kind::Background => "A background is a PNG or JPEG picture.".into(),
-                Kind::Sprite => "A sprite is a PNG or an Aseprite file (.aseprite, .ase).".into(),
+                Kind::Sprite | Kind::Particles => "A sprite is a PNG or an Aseprite file (.aseprite, .ase).".into(),
             });
         }
         if kind == Kind::Sprite && !file.to_ascii_lowercase().ends_with(".png") {
@@ -422,7 +422,7 @@ impl ImportUi {
                     return Err("Nothing is drawn in it: every pixel is see-through or the lightest shade.".into());
                 }
             }
-            Kind::Sprite => {}
+            Kind::Sprite | Kind::Particles => {}
         }
         Ok(())
     }
@@ -436,7 +436,8 @@ impl ImportUi {
             Target::New => {
                 let (np, id) = match self.kind {
                     Kind::Background => assets::import_background(p, &self.file, &self.data, &s)?,
-                    Kind::Sprite => assets::import_sprite(p, &self.file, &self.data, self.frame, &s)?,
+                    // (A particle effect takes its sheet in its own view.)
+                    Kind::Sprite | Kind::Particles => assets::import_sprite(p, &self.file, &self.data, self.frame, &s)?,
                 };
                 Outcome::Done(np, format!("Imported {name}."), Some(id))
             }
@@ -457,7 +458,7 @@ impl ImportUi {
         let mut out = None;
         ui.heading(match (&self.target, self.kind) {
             (Target::New, Kind::Background) => "Import a background",
-            (Target::New, Kind::Sprite) => "Import a sprite",
+            (Target::New, Kind::Sprite | Kind::Particles) => "Import a sprite",
             (Target::Adjust(_), _) => "Adjust the picture",
             (Target::Replace(_), _) => "Replace the picture",
             (Target::Layer(..), _) => "Import as a layer",

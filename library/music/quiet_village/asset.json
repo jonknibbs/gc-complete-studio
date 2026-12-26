@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "music/quiet_village",
+  "name": "Quiet Village",
+  "about": "A gentle waltz for a town, a house or a shop.",
+  "kind": "music",
+  "tags": [
+    "town",
+    "calm",
+    "loop"
+  ],
+  "credit": "Composed for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "quiet_village.json": "music/quiet_village.json"
+  }
+}

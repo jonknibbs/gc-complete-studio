@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sounds/text_blip",
+  "name": "Text Blip",
+  "about": "A tiny blip, for a line of text.",
+  "kind": "sound",
+  "tags": [
+    "menu",
+    "talk"
+  ],
+  "credit": "Made for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "text_blip.json": "sounds/text_blip.json"
+  }
+}

@@ -6,6 +6,7 @@ asset.json (library/README.md):
     library/sprites/<category>/<slug>/   <slug>.png, <slug>.json (gcs-sprite), asset.json
     library/backgrounds/<slug>/          <slug>.png, <slug>.json (gcs-background), asset.json
     library/stamps/<set>/                a PNG a stamp, asset.json
+    library/particles/<slug>/            <slug>.json (gcs-particles), <slug>.png if drawn, asset.json
     library/scenes/<slug>/               <slug>.json (gcs-scene: a background's walls), asset.json
 
 A sprite's picture is the editor's own layout ("layout": "frames"): a row per animation
@@ -25,6 +26,8 @@ sys.path.insert(0, os.path.dirname(__file__))
 from px import T  # noqa: E402
 import sprites_art  # noqa: E402
 import bg_art  # noqa: E402
+import particles_art  # noqa: E402
+import music  # noqa: E402
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), '..'))
 GREYS = [255, 170, 85, 0]
@@ -335,6 +338,15 @@ def write_backgrounds():
                 # front of the characters whose feet are above each piece's bottom (phase 30).
                 if i == 2 and b['scene'] == 'topdown':
                     layer['front'] = True
+                # What it says about walls when they're guessed (phase 31): the ground is
+                # walked over and a layer of nothing but walls is solid, where that helps the
+                # guess (`tests/editor/guess_walls.rs`; a layer holds only what differs from
+                # the ground, so a light wall on a marked ground has holes). It changes no
+                # game, so it isn't a new revision.
+                if name in ('Walls', 'Walls, water and bridge'):
+                    layer['walls'] = 'solid'
+                elif i == 0 and sl not in ('castle_hall', 'forest_path', 'village', 'snowy_wood'):
+                    layer['walls'] = 'open'
                 layers.append(layer)
             v['source'] = f'backgrounds/{sl}.flat.png'
             v['layers'] = layers
@@ -439,12 +451,14 @@ def main():
         shutil.rmtree(os.path.join(ROOT, d), ignore_errors=True)
     write_sprites()
     write_backgrounds()
+    particles_art.write()
     os.makedirs(os.path.join(ROOT, 'sheet'), exist_ok=True)
     sprite_sheet(os.path.join(ROOT, 'sheet', 'sprites.png'))
     background_sheet(os.path.join(ROOT, 'sheet', 'backgrounds.png'))
     animation_gif(os.path.join(ROOT, 'sheet', 'animations.gif'))
     mock_scenes(os.path.join(ROOT, 'sheet', 'scenes.png'))
     walls_sheet(os.path.join(ROOT, 'sheet', 'walls.png'))
+    print(music.write_music(), 'tunes,', music.write_sounds(), 'sound effects')
     print(len(sprites_art.ASSETS), 'sprites,', len(bg_art.BACKGROUNDS), 'backgrounds,', len(bg_art.STAMPS), 'stamps')
 
 

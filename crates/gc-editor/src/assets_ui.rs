@@ -69,6 +69,7 @@ fn exts(kind: Kind) -> &'static [&'static str] {
     match kind {
         Kind::Sprite => &["png", "aseprite", "ase"],
         Kind::Background => &["png"],
+        Kind::Particles => &["png", "aseprite", "ase"],
     }
 }
 
@@ -81,6 +82,7 @@ fn common(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: 
     let title = match kind {
         Kind::Sprite => "Sprite",
         Kind::Background => "Background",
+        Kind::Particles => "Particle effect",
     };
     // A layered background's pictures are its layers': the Layers section replaces, adjusts
     // and opens the chosen one.
@@ -100,6 +102,7 @@ fn common(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: 
             ui.weak(format!("Picture: {}", v["source"].as_str().unwrap_or("?")));
             let hint = match kind {
                 Kind::Sprite => "Pick a new version of the picture; the frames and settings stay",
+                Kind::Particles => "Pick a new sheet, cut in cells of 8x8",
                 Kind::Background => "Pick a new picture; you can crop and adjust it before it replaces this one",
             };
             if ui.button("Replace picture...").on_hover_text(hint).clicked()
@@ -152,7 +155,7 @@ fn common(ui: &mut Ui, h: &mut History, p: &Project, images: &mut Images, kind: 
                 .button("Adjust the picture...")
                 .on_hover_text(match kind {
                     Kind::Background => "Its size and crop, and how its colours become the four shades, with a preview",
-                    Kind::Sprite => "How its colours become the four shades, with a preview",
+                    Kind::Sprite | Kind::Particles => "How its colours become the four shades, with a preview",
                 })
                 .clicked()
         {

@@ -96,6 +96,33 @@ pastes cells copied in any scene: they follow the pointer until you click to put
 (Esc drops them). Tick **With what's on them** to copy, cut and move the characters, doors,
 triggers, animated areas and collectables standing on the cells too.
 
+**Guess the walls** works them out from the background's picture, to save painting what the
+picture already shows. Nothing changes yet: the walls it would paint are shown over the
+scene, those that are new outlined.
+
+![The walls guessed for a house, shown over the picture](../images/guess-01-house.png)
+
+- Click a cell, or drag over several, to put the guess right: a wall becomes open, and an
+  open cell becomes the kind picked.
+- **Eagerness** to the right makes paler and thinner things walls; to the left, only the
+  darkest.
+- **Outlined shapes are solid**: something small with a black outline is a wall all through,
+  and so is a space nothing can get to.
+- **Rugs and tops are open**: rugs are walked on, and characters go behind the tops of trees
+  and pillars.
+- **Use layers and stamps**: a background's layers can say **Walls** or **Not walls** (see
+  [Art](art.md)), and stamps on stamp layers bring their own walls.
+- If the scene has walls already, **Keep** leaves them and fills in round them; **Replace**
+  lets the guess decide every cell.
+- **Keep with the picture** saves the walls with the background too: a scene given that
+  background later begins with them.
+
+**Apply** (Enter) paints them, as one step for Undo; **Cancel** (Esc) leaves the scene as it
+was. With cells selected first (**Select walls**), only those are guessed. In a platformer,
+thin platforms become one-way and rungs become ladders. Doors, and where the player starts,
+stay open. On the library's pictures about 19 cells in 20 come out right; light walls
+without an outline are what it misses most, so look it over.
+
 **Wall stamps** are shapes of walls kept to put down again: a row of platforms, a staircase,
 a doorway. With cells selected, **Make a wall stamp** keeps them as one of your game's; the
 strip under the buttons then shows them with the ready-made ones (a room's outline, gaps
@@ -210,6 +237,14 @@ A game has one or the other: once it has energy, **Lives** is greyed, and the ot
   game goes to the **Game over** card, which puts the energy back to full.
 
 Change how much a hit takes in **Lose energy** itself. A pit or a hazard calls it too.
+
+## Weather
+
+**Weather**, in a scene's settings, is an effect that falls over the whole screen from the
+moment the scene starts: **Rain**, **Snow** or **Falling leaves** from the library, or an
+effect of your own that starts along the top of the screen. It stays with the view as a large
+scene scrolls. In a platformer, **Landing** below it is an effect at the player's feet each
+time they land. See [Particles](particles.md).
 
 ## A room's name
 

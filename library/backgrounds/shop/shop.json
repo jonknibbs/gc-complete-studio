@@ -8,12 +8,14 @@
     {
       "id": "ly_floor",
       "name": "Floor",
-      "picture": "backgrounds/shop.layers/ly_floor.png"
+      "picture": "backgrounds/shop.layers/ly_floor.png",
+      "walls": "open"
     },
     {
       "id": "ly_walls",
       "name": "Walls",
-      "picture": "backgrounds/shop.layers/ly_walls.png"
+      "picture": "backgrounds/shop.layers/ly_walls.png",
+      "walls": "solid"
     },
     {
       "id": "ly_counter_and_goods",

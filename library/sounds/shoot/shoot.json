@@ -1,0 +1,15 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_shoot",
+  "name": "Shoot",
+  "ticksPerRow": 2,
+  "channel": 2,
+  "instruments": {
+    "shot": {
+      "volume": [24, 14, 6, 0]
+    }
+  },
+  "rows": ["C6 shot", "A5", "F5", "off"]
+}

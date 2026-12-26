@@ -146,7 +146,8 @@ fn a_shelved_sprite_in_use_is_a_problem_with_a_fix() {
     until(&mut h, "the problem", shelf_problem);
     h.state_mut().export(); // opens the problems
     h.run();
-    assert!(h.query_all_by_label_contains("Old man is on the shelf").next().is_some(), "named for people");
+    assert!(h.query_all_by_label_contains("\"Old man\" is on the shelf").next().is_some(), "named for people");
+    assert!(h.query_by_label("Room › Old man › sprite").is_some(), "and whose sprite it is");
     shot(&mut h, "problem");
     h.get_all_by_label("Add Old man to game").next().unwrap().click();
     h.run();

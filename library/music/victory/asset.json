@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "music/victory",
+  "name": "Victory",
+  "about": "A short fanfare for a level cleared or a prize won. Plays once.",
+  "kind": "music",
+  "tags": [
+    "jingle",
+    "win"
+  ],
+  "credit": "Composed for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "victory.json": "music/victory.json"
+  }
+}

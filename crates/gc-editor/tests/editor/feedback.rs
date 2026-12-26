@@ -81,11 +81,11 @@ fn the_build_runs_off_the_ui_thread_and_the_status_bar_says_so() {
     until(&mut h, "the build in", |h| !h.state().building() && h.state().usage().is_some());
     h.run();
     assert!(h.query_by_label("Ready").is_some(), "the status bar says it's built");
-    for meter in ["Code", "Banks", "Numbers", "Flags", "Save data"] {
+    for meter in ["Code", "Banks", "Numbers", "Flags", "Save data", "CPU"] {
         assert!(h.query_by_label(meter).is_some(), "the {meter} meter");
     }
     // Each says how full it is as a number too: Flags, from the build's own figures.
-    let u = *h.state().usage().unwrap();
+    let u = h.state().usage().unwrap().clone();
     let flags = format!("{}%", (u.flags as f32 / u.flag_limit.max(1) as f32 * 100.0).round() as i32);
     assert!(h.query_all_by_label(&flags).next().is_some(), "{flags} beside the Flags meter");
     // A change builds again.
@@ -94,6 +94,41 @@ fn the_build_runs_off_the_ui_thread_and_the_status_bar_says_so() {
     h.get_by_label("+ Number").click();
     h.run();
     until(&mut h, "the new number built", |h| h.state().usage().is_some_and(|u| u.variables == 4));
+}
+
+/// How busy the CPU is (phase 34): the meter, what a scene spends it on in its inspector, and
+/// the game's own limit, past which the build warns.
+#[test]
+fn a_scene_says_what_keeps_the_cpu_busy_and_the_game_sets_the_limit() {
+    let place = Place::new("cpu", false);
+    let mut h = place.start();
+    until(&mut h, "the build in", |h| h.state().usage().is_some() && !h.state().building());
+    h.run();
+    let u = h.state().usage().unwrap().clone();
+    let room = u.scenes.iter().find(|c| c.scene == "sc_room").unwrap().percent();
+    h.get_all_by_label("Room").next().unwrap().click();
+    h.run();
+    let line = format!("CPU: about {room}% of each frame with everything going.");
+    h.get_by_label(&line).scroll_to_me();
+    h.run();
+    h.get_by_label("What the CPU spends it on").click();
+    h.run();
+    assert!(h.query_by_label_contains("1 actor that stands").is_some());
+    assert!(h.query_by_label_contains("The engine, with the player moving").is_some());
+    // The limit, in Game settings: only one that isn't the usual is kept in the project.
+    h.get_by_label("Game settings").click();
+    h.run();
+    assert_eq!(gc_editor::model::project_json(h.state().project()).get("cpuLimit"), None);
+    h.get_by_label("Warn when a scene takes").scroll_to_me();
+    h.run();
+    h.get_by_label("Warn when a scene takes").click();
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.event(egui::Event::Text("20".into()));
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(gc_editor::model::project_json(h.state().project())["cpuLimit"], 20);
+    until(&mut h, "built with the limit", |h| h.state().usage().is_some_and(|u| u.cpu_limit == 20));
 }
 
 #[test]
@@ -122,6 +157,36 @@ fn problems_are_counted_in_the_status_bar_and_listed_in_their_panel() {
     h.get_by_label("Close the message").click();
     h.run();
     assert!(h.state().notices().is_empty());
+}
+
+/// An actor off its scene is named (not numbered), and its link opens the scene with it
+/// selected; a sprite's problem opens the sprite.
+#[test]
+fn problems_name_what_is_wrong_and_open_it() {
+    let place = Place::new("names", false);
+    let mut p = gc_editor::project::read_folder(&place.dir).unwrap();
+    let mut room: Value = p.read_json("scenes/room.json").unwrap();
+    room["actors"]["a_old_man"]["x"] = 900.into();
+    p = p.with_json("scenes/room.json", &room);
+    gc_editor::project::save_to_folder(&place.dir, &p, None).unwrap();
+    let mut h = place.start();
+    until(&mut h, "the problem counted", |h| h.query_by_label("1 problem").is_some());
+    h.get_by_label("1 problem").click();
+    h.run();
+    assert!(h.query_by_label_contains("actor \"Old man\" is off the scene").is_some());
+    let link = |h: &mut Harness<App>, text: &str| {
+        h.get_by_role_and_label(egui::accesskit::Role::Link, text).click();
+        h.run();
+    };
+    link(&mut h, "Room");
+    assert_eq!(h.state().scene_ui().unwrap().sel, Some(gc_editor::scene::Sel::Actor("a_old_man".into())), "selected");
+
+    let mut hero: Value = p.read_json("sprites/hero.json").unwrap();
+    hero["animations"]["idle"]["facings"]["down"][0]["rect"]["x"] = 900.into();
+    h.state_mut().apply(p.with_json("sprites/hero.json", &hero));
+    until(&mut h, "the sprite's problem", |h| h.query_by_label_contains("animation \"idle\" down frame 1: rect is outside").is_some());
+    link(&mut h, "Sprite Hero");
+    assert_eq!(h.state().sprite_ui().unwrap().sprite, "sp_hero", "its view is open");
 }
 
 #[test]

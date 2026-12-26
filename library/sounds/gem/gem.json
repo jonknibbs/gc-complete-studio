@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_gem",
+  "name": "Gem",
+  "ticksPerRow": 2,
+  "channel": 1,
+  "instruments": {
+    "spark": {
+      "wave": [7, 7, 7, 7, 7, 7, 7, 7, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8],
+      "volume": [24, 18, 12, 6, 0]
+    }
+  },
+  "rows": ["E6 spark", "G#6", "B6", "E6", "G#6", "B6", "-", "off"]
+}

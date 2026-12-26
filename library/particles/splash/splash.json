@@ -1,0 +1,53 @@
+{
+  "format": "gcs-particles",
+  "version": 1,
+  "id": "fx_splash",
+  "name": "Splash",
+  "source": "particles/splash.png",
+  "import": {
+    "colourOrder": [
+      "#ffffff",
+      "#aaaaaa",
+      "#555555",
+      "#000000"
+    ]
+  },
+  "shape": {
+    "frames": [
+      {
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "w": 8,
+          "h": 8
+        }
+      },
+      {
+        "rect": {
+          "x": 8,
+          "y": 0,
+          "w": 8,
+          "h": 8
+        }
+      }
+    ],
+    "ticks": 12
+  },
+  "burst": 8,
+  "start": {
+    "kind": "box",
+    "w": 10,
+    "h": 2
+  },
+  "direction": 0,
+  "spread": 5,
+  "speed": [
+    1.2,
+    2.4
+  ],
+  "gravity": 0.14,
+  "life": [
+    18,
+    28
+  ]
+}

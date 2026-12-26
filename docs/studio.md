@@ -13,7 +13,7 @@ gcs studio build DIR -o out/game.tgc            # .sym, .map and .s are written 
 |---|---|
 | `.tgc` | the cart image, both security checks passing |
 | `.sym` | every label, `BB:AAAA name`, as `gcs asm` writes |
-| `Build::usage` | code bytes, image banks, number variables and flags, each with its limit (the editor's budget bar) |
+| `Build::usage` | code bytes, image banks, number variables and flags, each with its limit (the editor's budget bar); and about how busy each scene keeps the CPU (`cpu`, `docs/cpu-budget.md`) |
 | `.map` | JSON: each variable's RAM address (flags with their bit; a scene's variables with their `scene`, an actor's with its `scene` and `actor`, in its record), each scene's address, each scene's actors in the order of their RAM records (`actors`, from the second record: the first is the player's), each event's address (`g_ev_<id>` labels), `playing` (where the engine keeps the scene playing, `cur_scene`) and `vm` (`next`, the VM's fetch, and `threads`). For the editor's live watch and script trace |
 | `.s` | the generated assembly, for reading and debugging |
 
@@ -108,7 +108,7 @@ has no such animation or it loops, not for `$self` in a custom script),
 `actor.release_animation`, `actor.set_palette`, `actor.wait_signal`, `actor.set_speed`,
 `actor.launch`, `actor.remove`, `actor.stop_hits` (an AHIT with no groups or scripts), `player.hold` and `player.release` (LOCK, UNLOCK), `text.show` (at the bottom or the top), `text.choice` (2-4 options, with an optional B cancel; 3-4 are two to a line, up to 13 characters each),
 `text.number` (a number between `min` and `max`, starting at the variable's value), `text.print` (one line at a `column` 0-32, or centred, on a `row` 0-12, in `dark` or `light` ink; a value counts as 6 characters, and the line must fit from its column), `text.clear` (rows `from` to `to`, all by default), `hud.show` and `hud.hide` (the whole HUD, or an `element` by its id: HUD, below), `menu` (2-8 options, each a string or `{ "text", "if" }`, at a `row` and `column` or centred, `columns` 1 or 2, `spacing` 1 or 2, `start`, `cancel`, `wrap`, `ink`, `pause` (the game holds still while it is open; Pause, like B, picks the cancel), a `cursor` actor, and the pick into `var` and `engine.choice`; `engine.saved` in an expression is 1 when there's a save), `level.next` and `level.go` (a `level` expression; both with a `transition`: through `levels` in project.json, its `list` of a `scene` with `x`, `y` and `direction`, `after` (the start when left out), `saved` and `password`; `engine.level` is the level playing, 1 for the first, 0 before any and after the last; text shows it, or any engine value, as `{$engine.level}`), `scene.change` (its `transition`: `none`, the default, `fade` or `flash`), `scene.shake` (it waits while the screen shakes), `input.wait` (buttons), `input.attach` (its script compiled as a thread entry of its own) and `input.detach`, `save.save`, `save.load`, `save.if_saved`,
-`save.erase`, `object.move`, `object.remove`, `object.reset`, `object.carry`, `object.drop`, `object.use`, `inventory.open`, `inventory.tap`, `collectable.if_all`, `collectable.reset`, `raw.bytecode`. Disabled events are left out.
+`save.erase`, `object.move`, `object.remove`, `object.reset`, `object.carry`, `object.drop`, `object.use`, `inventory.open`, `inventory.tap`, `collectable.if_all`, `collectable.reset`, `asm.call` (a `routine` of the game's own assembly, up to 8 `args`, its result into `var`), `raw.bytecode`. Disabled events are left out.
 
 Objects (phase 16, milestone 1; `docs/engine.md`, Objects): `objects` in project.json, keyed
 by id, each a `name`, a `sprite`, a home `scene` with `x` and `y` (its sprite's origin; it is
@@ -322,6 +322,8 @@ library/backgrounds/<name>/          <name>.png, <name>.json (gcs-background), a
 library/stamps/<set>/                a PNG a stamp, asset.json
 library/scenes/<name>/               <name>.json (gcs-scene: a background's template, its walls painted), asset.json
 library/actors/<name>/               <name>.json (gcs-actor: an actor to place in any scene), asset.json
+library/music/<name>/                <name>.json (gcs-music), asset.json; from tools/music_art.py, by tools/music.py
+library/sounds/<name>/               <name>.json (gcs-sound), asset.json; from tools/sounds_art.py, by tools/music.py
 ```
 
 A `gcs-actor` file (`schemas/actor.schema.json`) holds an `id`, a `name` and `actor`: what a
@@ -789,6 +791,94 @@ and 2 (2026-12-22):
   `LK_PID` is the program id; `LK_HASH`, a CRC-16 of the generated source, which the build
   adds at its end, tells builds apart, so two builds of a game refuse to pair.
 - A game without link play builds as before: `LINK = 0`, and no link bank.
+
+## Particles (phase 24)
+
+Done (2026-12-24); the engine's side is `docs/engine.md`, Particles, and the editor's is
+`docs/editor.md`, Particles. The plan is `docs/plan.md`, phase 24.
+
+**The files.** An effect is `particles/<name>.json`, checked by
+`schemas/particles.schema.json`:
+
+```json
+{
+  "format": "gcs-particles", "version": 1, "id": "fx_spark", "name": "Spark",
+  "shape": { "frames": [{ "shade": 3, "size": 3 }, { "shade": 2, "size": 2 }], "ticks": 4 },
+  "burst": 8,
+  "start": { "kind": "point", "dx": 0, "dy": -4 },
+  "direction": 0, "spread": 32, "speed": [1.0, 2.5],
+  "gravity": 0.125, "drag": 4,
+  "life": [12, 20],
+  "walls": "pass",
+  "layer": "above",
+  "paused": "freeze"
+}
+```
+
+- `shape`: the frames played over each particle's life, a frame every `ticks`, the last kept
+  to its end. A frame is either a `{ "shade": 0-3, "size": 1-8 }` square, which needs no
+  picture at all, or a picture (1x1 to 8x8) cut from the effect's `source` as a sprite's is:
+  `{ "rect": { "x": 0, "y": 0, "w": 8, "h": 8 } }` in a PNG, `{ "sourceFrame": 0 }` in an
+  Aseprite file. Pen 0 is transparent, `import` converts the image as a sprite's, and an
+  effect can mix the two. Frames are centred on the particle.
+- `speed` and `life` are a number or a range `[least, most]`; left out, 1 pixel a tick and 20
+  ticks. `gravity` is -4 to 4, `speed` 0 to 16.
+- `burst`: how many particles a burst makes (1-16). An emitter adds `every` (ticks between
+  bursts, 1-255, 10 left out) and `count` (bursts in all, 0 for ever, the default).
+- `start`: `point` (the place or the actor's middle, moved by `dx`, `dy`), `box` (`w`, `h`
+  around it, 16 each left out) or `top` (a line across the top of the camera's view: rain and
+  snow, which stay in the view as it scrolls and end below it).
+- `direction` (0-31, 0 is up, 8 right: the engine's table of 32), `spread` (0-32, the
+  directions either side picked from), `speed` (pixels a tick, a range picked from, steps of
+  1/256), `gravity` (added to the speed down each tick), `drag` (0: none, else the speed
+  loses 1/2^drag of itself each tick).
+- `life`: ticks, a range picked from (1-255).
+- `walls`: `pass`, `stop` (a particle ends in a wall) or `bounce`, from the scene's
+  collision grid.
+- `layer`: `above` the actors (the default) or `behind` them.
+- `paused`: `freeze` (the default: still while the game is paused or the text box is open)
+  or `run`.
+
+**The events.**
+
+| Event | Fields | Compiled to |
+|---|---|---|
+| `particles.burst` (Particles burst) | `effect`, and `actor`, or `x` and `y`, or `at: "touch"` | `PART 1`, `PART 0` or `PART 2` |
+| `particles.emit` (Start emitter) | `effect`, and `actor` (it follows), or `x` and `y` | `PART 4` or `PART 3` |
+| `particles.stop` (Stop emitter) | `effect`, `actor`, or both (that effect on that actor), or neither for all | `PART 5` or `PART 6` |
+
+`engine.particles` is the particles alive (`ENGINE 10`). A scene's **weather**,
+`"weather": "fx_snow"` (the effect's id), starts an emitter of that effect with the scene
+(`PART 7`); its `start` must be `top`. At most 4 emitters run at once, the weather among them.
+A platformer scene's **landing**, `"landing": "fx_dust"`, bursts an effect at the player's
+feet each time they land after 8 ticks or more in the air (`PART 8`); weather can't be one,
+and a scene of another kind gets a warning that it does nothing.
+
+**The build.** Any of these sets `Gen::particles`, and the game is built with `PARTICLES =
+1`: the particle bank, the effects' table and their pictures, and the engine's hooks. The
+budget counts, for each scene, the most particles its emitters and weather can keep alive
+with its biggest burst, against the pool (16), the emitters it can start against the 4 that
+run, and about how much of a frame it all takes with the scene's actors. A scene that can
+pass any of them is a warning in the build's report, and the budget bar has a **Particles**
+meter (`docs/engine.md`, Milestone 3, says how they're counted). A game without particles
+builds as before.
+
+**In the libraries.** Effects are assets like any other (phase 23): the studio's library has
+presets (a spark, a hit, an explosion, dust, smoke, fire, a sparkle, a splash, confetti,
+rain, snow and falling leaves), they go on the shelf, and **Save to My library** keeps one
+with its picture.
+
+## The game's own assembly (phase 15)
+
+`asm/*.s` in a project (`src/asm.rs`) goes in a bank of its own, in the order of the files'
+names, after `engine/user.s` and the hooks' tables (`docs/engine.md`, The game's own assembly).
+`assembly` in project.json and in a scene (`tick`, `sceneStart`, `sceneEnd`) names the routines
+the engine calls. The build checks that each routine named is a label in one of the files.
+The assembler's errors in them are said at their file and line (`asm/x.s: line 4: ...`), alone:
+what else fails may only follow from them. `Build::lines` says where each line went, for the
+code view and breakpoints. `Usage::asm` and `asm_ram` are its bank's and its RAM's bytes.
+
+`examples/echo` is the example, and `tests/assembly.rs` the tests.
 
 ## Tests
 

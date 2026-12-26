@@ -111,6 +111,15 @@ pub struct Gen<'a> {
     /// Some script uses link play (`link.*`, `engine.link`, `engine.linked`): the build has
     /// the link bank (engine/link.s; docs/link.md).
     pub link: bool,
+    /// Some script uses particles (`particles.*`, `engine.particles`): the build has the
+    /// particle bank (engine/particles.s).
+    pub particles: bool,
+    /// The particle effects' ids, numbered (PART's operand).
+    pub effects: HashMap<String, u8>,
+    /// Those that start along the top of the view (a scene's weather).
+    pub falling: HashSet<String>,
+    /// The game's own assembly, for the routines `asm.call` names (asm.rs).
+    pub own: crate::asm::Own,
     /// Said when using an object fits none of its Use table.
     pub use_text: String,
     /// Each kind of collectable's numbers (project.rs, expand_collectables).
@@ -172,6 +181,10 @@ impl<'a> Gen<'a> {
             use_tables: HashMap::new(),
             panels: false,
             link: false,
+            particles: false,
+            effects: HashMap::new(),
+            falling: HashSet::new(),
+            own: Default::default(),
             use_text: String::new(),
             collectables: BTreeMap::new(),
             hud_ids: HashMap::new(),
@@ -501,6 +514,27 @@ impl Sc<'_, '_, '_> {
                 self.w(&label);
                 for _ in 0..params {
                     self.op("DROP", -1);
+                }
+            }
+            "asm.call" => {
+                let r = e.req("routine")?;
+                let routine = r.str()?;
+                if let Some(why) = self.g.own.missing(routine) {
+                    return Err(r.err(why));
+                }
+                let args = e.get("args").map_or(Ok(vec![]), |a| a.arr())?;
+                if args.len() > crate::asm::MAX_ARGS {
+                    return Err(e.err(format!("a routine takes at most {} arguments, not {}", crate::asm::MAX_ARGS, args.len())));
+                }
+                for a in &args {
+                    self.expr(a)?;
+                }
+                self.op("ASM", 1 - args.len() as i32);
+                self.w(routine);
+                self.b(args.len().to_string());
+                match e.get("var") {
+                    Some(v) => self.store(&v)?,
+                    None => self.op("DROP", -1),
                 }
             }
             "control.stop" => self.op("STOP", 0),
@@ -880,6 +914,32 @@ impl Sc<'_, '_, '_> {
                 }
                 self.op("LINK", 0);
                 self.b((3 + player).to_string());
+            }
+            "particles.burst" => {
+                let fx = self.effect(&e.req("effect")?)?;
+                match e.opt_str("at")? {
+                    Some("touch") => self.part(2, &fx, None),
+                    Some(a) => return Err(e.err(format!("at \"{a}\" is touch"))),
+                    None => self.part_at(e, 0, &fx)?,
+                }
+            }
+            "particles.emit" => {
+                let fx = self.effect(&e.req("effect")?)?;
+                self.part_at(e, 3, &fx)?;
+            }
+            "particles.stop" => {
+                self.g.particles = true;
+                let fx = match e.get("effect") {
+                    Some(f) => self.effect(&f)?,
+                    None => "$FF".to_owned(),
+                };
+                match e.get("actor") {
+                    Some(a) => {
+                        let a = self.actor(&a)?;
+                        self.part(6, &fx, Some(a));
+                    }
+                    None => self.part(5, &fx, None),
+                }
             }
             "hud.show" | "hud.hide" => {
                 let id = match e.get("element") {
@@ -1423,6 +1483,36 @@ impl Sc<'_, '_, '_> {
         })
     }
 
+    /// A particle effect's number (PART's operand): the game has particles.
+    fn effect(&mut self, n: &N) -> Result<String, String> {
+        self.g.particles = true;
+        let id = n.str()?;
+        self.g.effects.get(id).map(u8::to_string).ok_or_else(|| n.err(format!("there is no particle effect \"{id}\"")))
+    }
+
+    /// PART (engine/vm.s): which, the effect, and an actor for those that take one.
+    fn part(&mut self, which: u8, fx: &str, actor: Option<&str>) {
+        self.op("PART", if which == 0 || which == 3 { -2 } else { 0 });
+        self.b(which.to_string());
+        self.b(fx.to_owned());
+        if let Some(a) = actor {
+            self.b(a.to_owned());
+        }
+    }
+
+    /// PART `which` at the event's x and y, or the one after it at its actor.
+    fn part_at(&mut self, e: &N, which: u8, fx: &str) -> Result<(), String> {
+        if let Some(a) = e.get("actor") {
+            let a = self.actor(&a)?;
+            self.part(which + 1, fx, Some(a));
+        } else {
+            self.expr(&e.req("x")?)?;
+            self.expr(&e.req("y")?)?;
+            self.part(which, fx, None);
+        }
+        Ok(())
+    }
+
     /// The speed an actor has before scripts change it (8.8): its scene's, or the player's.
     fn own_speed(&self, n: &N) -> Result<u16, String> {
         let id = match n.str()? {
@@ -1580,6 +1670,9 @@ impl Sc<'_, '_, '_> {
         if name == "link" {
             self.g.link = true;
         }
+        if name == "particles" {
+            self.g.particles = true;
+        }
         if name == "who" {
             // 1 or 2: the player whose action started this script (LINK 3, engine/link.s).
             self.g.link = true;
@@ -1589,6 +1682,7 @@ impl Sc<'_, '_, '_> {
         }
         let op = match name {
             "link" => "ENGINE_LINK",
+            "particles" => "ENGINE_PARTICLES",
             "touch_col" => "ENGINE_TOUCH_COL",
             "touch_row" => "ENGINE_TOUCH_ROW",
             "touch_held" => "ENGINE_HELD",

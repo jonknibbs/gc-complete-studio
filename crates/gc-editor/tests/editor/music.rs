@@ -1119,6 +1119,248 @@ fn loop_plays_the_selection_in_the_piano_roll() {
     h.run();
 }
 
+/// The transport: Space starts Preview and stops it, Shift+Space starts at the bar the cursor
+/// is in; a field being typed in keeps its spaces. Beside it, how long the tune is and, as it
+/// plays, where it is. Tempo is typed in beats a minute and kept as the nearest ticks a row. A
+/// channel's name chooses the channel the piano and the roll work on.
+#[test]
+fn space_plays_tempo_is_in_beats_and_a_channels_name_chooses_it() {
+    use gc_editor::music_ui::position;
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "New music");
+    let v = file(&h, "mu_1");
+    // 16 rows of 8 ticks in 4/4: one bar, two seconds.
+    assert_eq!(position(&v, true, None), "1 bar \u{b7} 0:02");
+    assert_eq!(position(&v, true, Some(8)), "Bar 1 of 1 \u{b7} 0:01 / 0:02");
+    assert!(h.query_by_label("1 bar \u{b7} 0:02").is_some(), "shown beside Preview");
+    for name in ["Metronome", "Loop selection", "Record"] {
+        assert!(h.get_by_label(name).rect().width() > 60.0, "{name} has its name on it");
+    }
+
+    // Space plays from the start, and stops.
+    press(&mut h, Modifiers::NONE, &[Key::Space]);
+    h.step();
+    assert!(h.state().preview().is_some(), "Space starts Preview");
+    assert!(h.query_by_label("Stop").is_some());
+    press(&mut h, Modifiers::NONE, &[Key::Space]);
+    h.run();
+    assert!(h.state().preview().is_none(), "and stops it");
+
+    // A field typed in keeps its spaces.
+    h.get_by_label("Name").focus();
+    h.run();
+    h.get_by_label("Name").type_text(" x");
+    h.run();
+    press(&mut h, Modifiers::NONE, &[Key::Space]);
+    h.run();
+    assert!(h.state().preview().is_none(), "typing a space doesn't play");
+    // (Escape leaves the field.)
+    press(&mut h, Modifiers::NONE, &[Key::Escape]);
+    h.run();
+
+    // Shift+Space: from the bar the cursor is in (the second bar, once there is one).
+    tracker(&mut h);
+    h.get_by_label("+ 16 rows").click();
+    h.run();
+    h.get_by_label("Piano roll").click();
+    h.run();
+    roll_click(&mut h, 21, 60);
+    assert_eq!(h.state().music_ui().unwrap().cursor.1, 21);
+    // The roll and its toolbar stay clear of the Instruments panel, however long the tune.
+    let panel = h.get_by_label("Waveform (draw on it)").rect().left();
+    for name in ["Zoom in", "Notes (the piano roll)"] {
+        let r = h.get_by_label(name).rect();
+        assert!(r.right() <= panel || name.starts_with("Notes"), "{name} is on the view: {r:?}, the panel from {panel}");
+    }
+    press(&mut h, Modifiers::SHIFT, &[Key::Space]);
+    let mut first = None;
+    for _ in 0..400 {
+        h.step();
+        first = h.state().preview().and_then(|pv| pv.row());
+        if first.is_some() {
+            break;
+        }
+    }
+    assert_eq!(first, Some(16), "from the cursor's bar");
+    assert!(h.query_by_label_contains("Bar 2 of 2").is_some(), "where it is");
+    shot(&mut h, "transport");
+    press(&mut h, Modifiers::NONE, &[Key::Space]);
+    h.run();
+    assert!(h.state().preview().is_none());
+
+    // Tempo: 8 ticks a row is 112 beats a minute; 150 typed is 6 ticks, 140 the nearest (6).
+    assert_eq!(file(&h, "mu_1")["ticksPerRow"], 8);
+    assert!(h.query_by_label_contains("8 ticks a row").is_some());
+    for (typed, ticks) in [("150", 6), ("140", 6), ("90 BPM", 10)] {
+        retype(&mut h, "Tempo", typed);
+        press(&mut h, Modifiers::NONE, &[Key::Enter]);
+        h.run();
+        assert_eq!(file(&h, "mu_1")["ticksPerRow"], ticks, "{typed} beats a minute");
+    }
+
+    // A channel's name chooses the channel worked on.
+    assert_eq!(h.state().music_ui().unwrap().piano_ch, 0);
+    h.get_by_label("Work on Tone 2").click();
+    h.run();
+    assert_eq!(h.state().music_ui().unwrap().piano_ch, 1);
+    assert!(h.query_by_label_contains("Editing Tone 2").is_some());
+}
+
+/// Record without a MIDI keyboard: a key of the piano held with the mouse while Preview plays
+/// is written from the row it went down on to the row it came up on, and the computer's keys
+/// play too for the take (Keyboard as piano comes on, and goes off again when it ends).
+#[test]
+fn record_writes_what_the_mouse_and_the_keys_play() {
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "New music");
+    let ui_st = |h: &Harness<App>| {
+        let s = h.state().music_ui().unwrap();
+        (s.recording, s.kb_piano, s.rec_row)
+    };
+    h.get_by_label("Record").click();
+    h.step();
+    assert_eq!((ui_st(&h).0, ui_st(&h).1), (true, true), "recording, the keys a piano");
+    assert!(h.query_by_label_contains("Recording on Tone 1").is_some());
+    let wait_for = |h: &mut Harness<App>, r: usize| {
+        for _ in 0..1200 {
+            if let Some(n) = ui_st(h).2.filter(|n| *n >= r) {
+                return n;
+            }
+            h.step();
+        }
+        panic!("Preview never got to row {r}");
+    };
+    // C6 held with the mouse for three rows.
+    let p = h.state().music_ui().unwrap().keys.iter().find(|k| k.0 == 84).unwrap().1.center_bottom() - egui::vec2(0.0, 6.0);
+    let r1 = wait_for(&mut h, 1);
+    h.event(Event::PointerMoved(p));
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.step();
+    let r2 = wait_for(&mut h, r1 + 3);
+    h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.step();
+    // Then K (C5 with A as C4) on the computer's keyboard for two.
+    let r3 = wait_for(&mut h, r2 + 1);
+    key(&mut h, Key::K, true);
+    let r4 = wait_for(&mut h, r3 + 2);
+    key(&mut h, Key::K, false);
+    h.get_by_label("Stop").click();
+    h.run();
+    assert_eq!((ui_st(&h).0, ui_st(&h).1), (false, false), "the take over, the keys the score's again");
+    let notes: Vec<(usize, usize, u8)> = gc_editor::roll::channel_notes(&file(&h, "mu_1"), 0).iter().filter(|n| n.midi >= 72).map(|n| (n.start, n.len, n.midi)).collect();
+    let near = |got: usize, want: usize| got.abs_diff(want) <= 1;
+    assert_eq!(notes.iter().map(|n| n.2).collect::<Vec<_>>(), [84, 72], "{notes:?}");
+    assert!(near(notes[0].0, r1) && near(notes[0].0 + notes[0].1, r2), "C6 from {r1} to {r2}: {notes:?}");
+    assert!(near(notes[1].0, r3) && near(notes[1].0 + notes[1].1, r4), "C5 from {r3} to {r4}: {notes:?}");
+}
+
+/// The ready-made instruments: each has its own waveform, within the chip's steps and swinging
+/// both ways; Piano adds the piano, chooses it and plays it; clicked again after its wave is
+/// drawn on, it's chosen as it is; a note written then uses it, and it builds.
+#[test]
+fn ready_made_instruments_are_added_and_heard() {
+    let waves: Vec<Vec<i8>> = music::VOICES.iter().map(music::voice_wave).collect();
+    for (v, w) in music::VOICES.iter().zip(&waves) {
+        assert_eq!(w.len(), music::WAVE_STEPS, "{}", v.name);
+        assert!(w.iter().all(|x| (music::WAVE_MIN..=music::WAVE_MAX).contains(x)) && w.iter().any(|x| *x >= 5) && w.iter().any(|x| *x <= -6), "{}: {w:?}", v.name);
+        assert!(!v.volume.is_empty() && v.volume.len() <= music::ENVELOPE_MAX && v.volume.iter().all(|l| *l <= music::VOLUME_MAX), "{}", v.name);
+        assert!(music::check_instrument_name(&serde_json::json!({}), None, v.name).is_ok(), "{} is a name an instrument can have", v.name);
+        assert_eq!(waves.iter().filter(|x| *x == w).count(), 1, "{} sounds like no other", v.name);
+        assert!(music::drum(v.name).is_none());
+    }
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "New music");
+    h.get_by_label("Piano instrument").click();
+    h.step();
+    let v = file(&h, "mu_1");
+    let piano = music::voice("piano").unwrap();
+    assert_eq!(music::wave(&v, "piano"), music::voice_wave(piano));
+    assert_eq!(music::volume(&v, "piano"), piano.volume);
+    let st = h.state().music_ui().unwrap();
+    assert_eq!((st.inst.as_deref(), st.piano_ch, st.held), (Some("piano"), 0, Some(piano.note)), "chosen and heard");
+    h.run();
+    // The lead that new music has is kept as it is, and chosen.
+    let lead = music::wave(&v, "lead");
+    h.get_by_label("Lead instrument").click();
+    h.run();
+    assert_eq!(music::wave(&file(&h, "mu_1"), "lead"), lead);
+    assert_eq!(music::instrument_ids(&file(&h, "mu_1")), ["lead", "bass", "piano"]);
+    h.get_by_label("Flute instrument").click();
+    h.run();
+    h.get_by_label("Piano roll").click();
+    h.run();
+    roll_click(&mut h, 20, 72);
+    assert_eq!(music::channels(&file(&h, "mu_1"))[0][20], "C5 flute");
+    shot(&mut h, "ready-made");
+    // Working on Noise, the row makes way for the drums.
+    h.get_by_label("Kick drum").click();
+    h.run();
+    assert!(h.query_by_label("Piano instrument").is_none() && h.query_by_label("Snare drum").is_some());
+    if let Err(f) = gc_studio::build(&h.state().project().mem_files()) {
+        panic!("it builds: {:?}", f.errors);
+    }
+}
+
+/// The drum presets: Kick adds the kick, gives the music its Noise channel, puts the piano on
+/// it and sounds the drum at its note; Hat adds another; Kick again chooses the one there,
+/// keeping its shape; a note clicked in the roll is then a kick on Noise, and it builds.
+#[test]
+fn drum_presets_add_noise_instruments() {
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "New music");
+    assert_eq!(music::channels(&file(&h, "mu_1")).len(), 2);
+    // Every preset is a hit: loudest at once, never louder again, silent at its end, on the
+    // piano, no two on one key; the kick is the lowest and the hat the highest.
+    for d in &music::DRUMS {
+        let v = d.volume;
+        assert!(v.len() <= music::ENVELOPE_MAX && v.last() == Some(&0) && v.windows(2).all(|w| w[0] >= w[1]), "{}: {v:?}", d.name);
+        assert!((gc_editor::music_ui::PIANO_LOW..=gc_editor::music_ui::PIANO_HIGH).contains(&d.note));
+        assert_eq!(music::DRUMS.iter().filter(|e| e.note == d.note).count(), 1, "{} has its own key", d.name);
+    }
+    let note = |n: &str| music::drum(n).unwrap().note;
+    assert!(music::DRUMS.iter().all(|d| note("kick") <= d.note && d.note <= note("hat")));
+    h.get_by_label("Kick drum").click();
+    h.step();
+    let v = file(&h, "mu_1");
+    assert_eq!(music::channels(&v).len(), 3, "the Noise channel is added");
+    assert_eq!(music::volume(&v, "kick"), music::drum("kick").unwrap().volume);
+    let st = h.state().music_ui().unwrap();
+    assert_eq!((st.inst.as_deref(), st.piano_ch, st.held), (Some("kick"), 2, Some(36)), "chosen, on Noise, heard on C2");
+    h.run();
+    assert!(h.query_by_label("Work on Noise").is_some());
+    h.get_by_label("Hat drum").click();
+    h.run();
+    assert_eq!(music::instrument_ids(&file(&h, "mu_1")), ["lead", "bass", "kick", "hat"]);
+    // One already there is chosen, not made again or reset.
+    drag(&mut h, "Volume envelope (draw on it)", &[(0.1, 0.9), (0.9, 0.9)]);
+    let drawn = music::volume(&file(&h, "mu_1"), "hat");
+    h.get_by_label("Kick drum").click();
+    h.run();
+    h.get_by_label("Hat drum").click();
+    h.run();
+    assert_eq!(music::volume(&file(&h, "mu_1"), "hat"), drawn, "its shape is kept");
+    assert_eq!(music::instrument_ids(&file(&h, "mu_1")).len(), 4);
+    // A kick in the roll, on Noise.
+    h.get_by_label("Kick drum").click();
+    h.run();
+    h.get_by_label("Piano roll").click();
+    h.run();
+    roll_click(&mut h, 0, 36);
+    assert_eq!(music::channels(&file(&h, "mu_1"))[2][0], "C2 kick");
+    shot(&mut h, "drums");
+    if let Err(f) = gc_studio::build(&h.state().project().mem_files()) {
+        panic!("it builds: {:?}", f.errors);
+    }
+}
+
 /// A key of the computer's keyboard pressed or let go.
 fn key(h: &mut Harness<App>, key: Key, pressed: bool) {
     h.event(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE });
@@ -1421,4 +1663,52 @@ fn a_midi_file_imports_with_the_changes_listed_and_presets_start_sounds() {
     assert_eq!((v["channel"].as_u64(), v["rows"][0].as_str()), (Some(2), Some("C2 boom")));
     assert!(h.query_by_label("Score").is_none(), "no score for an effect");
     shot(&mut h, "sound-preset");
+}
+
+/// The Noise stave and the drum presets: every drum has a place of its own on the line
+/// however many there are; the drum chosen has a place before it has a note, so a click writes
+/// it (at the note it sounds best on); with two, the height clicked picks which; a letter
+/// writes the drum chosen; and adding an instrument leaves the others' colours alone.
+#[test]
+fn drums_are_written_on_the_noise_stave() {
+    for n in 1..=9 {
+        let mut at: Vec<i32> = (0..n).map(|k| gc_editor::score_ui::drum_place(k, n)).collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{n} drums, lowest first: {at:?}");
+        at.dedup();
+        assert_eq!(at.len(), n, "{n} drums each have a place");
+    }
+    let mut h = harness();
+    h.state_mut().without_speakers();
+    h.run();
+    create(&mut h, "New music");
+    h.get_by_label("Kick drum").click();
+    h.run();
+    h.get_by_label("Write notes").click();
+    h.run();
+    click_score(&mut h, 2, 0, 4, Modifiers::NONE);
+    h.run();
+    assert_eq!(row(&h, 2, 0), "C2 kick", "the drum chosen, at its note");
+    h.get_by_label("Hat drum").click();
+    h.run();
+    // Kick below the line and hat above it now: the height clicked picks.
+    click_score(&mut h, 2, 4, 6, Modifiers::NONE);
+    h.run();
+    assert_eq!(row(&h, 2, 4), "C7 hat");
+    click_score(&mut h, 2, 8, 2, Modifiers::NONE);
+    h.run();
+    assert_eq!(row(&h, 2, 8), "C2 kick");
+    // A letter writes the drum chosen, at the cursor.
+    h.get_by_label("Hat drum").click();
+    h.run();
+    press(&mut h, Modifiers::NONE, &[Key::A]);
+    h.run();
+    assert_eq!(row(&h, 2, 12), "C7 hat", "{:?}", music::channels(&file(&h, "mu_1"))[2]);
+    assert!(h.query_by_label_contains("Writing drums").is_some());
+    shot(&mut h, "score-drums");
+    // All six drums on the stave.
+    for d in ["Snare", "Crash", "Tom", "Perc"] {
+        h.get_by_label(&format!("{d} drum")).click();
+        h.run();
+    }
+    shot(&mut h, "score-six-drums");
 }

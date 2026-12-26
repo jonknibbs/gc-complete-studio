@@ -91,6 +91,11 @@ pub struct SceneUi {
     pub follow: Option<(String, String)>,
     /// Set by Edit the HUD: the HUD view to open, the game's (None) or the scene's own.
     pub open_hud: Option<Option<String>>,
+    /// Open this particle effect (the weather's Edit).
+    pub open_effect: Option<String>,
+    /// How busy the last good build says this scene keeps the CPU, and the percentage it
+    /// warns past (phase 34): the app gives it.
+    pub cost: Option<(gc_studio::cpu::SceneCost, usize)>,
 }
 
 impl SceneUi {
@@ -115,6 +120,8 @@ impl SceneUi {
             props: Default::default(),
             follow: None,
             open_hud: None,
+            open_effect: None,
+            cost: None,
         }
     }
 
@@ -140,7 +147,7 @@ impl SceneUi {
 
     /// Whether something that Delete removes is selected.
     pub fn can_remove(&self) -> bool {
-        (self.tool == Tool::Walls && self.walls.sel.is_some())
+        (self.tool == Tool::Walls && self.walls.sel.is_some() && self.walls.guess.is_none())
             || matches!(self.sel, Some(Sel::Actor(_) | Sel::Trigger(_) | Sel::Touch(_) | Sel::Area(_) | Sel::Prop(_) | Sel::Object(_) | Sel::Collectable(_)))
     }
 }
@@ -386,8 +393,14 @@ pub fn show(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut SceneUi,
         if st.tool == Tool::PlayHere {
             starting_values(ui, &pj, &scene, st);
         }
-        if st.show_walls {
+        if st.show_walls || st.walls.guess.is_some() {
             wall_legend(ui, &scene, st.tool == Tool::Walls);
+        }
+        // The guess's choices, and Apply (phase 31).
+        if st.tool == Tool::Walls {
+            crate::guess_ui::bar(ui, &mut st.walls, h, &sid, &scene);
+        } else {
+            st.walls.guess = None;
         }
         // The wall stamps to pick from.
         if st.tool == Tool::Walls && st.walls.shape == crate::walls::Shape::Stamp {
@@ -736,7 +749,7 @@ fn canvas(
             area_hits.push((Sel::Area(a.id.clone()), b));
         }
     }
-    if st.show_walls {
+    if st.show_walls && st.walls.guess.is_none() {
         let ladder = Stroke::new(z.max(1.0), LADDER_LINE);
         for cy in 0..rows {
             for cx in 0..cols {
@@ -1480,6 +1493,36 @@ fn num(ui: &mut Ui, label: &str, v: i64, range: std::ops::RangeInclusive<i64>) -
     ui.add(DragValue::new(&mut x).range(range)).labelled_by(l).changed().then_some(x)
 }
 
+/// About how much of each frame the scene takes while it's busy, and folded under it what
+/// takes it, the dearest first (docs/cpu-budget.md).
+fn cpu_cost(ui: &mut Ui, cost: Option<&(gc_studio::cpu::SceneCost, usize)>) {
+    // One line whatever it says, there before the first build too: a build finishing mustn't
+    // move what's under it while someone is clicking there.
+    let over = cost.is_some_and(|(c, limit)| c.percent() > *limit);
+    let text = match cost {
+        Some((c, _)) => format!("CPU: about {}% of each frame with everything going.", c.percent()),
+        None => "CPU: known once the game has been built.".to_owned(),
+    };
+    let p = crate::theme::palette(ui);
+    let line = ui.add(egui::Label::new(egui::RichText::new(text).color(if over { p.warning } else { p.weak })).truncate());
+    if let Some((_, limit)) = cost {
+        line.on_hover_text(format!("Past about {limit}% the game may slow down."));
+    }
+    egui::CollapsingHeader::new("What the CPU spends it on").id_salt("cpu-parts").show(ui, |ui| {
+        let Some((c, limit)) = cost else { return };
+        if over {
+            crate::theme::message(ui, crate::theme::Tone::Warning, format!("Past about {limit}% the game may slow down."));
+        }
+        for part in &c.parts {
+            ui.label(format!("{}%  {}", gc_studio::cpu::percent(part.cycles), part.what));
+        }
+        if c.sample {
+            ui.weak(format!("While a recording plays: {}% more.", gc_studio::cpu::percent(gc_studio::cpu::SAMPLE)));
+        }
+        ui.weak("An estimate, from what each thing took when it was measured: the player walking, and as many of the actors as fit on the screen at once on it and moving.");
+    });
+}
+
 /// The inspector for the selection, or the scene. Returns Some(message) if the scene was
 /// deleted (the caller goes back to the world view).
 #[allow(clippy::too_many_arguments)]
@@ -2202,14 +2245,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                             for b in &bgs {
                                 let id = b["id"].as_str().unwrap_or("").to_owned();
                                 if ui.selectable_label(id == cur, b["name"].as_str().unwrap_or(&id)).clicked() {
-                                    let (w, h2) = model::background_size(p, &id);
-                                    h.apply(
-                                        model::update_scene(p, &sid, |s| {
-                                            s["background"] = id.clone().into();
-                                            model::fit_collision(s, w / 8, h2 / 8);
-                                        }),
-                                        None,
-                                    );
+                                    h.apply(crate::guess::set_background(p, &sid, &id), None);
                                 }
                             }
                         })
@@ -2238,6 +2274,10 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                         .response
                 });
                 hud_row(ui, h, p, &sid, scene, st);
+                effect_row(ui, h, p, &sid, scene, st, true);
+                if scene["type"] == "platformer" {
+                    effect_row(ui, h, p, &sid, scene, st, false);
+                }
                 let count = |k: &str| scene[k].as_object().map_or(0, |o| o.len());
                 // In words a newcomer has: doors apart from other triggers, touch regions only
                 // where there are any (or the scene is point and click).
@@ -2265,6 +2305,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                 } else {
                     ui.weak(text);
                 }
+                cpu_cost(ui, st.cost.as_ref());
                 if kind != "pointclick" {
                     let groups = &script_ui::GROUP_NAMES[1..];
                     if let Some(v) = script_ui::groups_form(ui, "The player's \"When the player is hit\" runs when it is touched by:", &scene["playerHitBy"], &["1", "2", "3"], groups) {
@@ -2274,6 +2315,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
             });
             crate::theme::section(ui, "Scene variables", true, |ui| variables::locals(ui, h, su, &Owner::Scene(sid.clone()), &scene["variables"], "scene"));
             crate::theme::section(ui, "Scripts", true, |ui| script_ui::slots(ui, h, su, path, "", &SCENE_SLOTS, &at(None)));
+            script_ui::hooks(ui, h, Some(&sid));
             ui.separator();
             if crate::theme::danger(ui, "Delete scene").clicked() {
                 match model::delete_scene(p, &sid) {
@@ -2327,6 +2369,36 @@ fn hud_row(ui: &mut Ui, h: &mut History, p: &Project, sid: &str, scene: &Value, 
     if c == Choice::Game && hud::of_scene(p, scene).is_none() && model::project_json(p)["hud"].is_object() {
         ui.weak("The game's HUD isn't shown on scenes of this type (the HUD view's types).");
     }
+}
+
+/// The scene's weather (an effect that falls from the top of the view), or a platformer's
+/// landing (one at the player's feet as they land): none, the game's, or one of the
+/// library's, added as it's chosen.
+fn effect_row(ui: &mut Ui, h: &mut History, p: &Project, sid: &str, scene: &Value, st: &mut SceneUi, weather: bool) {
+    let (key, label, edit, tip) = if weather {
+        ("weather", "Weather", "Edit the weather", "Particles that fall over the whole scene from its start: rain, snow or leaves from the library, or an effect of yours that starts along the top of the screen")
+    } else {
+        ("landing", "Landing", "Edit the landing", "Particles at the player's feet each time they land from a jump or a fall: the library's Dust, or an effect of yours")
+    };
+    let cur = scene[key].as_str().unwrap_or("").to_owned();
+    crate::theme::row(ui, label, |ui| {
+        let r = ComboBox::from_id_salt(("scene-effect", key))
+            .selected_text(if cur.is_empty() { "None".to_owned() } else { crate::particles::name(p, &cur) })
+            .show_ui(ui, |ui| {
+                if ui.selectable_label(cur.is_empty(), "None").clicked() && !cur.is_empty() {
+                    h.apply(crate::particles::set_of_scene(p, sid, key, None), None);
+                }
+                if let Some((q, fx)) = crate::particles_ui::pick(ui, p, &cur, weather) {
+                    h.apply(crate::particles::set_of_scene(&q, sid, key, Some(&fx)), None);
+                }
+            })
+            .response
+            .on_hover_text(tip);
+        if !cur.is_empty() && ui.button(edit).clicked() {
+            st.open_effect = Some(cur.clone());
+        }
+        r
+    });
 }
 
 /// Scene kinds (scene.schema.json, type), as the inspector names them.

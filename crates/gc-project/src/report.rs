@@ -98,7 +98,8 @@ fn slots(scripts: &Value) -> Value {
 }
 
 /// The project's checks: `ok` when it builds, its errors and warnings, and the budget (each
-/// part's used and limit; null when it doesn't build), with each scene's actor slots.
+/// part's used and limit, and about how busy each scene keeps the CPU, in percent of a frame;
+/// null when it doesn't build), with each scene's actor slots.
 pub fn check(p: &Project) -> Value {
     let (ok, errors, warnings, usage, summary) = match gc_studio::build(p) {
         Ok(b) => (true, vec![], b.warnings, Some(b.usage), b.summary),
@@ -124,6 +125,15 @@ pub fn check(p: &Project) -> Value {
             "hud_elements": part(u.hud_elements, u.hud_element_limit),
             "hud_bytes": part(u.hud_bytes, u.hud_byte_limit),
             "front_pictures": part(u.front_pictures, u.front_picture_limit),
+            "particles": part(u.particles, u.particle_limit),
+            "particle_emitters": part(u.emitters, u.emitter_limit),
+            "cpu_limit": u.cpu_limit,
+            "cpu": u.scenes.iter().map(|c| json!({
+                "scene": c.scene, "percent": c.percent(), "cycles": c.cycles, "sample": c.sample,
+                "parts": c.parts.iter().map(|p| json!({ "what": p.what, "cycles": p.cycles, "percent": gc_studio::cpu::percent(p.cycles) })).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+            "assembly": part(u.asm, u.asm_limit),
+            "assembly_ram": part(u.asm_ram, u.asm_ram_limit),
         })
     });
     json!({
@@ -156,6 +166,8 @@ pub fn fix(m: &str) -> Option<&'static str> {
     let has = |s: &str| m.contains(s);
     Some(if has("doesn't exist") || has("there is no ") {
         "Name something the project has: `gcs project show` lists the ids of scenes, actors, triggers, sprites and variables. Or add it first."
+    } else if has("of each frame is busy") {
+        "Take out some of what it names (remove-actor), spread it over a bigger scene so less is on the screen at once, or let an actor stand instead of walk (set-actor). For particles, a longer time between bursts, a smaller burst or a shorter life. `check` lists what each scene spends its time on under budget.cpu; cpuLimit in project.json moves the limit."
     } else if has("slots") {
         "Take an actor or animated area out of this scene (remove-actor), or draw a still one into the background instead (add-prop)."
     } else if has("is off the scene") {
@@ -223,6 +235,10 @@ mod tests {
         let v = check(&p);
         assert_eq!(v["ok"], true);
         assert!(v["budget"]["code"]["used"].as_u64().unwrap() > 0);
+        let cpu = &v["budget"]["cpu"][0];
+        assert_eq!((&cpu["scene"], &v["budget"]["cpu_limit"]), (&json!("sc_start"), &json!(60)));
+        assert_eq!(cpu["cycles"].as_u64().unwrap(), cpu["parts"].as_array().unwrap().iter().map(|p| p["cycles"].as_u64().unwrap()).sum::<u64>());
+        assert!((5..30).contains(&cpu["percent"].as_u64().unwrap()), "{cpu}");
         assert_eq!(v["actor_slots"][0], json!({ "scene": "sc_start", "used": 1, "limit": 16 }));
         let broken = model::update_project_json(&p, |j| j["player"]["sprite"] = "sp_nowhere".into());
         let v = check(&broken);

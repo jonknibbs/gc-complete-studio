@@ -1,0 +1,18 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_splash",
+  "name": "Splash",
+  "ticksPerRow": 2,
+  "channel": 2,
+  "instruments": {
+    "splash": {
+      "volume": [22, 16]
+    },
+    "drip": {
+      "volume": [14, 10, 6, 2]
+    }
+  },
+  "rows": ["C7 splash", "A6", "F6", "C6 drip", "G5", "C5", "-", "off"]
+}

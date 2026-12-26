@@ -310,7 +310,14 @@ For backgrounds, **Screens** (in the **...** menu) shows where each screen ends.
 - **Draw walls** paints that scene's walls right there, with the same shapes, selecting and
   wall stamps as the scene's **Walls** tool (see [Scenes](scenes.md#walls)), and its keys.
   **Done** goes back to drawing the picture.
-- **Walls from the picture** makes the scene's walls from the picture: every 8 by 8 cell
+- **Guess the walls** works out that scene's walls from the picture and shows them over it,
+  to fix before you press **Apply** (see [Scenes](scenes.md#walls)). It does better if the
+  layers help: beside a layer, **Guessing walls** set to **Walls** makes everything drawn on
+  it solid, and **Not walls** makes it walked over (grass, floors, sky).
+- **Keep these walls with the picture** saves the walls shown with the background, so a scene
+  given it later begins with them. **Forget them** takes them away; scenes keep the walls
+  they have.
+- **Walls from the picture** is the simple way, for a picture drawn with it in mind: every 8 by 8 cell
   that's at least half the chosen shade becomes a wall. With the pointer on the button, the
   walls it would make are shown outlined over the picture first.
 

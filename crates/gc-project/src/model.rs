@@ -350,7 +350,7 @@ pub fn add_scene(p: &Project, name: &str) -> (Project, String) {
 }
 
 /// A new scene on background `bg`. The Room and the Room turned round (`with_left_room`,
-/// made if need be) come with their walls; any other background with none.
+/// made if need be) come with their walls; any other background with those kept with it.
 pub fn add_scene_on(p: &Project, name: &str, bg: Option<&str>) -> (Project, String) {
     let id = new_id(p, "sc");
     let right = scenes(p).iter().map(|s| s.scene["world"]["x"].as_i64().unwrap_or(0)).max().map_or(0, |x| x + 240);
@@ -360,8 +360,9 @@ pub fn add_scene_on(p: &Project, name: &str, bg: Option<&str>) -> (Project, Stri
     } else if bg == "bg_room" && has_room(p) {
         (p.clone(), room_collision())
     } else {
+        // The walls kept with the background (phase 31), or none.
         let (w, h) = background_size(p, &bg);
-        (p.clone(), vec![".".repeat(w / 8); h / 8])
+        (p.clone(), crate::guess::kept(p, &bg).map_or_else(|| vec![".".repeat(w / 8); h / 8], |g| crate::guess::for_kind(g, false).rows()))
     };
     let scene = json!({
         "format": "gcs-scene",

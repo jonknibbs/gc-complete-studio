@@ -1,0 +1,20 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "particles/falling_leaves",
+  "name": "Falling leaves",
+  "kind": "particles",
+  "tags": [
+    "weather",
+    "forest",
+    "top-down",
+    "platformer"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "falling_leaves.png": "particles/falling_leaves.png",
+    "falling_leaves.json": "particles/falling_leaves.json"
+  }
+}

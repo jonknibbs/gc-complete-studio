@@ -79,6 +79,9 @@ pub const KINDS: &[Kind] = &[
     k("link.wait", "Wait for player 2", "Link"),
     k("link.close", "Back to one player", "Link"),
     k("link.turn", "Whose turn", "Link"),
+    k("particles.burst", "Particles burst", "Particles"),
+    k("particles.emit", "Start emitter", "Particles"),
+    k("particles.stop", "Stop emitter", "Particles"),
     k("sound.music", "Play music", "Sound"),
     k("sound.stop_music", "Stop the music", "Sound"),
     k("sound.effect", "Play a sound effect", "Sound"),
@@ -89,10 +92,11 @@ pub const KINDS: &[Kind] = &[
     k("password.show", "Show the password", "Save"),
     k("password.enter", "Enter a password", "Save"),
     k("comment", "Comment", "Other"),
+    k("asm.call", "Call routine", "Other"),
     k("raw.bytecode", "VM bytecode", "Other"),
 ];
 
-pub const GROUPS: [&str; 11] = ["Text", "Control", "Variables", "Actors", "Objects", "Scene", "Input", "Link", "Sound", "Save", "Other"];
+pub const GROUPS: [&str; 12] = ["Text", "Control", "Variables", "Actors", "Objects", "Scene", "Input", "Link", "Particles", "Sound", "Save", "Other"];
 
 pub fn kind(ty: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.ty == ty)
@@ -121,6 +125,13 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
         "save.if_saved" | "password.enter" => json!({ "then": [] }),
         "sound.music" => json!({ "music": model::music(p).first().and_then(|m| m["id"].as_str()).unwrap_or("") }),
         "sound.effect" => json!({ "sound": model::sound_effects(p).first().and_then(|m| m["id"].as_str()).unwrap_or("") }),
+        "particles.burst" | "particles.emit" => {
+            let fx = crate::particles::all(p);
+            // Not weather: it falls from the top of the view, whoever makes it.
+            let e = fx.iter().find(|e| !crate::particles::falls(&e.v)).or(fx.first()).map_or("", |e| e.id()).to_owned();
+            json!({ "effect": e, "actor": actor })
+        }
+        "particles.stop" => json!({}),
         "control.loop" => json!({ "count": 3, "body": [] }),
         "control.while" => json!({ "condition": 0, "body": [] }),
         "control.wait" => json!({ "ticks": 30 }),
@@ -129,6 +140,7 @@ pub fn new_event(p: &Project, ty: &str, scope: &Scope) -> Value {
             let s = model::custom_scripts(p).first().map_or(String::new(), |s| s.id().to_owned());
             json!({ "script": s })
         }
+        "asm.call" => json!({ "routine": crate::code::callable(p).first().map_or("", |r| &r.name) }),
         "var.set" | "var.add" => json!({ "var": number, "value": 1 }),
         "var.random" => json!({ "var": number, "min": 1, "max": 6 }),
         "flag.set" => json!({ "flag": flag, "value": true }),
@@ -264,6 +276,12 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
             let name = model::custom_scripts(p).into_iter().find(|s| s.id() == id).map_or_else(|| format!("?{id}"), |s| s.name().to_owned());
             let args: Vec<String> = e["args"].as_array().into_iter().flatten().map(|a| expr::print(a, scope)).collect();
             if args.is_empty() { format!("Call {name}") } else { format!("Call {name}({})", args.join(", ")) }
+        }
+        "asm.call" => {
+            let args: Vec<String> = e["args"].as_array().into_iter().flatten().map(|a| expr::print(a, scope)).collect();
+            let routine = e["routine"].as_str().filter(|r| !r.is_empty()).unwrap_or("?");
+            let into = if e["var"].is_string() { format!("{} = ", var("var")) } else { String::new() };
+            format!("{into}routine {routine}({})", args.join(", "))
         }
         "control.stop" => "Stop this script".into(),
         "var.set" => format!("{} = {}", var("var"), x("value")),
@@ -414,6 +432,23 @@ pub fn summary(e: &Value, scope: &Scope, p: &Project) -> String {
             let name = all.iter().find(|m| m["id"] == id).and_then(|m| m["name"].as_str()).map_or_else(|| format!("?{id}"), str::to_owned);
             format!("Play {what} {name}")
         }
+        "particles.burst" | "particles.emit" => {
+            let name = crate::particles::name(p, e["effect"].as_str().unwrap_or(""));
+            let at = if e["at"] == "touch" {
+                "where the stylus touches".to_owned()
+            } else if e["actor"].is_string() {
+                actor()
+            } else {
+                format!("{}, {}", x("x"), x("y"))
+            };
+            if ty == "particles.burst" { format!("Burst of {name} at {at}") } else { format!("Start {name} at {at}") }
+        }
+        "particles.stop" => match (e["effect"].as_str(), e["actor"].is_string()) {
+            (Some(id), true) => format!("Stop {} on {}", crate::particles::name(p, id), actor()),
+            (Some(id), false) => format!("Stop every {}", crate::particles::name(p, id)),
+            (None, true) => format!("Stop the particles on {}", actor()),
+            (None, false) => "Stop every emitter".into(),
+        },
         "sound.stop_music" => "Stop the music".into(),
         "save.save" => "Save the game".into(),
         "save.load" => "Load the save".into(),
@@ -784,12 +819,15 @@ pub struct Located {
     /// The scene to open, or the custom script.
     pub scene: Option<String>,
     pub custom: Option<String>,
-    /// What to select in the scene: ("actors" | "triggers" | "touchRegions", id).
+    /// What to select in the scene: ("actors" | "triggers" | "touchRegions" | "objects" |
+    /// "collectables" | "props" | "animatedAreas", id).
     pub owner: Option<(String, String)>,
     /// The script list's owner pointer ("/actors/a_1", "" for the scene) and slot.
     pub slot: Option<(String, String)>,
     /// The events to open, outermost first.
     pub events: Vec<String>,
+    /// The file it's in, to open when it isn't a scene or a script (`problems::explain`).
+    pub file: String,
 }
 
 /// A build problem's place in a project file (`actors.a_1.scripts.interact[1].var: ...`),
@@ -813,7 +851,7 @@ pub fn locate(p: &Project, file: &str, message: &str) -> Option<Located> {
     }
     let message = if rest == "\"\" doesn't exist" { "nothing is chosen".to_owned() } else { rest.to_owned() };
     let root = p.read_json(file)?;
-    let mut loc = Located { place: String::new(), message, scene: None, custom: None, owner: None, slot: None, events: vec![] };
+    let mut loc = Located { place: String::new(), message, scene: None, custom: None, owner: None, slot: None, events: vec![], file: file.to_owned() };
     let mut names: Vec<String> = vec![];
     let mut at = expr::Place::default();
     let mut toks = toks.into_iter().peekable();
@@ -826,12 +864,14 @@ pub fn locate(p: &Project, file: &str, message: &str) -> Option<Located> {
         names.push(root["name"].as_str().unwrap_or(file).to_owned());
         loc.scene = root["id"].as_str().map(str::to_owned);
         at.scene = loc.scene.clone();
-        if let Some(kind) = key(toks.peek()).filter(|k| ["actors", "triggers", "touchRegions"].contains(&k.as_str())) {
+        if let Some(kind) = key(toks.peek()).filter(|k| ["actors", "triggers", "touchRegions", "collectables", "animatedAreas"].contains(&k.as_str())) {
             toks.next();
             let id = key(toks.peek())?;
             toks.next();
             node = root.get(&kind)?.get(&id)?;
-            names.push(node["name"].as_str().unwrap_or(&id).to_owned());
+            // One without a name goes by its sprite's, or its kind's.
+            let name = node["name"].as_str().filter(|n| !n.trim().is_empty()).map(str::to_owned);
+            names.push(name.or_else(|| crate::problems::names(p).remove(&id)).unwrap_or_else(|| id.clone()));
             owner_ptr = format!("/{kind}/{id}");
             slots = match kind.as_str() {
                 "actors" => &ACTOR_SLOTS,
@@ -842,6 +882,14 @@ pub fn locate(p: &Project, file: &str, message: &str) -> Option<Located> {
                 at.actor = Some(id.clone());
             }
             loc.owner = Some((kind, id));
+        } else if key(toks.peek()).as_deref() == Some("props") {
+            // Props are a list: `props[2].x`.
+            toks.next();
+            if let Some(Err(i)) = toks.next() {
+                let id = root["props"][i]["id"].as_str()?.to_owned();
+                names.push(crate::problems::names(p).remove(&id).unwrap_or_else(|| format!("prop {}", i + 1)));
+                loc.owner = Some(("props".into(), id));
+            }
         }
     } else if file.starts_with("scripts/") {
         names.push(format!("script {}", root["name"].as_str().unwrap_or(file)));
@@ -933,6 +981,13 @@ pub fn locate(p: &Project, file: &str, message: &str) -> Option<Located> {
             }
         }
     }
+    // What is left of the path: which of its settings it is.
+    for t in toks {
+        names.push(match t {
+            Ok(k) => crate::problems::field(&k),
+            Err(i) => format!("number {}", i + 1),
+        });
+    }
     loc.place = names.join(" › ");
     Some(loc)
 }
@@ -964,7 +1019,7 @@ mod tests {
         assert_eq!((l.owner, l.slot, l.message.as_str()), (None, Some((String::new(), "init".into())), "too deep"));
         assert!(l.place.starts_with("Room › on entering the scene › event 1"), "{}", l.place);
         let l = locate(&p, ROOM, "actors.a_old_man.sprite: \"s_x\" doesn't exist").unwrap();
-        assert_eq!((l.place.as_str(), l.slot), ("Room › Old man", None));
+        assert_eq!((l.place.as_str(), l.slot), ("Room › Old man › sprite", None));
         assert_eq!(locate(&p, ROOM, "the scene is too big: 3 banks"), None);
         assert_eq!(locate(&p, "project.json", "variables.v_1: bad"), None);
     }
@@ -1022,6 +1077,8 @@ mod tests {
         let q = crate::assets::update(&q, crate::assets::Kind::Sprite, "sp_old_man", |s| {
             s["animations"]["idle"]["facings"]["all"][0]["events"] = json!([{ "type": "signal", "name": "blink" }]);
         });
+        // ...and the particle events, an effect.
+        let (q, _) = crate::particles::add_effect(&q, "Spark");
         // ...and the level events, a level.
         let mut pj = model::project_json(&q);
         pj["levels"] = json!({ "list": [{ "scene": "sc_room", "x": 40, "y": 40 }] });
@@ -1030,7 +1087,9 @@ mod tests {
         let (q, _) = crate::objects::add(&q, "sc_room", 40, 40);
         // ...and the collectable events, a kind placed.
         let (q, gem) = crate::collectables::add_kind(&q, "Gem");
-        let (mut q, _) = crate::collectables::place(&q, "sc_room", &gem, 60, 40);
+        let (q, _) = crate::collectables::place(&q, "sc_room", &gem, 60, 40);
+        // ...and Call routine, a routine.
+        let (mut q, _) = crate::code::new_file(&q, "twice");
         for k in KINDS {
             let e = new_event(&q, k.ty, &sc);
             assert!(!summary(&e, &sc, &q).contains("can't run"), "{}", k.ty);

@@ -8,12 +8,14 @@
     {
       "id": "ly_floor",
       "name": "Floor",
-      "picture": "backgrounds/dungeon_pool.layers/ly_floor.png"
+      "picture": "backgrounds/dungeon_pool.layers/ly_floor.png",
+      "walls": "open"
     },
     {
       "id": "ly_walls__water_and_bridge",
       "name": "Walls, water and bridge",
-      "picture": "backgrounds/dungeon_pool.layers/ly_walls__water_and_bridge.png"
+      "picture": "backgrounds/dungeon_pool.layers/ly_walls__water_and_bridge.png",
+      "walls": "solid"
     },
     {
       "id": "ly_torches_and_crystals",

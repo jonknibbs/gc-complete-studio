@@ -1,0 +1,15 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_hit",
+  "name": "Hit",
+  "ticksPerRow": 2,
+  "channel": 2,
+  "instruments": {
+    "hit": {
+      "volume": [31, 22, 12, 0]
+    }
+  },
+  "rows": ["A4 hit", "C4", "E3", "off"]
+}

@@ -122,6 +122,10 @@ impl App {
             .into_iter()
             .map(|s| Item { view: View::Script(s.id().into()), name: s.name().into(), path: s.path.clone(), mark: shelved(s.id()).then_some(ON_SHELF), count: None })
             .collect();
+        let code = gc_project::code::files(p)
+            .into_iter()
+            .map(|path| Item { view: View::Code(path.clone()), name: gc_project::code::stem(&path).into(), path, mark: None, count: None })
+            .collect();
         let mark = |id: &str, v: &serde_json::Value| if shelved(id) { Some(ON_SHELF) } else { newer(v).then_some(NEWER) };
         let sounds = |music: bool| {
             music::all(p, music)
@@ -142,6 +146,10 @@ impl App {
                 })
                 .collect::<Vec<_>>()
         };
+        let effects = crate::particles::all(p)
+            .into_iter()
+            .map(|a| Item { view: View::Particles(a.id().into()), name: a.name().into(), path: a.path.clone(), mark: mark(a.id(), &a.v), count: None })
+            .collect();
         vec![
             Kind_ { title: "Scenes", glyph: icons::SCENE, add: Some(("New scene", "A new room, title card, intermission card or menu screen")), items: scenes, folder: "scenes" },
             Kind_ { title: "Actors", glyph: icons::PERSON, add: Some(("Place an actor", "A character, an enemy, a key and more, ready-made or from the library: placed in the scene open")), items: vec![], folder: "actors" },
@@ -160,6 +168,7 @@ impl App {
                 folder: "collectables",
             },
             Kind_ { title: "Scripts", glyph: icons::SCRIPT, add: Some(("New script", "A script any other script can call")), items: scripts, folder: "scripts" },
+            Kind_ { title: "Code", glyph: icons::CPU, add: Some(("New code file", "Assembly of your own: routines that scripts call, or the engine every tick")), items: code, folder: "asm" },
             Kind_ { title: "Music", glyph: icons::MUSIC, add: Some(("New music", "A tune: rows of notes on up to three channels")), items: sounds(true), folder: "music" },
             Kind_ { title: "Sounds", glyph: icons::SPEAKER, add: Some(("New sound", "A sound effect: notes on one channel, or a recording")), items: sounds(false), folder: "sounds" },
             Kind_ {
@@ -168,6 +177,13 @@ impl App {
                 add: Some(("New sprite", "A new sprite to draw, or import a PNG sheet or an Aseprite file")),
                 items: pictures(Kind::Sprite),
                 folder: "sprites",
+            },
+            Kind_ {
+                title: "Particles",
+                glyph: icons::PARTICLES,
+                add: Some(("New particle effect", "Sparks, smoke, dust or weather: from the library, or made from nothing")),
+                items: effects,
+                folder: "particles",
             },
             Kind_ { title: "Backgrounds", glyph: icons::IMAGE, add: Some(("New background", "A new background to draw, or import a picture")), items: pictures(Kind::Background), folder: "backgrounds" },
         ]
@@ -202,8 +218,8 @@ impl App {
             }
             let mut kinds = self.kinds();
             if lib {
-                // Its sprites, backgrounds, songs and sounds, not the scratch game's own.
-                kinds.retain(|k| matches!(k.folder, "sprites" | "backgrounds" | "music" | "sounds"));
+                // Its sprites, backgrounds, effects, songs and sounds, not the scratch game's own.
+                kinds.retain(|k| matches!(k.folder, "sprites" | "backgrounds" | "particles" | "music" | "sounds"));
                 for k in &mut kinds {
                     k.items.retain(|i| view_id(&i.view).is_none_or(|id| self.my_library_shows(id)));
                 }
@@ -550,12 +566,12 @@ impl App {
             if theme::menu_item(ui, "Rename", "", true).clicked() {
                 ask = Some(Ask::StartRename(thing.clone(), it.name.clone()));
             }
-            if theme::menu_item(ui, "Duplicate", "", true).on_hover_text("A copy with a name of its own, opened").clicked() {
+            if !matches!(it.view, View::Code(_)) && theme::menu_item(ui, "Duplicate", "", true).on_hover_text("A copy with a name of its own, opened").clicked() {
                 ask = Some(Ask::Duplicate(thing.clone()));
             }
             show_item(ui, self.dir.is_some(), &it.path, &mut ask);
-            // My library: sprites, backgrounds, songs, sounds, scripts and scenes.
-            if let Some(id) = id.as_ref().filter(|_| matches!(it.view, View::Sprite(_) | View::Background(_) | View::Music(_) | View::Script(_) | View::Scene(_))) {
+            // My library: sprites, backgrounds, particle effects, songs, sounds, scripts and scenes.
+            if let Some(id) = id.as_ref().filter(|_| matches!(it.view, View::Sprite(_) | View::Background(_) | View::Particles(_) | View::Music(_) | View::Script(_) | View::Scene(_))) {
                 ui.separator();
                 let tip = if matches!(it.view, View::Script(_) | View::Scene(_)) {
                     "Keep a copy in My library, with what it uses, for every game of yours (in the Library view, and under each +)"
@@ -565,7 +581,7 @@ impl App {
                 if theme::menu_item(ui, "Save to My library", "", true).on_hover_text(tip).clicked() {
                     ask = Some(Ask::SaveToMyLibrary(id.clone()));
                 }
-                let updates = matches!(it.view, View::Sprite(_) | View::Background(_) | View::Music(_));
+                let updates = matches!(it.view, View::Sprite(_) | View::Background(_) | View::Particles(_) | View::Music(_));
                 let from = self.project().read_json(&it.path).filter(|_| updates).and_then(|v| crate::mylib::newer(&v));
                 if let Some(a) = from {
                     let what = if a.mine { "Update from My library" } else { "Update from the library" };
@@ -617,6 +633,7 @@ impl App {
         crate::shelf::item(self.project(), &id).and_then(|i| match i.folder {
             "sprites" => Some(View::Sprite(id)),
             "backgrounds" => Some(View::Background(id)),
+            "particles" => Some(View::Particles(id)),
             "music" | "sounds" => Some(View::Music(id)),
             "scripts" => Some(View::Script(id)),
             "scenes" => Some(View::Scene(id)),
@@ -684,8 +701,10 @@ impl App {
         self.dialog = Some(match what {
             "New scene" => Dialog::NewScene(format!("Scene {}", model::scenes(p).len() + 1), None, template::Card::Room, true),
             "New script" => Dialog::NewScript(format!("Script {}", model::custom_scripts(p).len() + 1)),
+            "New code file" => Dialog::NewCode(gc_project::code::free_name(p, "routines")),
             "New music" => Dialog::NewSound(true, format!("Music {}", music::all(p, true).len() + 1), 0),
             "New sound" => Dialog::NewSound(false, format!("Sound {}", music::all(p, false).len() + 1), 0),
+            "New particle effect" => Dialog::NewEffect(format!("Effect {}", crate::particles::all(p).iter().filter(|a| self.my_library_shows(a.id())).count() + 1)),
             "New sprite" => {
                 // (A My library window counts its own, not its scratch game's.)
                 let n = assets::all(p, Kind::Sprite).iter().filter(|a| !crate::areas::is_area(&a.v) && self.my_library_shows(a.id())).count() + 1;
@@ -711,11 +730,27 @@ impl App {
             View::Scene(id) => model::update_scene(p, id, |s| s["name"] = n.into()),
             View::Script(id) => model::update_custom_script(p, id, |s| s["name"] = n.into()),
             View::Music(id) => music::update(p, id, |s| s["name"] = n.into()),
+            View::Particles(id) => crate::particles::update(p, id, |s| s["name"] = n.into()),
             View::Sprite(id) => assets::update(p, Kind::Sprite, id, |s| s["name"] = n.into()),
             View::Background(id) => assets::update(p, Kind::Background, id, |s| s["name"] = n.into()),
+            View::Code(path) => return self.rename_code(&path.clone(), name),
             _ => return,
         };
         self.history.apply(q, None);
+    }
+
+    /// Rename a file of the game's own assembly, its breakpoints and its view with it.
+    fn rename_code(&mut self, from: &str, name: &str) {
+        if let Some(why) = gc_project::code::bad_name(self.project(), name, Some(from)) {
+            return self.say_error(format!("Couldn't rename it: {why}."));
+        }
+        let to = gc_project::code::path(name);
+        let q = gc_project::code::rename(self.project(), from, name);
+        self.history.apply(q, None);
+        self.breaks = std::mem::take(&mut self.breaks).into_iter().map(|(f, l)| (if f == from { to.clone() } else { f }, l)).collect();
+        if self.view == View::Code(from.to_owned()) {
+            self.go(View::Code(to));
+        }
     }
 
     /// A copy of `t`, opened.
@@ -737,6 +772,7 @@ impl App {
             View::Scene(id) => crate::duplicate::scene(p, id).map(|(q, id)| (q, View::Scene(id))),
             View::Script(id) => crate::duplicate::script(p, id).map(|(q, id)| (q, View::Script(id))),
             View::Music(id) => crate::duplicate::sound(p, id).map(|(q, id)| (q, View::Music(id))),
+            View::Particles(id) => crate::duplicate::effect(p, id).map(|(q, id)| (q, View::Particles(id))),
             View::Sprite(id) => crate::duplicate::picture(p, Kind::Sprite, id).map(|(q, id)| (q, View::Sprite(id))),
             View::Background(id) => crate::duplicate::picture(p, Kind::Background, id).map(|(q, id)| (q, View::Background(id))),
             _ => return,
@@ -802,8 +838,10 @@ impl App {
             View::Scene(id) => model::delete_scene(p, id),
             View::Script(id) => Ok(model::delete_custom_script(p, id)),
             View::Music(id) => music::delete(p, id),
+            View::Particles(id) => crate::particles::delete(p, id),
             View::Sprite(id) => assets::delete(p, Kind::Sprite, id),
             View::Background(id) => assets::delete(p, Kind::Background, id),
+            View::Code(path) => Ok(p.with_file(path, None)),
             _ => return,
         };
         match done {
@@ -842,7 +880,7 @@ fn show_item(ui: &mut Ui, saved: bool, path: &str, ask: &mut Option<Ask>) {
 /// The id of what a view shows, for the shelf.
 fn view_id(v: &View) -> Option<&str> {
     match v {
-        View::Scene(id) | View::Script(id) | View::Music(id) | View::Sprite(id) | View::Background(id) => Some(id),
+        View::Scene(id) | View::Script(id) | View::Music(id) | View::Sprite(id) | View::Background(id) | View::Particles(id) => Some(id),
         _ => None,
     }
 }
