@@ -159,6 +159,36 @@ fn problems_are_counted_in_the_status_bar_and_listed_in_their_panel() {
     assert!(h.state().notices().is_empty());
 }
 
+/// An actor off its scene is named (not numbered), and its link opens the scene with it
+/// selected; a sprite's problem opens the sprite.
+#[test]
+fn problems_name_what_is_wrong_and_open_it() {
+    let place = Place::new("names", false);
+    let mut p = gc_editor::project::read_folder(&place.dir).unwrap();
+    let mut room: Value = p.read_json("scenes/room.json").unwrap();
+    room["actors"]["a_old_man"]["x"] = 900.into();
+    p = p.with_json("scenes/room.json", &room);
+    gc_editor::project::save_to_folder(&place.dir, &p, None).unwrap();
+    let mut h = place.start();
+    until(&mut h, "the problem counted", |h| h.query_by_label("1 problem").is_some());
+    h.get_by_label("1 problem").click();
+    h.run();
+    assert!(h.query_by_label_contains("actor \"Old man\" is off the scene").is_some());
+    let link = |h: &mut Harness<App>, text: &str| {
+        h.get_by_role_and_label(egui::accesskit::Role::Link, text).click();
+        h.run();
+    };
+    link(&mut h, "Room");
+    assert_eq!(h.state().scene_ui().unwrap().sel, Some(gc_editor::scene::Sel::Actor("a_old_man".into())), "selected");
+
+    let mut hero: Value = p.read_json("sprites/hero.json").unwrap();
+    hero["animations"]["idle"]["facings"]["down"][0]["rect"]["x"] = 900.into();
+    h.state_mut().apply(p.with_json("sprites/hero.json", &hero));
+    until(&mut h, "the sprite's problem", |h| h.query_by_label_contains("animation \"idle\" down frame 1: rect is outside").is_some());
+    link(&mut h, "Sprite Hero");
+    assert_eq!(h.state().sprite_ui().unwrap().sprite, "sp_hero", "its view is open");
+}
+
 #[test]
 fn passing_notices_go_by_themselves_or_with_the_next_change() {
     let place = Place::new("notices", false);

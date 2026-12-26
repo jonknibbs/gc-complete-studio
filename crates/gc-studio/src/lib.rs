@@ -450,14 +450,14 @@ fn anim_records(
                 (Some(r), ..) => r,
                 (None, Some(n), Some((w, h, count))) if n < *count => ((n * w) as i32, 0, *w as i32, *h as i32),
                 (None, Some(n), _) => {
-                    return Err(format!("animation \"{}\" {set} frame {i}: {} has no frame {n}", anim.name, s.source));
+                    return Err(format!("animation \"{}\" {set} frame {}: it shows picture {} of {}, which has {}", anim.name, i + 1, n + 1, s.source, frame_size.map_or(0, |f| f.2)));
                 }
                 _ => unreachable!("checked when loading"),
             };
             if rx < 0 || ry < 0 || (rx + rw) as usize > sheet.w || (ry + rh) as usize > sheet.h {
                 return Err(format!(
-                    "animation \"{}\" {set} frame {i}: rect is outside the {}x{} image",
-                    anim.name, sheet.w, sheet.h
+                    "animation \"{}\" {set} frame {}: rect is outside the {}x{} image",
+                    anim.name, i + 1, sheet.w, sheet.h
                 ));
             }
             let cut = sheet.crop(rx as usize, ry as usize, rw as usize, rh as usize);
@@ -474,7 +474,7 @@ fn anim_records(
             if !(-128..128).contains(&dx) || !(-128..128).contains(&dy) {
                 return Err(format!("animation \"{}\": a frame is more than 128 pixels from the hitbox", anim.name));
             }
-            let ev = t.fevent(&fr.events, names).map_err(|e| format!("animation \"{}\" {set} frame {i}: {e}", anim.name))?;
+            let ev = t.fevent(&fr.events, names).map_err(|e| format!("animation \"{}\" {set} frame {}: {e}", anim.name, i + 1))?;
             steps.push((t.frame((img, dx, dy)), fr.duration, ev));
         }
         if steps.len() > MAX_STEPS {

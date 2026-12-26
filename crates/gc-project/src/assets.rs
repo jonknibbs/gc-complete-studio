@@ -921,6 +921,9 @@ pub fn sprite_cost(sprite: &Value, pens: &Pens, frame_size: Option<(usize, usize
                 let (x, y, w, h) = frame_rect(f, frame_size);
                 let w = w.min(pens.w.saturating_sub(x));
                 let h = h.min(pens.h.saturating_sub(y));
+                if w == 0 || h == 0 {
+                    continue; // wholly outside its picture: a problem the build tells
+                }
                 let c = pens.crop(x, y, w, h);
                 let t = match c.bounds() {
                     Some((bx, by, bw, bh)) => c.crop(bx, by, bw, bh),

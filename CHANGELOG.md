@@ -51,6 +51,14 @@ version is a `## VERSION (date)` heading; keep the newest first.
   the time show as it plays, and clicking a channel's name chooses it.
 - Record takes the piano's keys held with the mouse, and the computer's keys.
 
+### Problems
+- The problems list calls everything by its name: `actor "Old man" is off the scene`, not
+  "actor 3". That goes for sprites, props, triggers, variables, scripts and settings, and for
+  warnings as well as errors.
+- Each problem and warning links to where it is: the thing itself selected in its scene, or
+  the sprite, sound, script or settings it's about.
+- Opening a sprite with a frame outside its picture no longer stops the editor.
+
 ## 0.5.0 (2026-12-24)
 
 Games for two players, characters that notice the player, sword fights, a much bigger

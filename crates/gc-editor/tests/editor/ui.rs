@@ -1548,7 +1548,7 @@ fn a_build_problem_says_where_it_is_and_goes_there() {
     h.get_by_label("1 problem").click();
     h.run();
     assert!(h.query_by_label_contains("Room › Old man › when talked to › event 4").is_some());
-    assert!(h.query_by_label(": \"a_nobody\" doesn't exist").is_some());
+    assert!(h.query_by_label("the actor it uses (\"a_nobody\") isn't in the game any more: choose another").is_some());
     shot(&mut h, "problem-link");
     h.get_by_label_contains("Room › Old man › when talked to › event 4 (If answer == 0) › then › event 2 (").click();
     h.run_steps(5);

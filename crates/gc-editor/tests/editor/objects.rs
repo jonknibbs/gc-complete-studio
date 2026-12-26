@@ -82,7 +82,7 @@ fn a_problem_in_a_use_script_is_found() {
     let (p, key) = objects::add(&p, "sc_start", 40, 120);
     let p = objects::update(&p, &key, |o| o["uses"] = json!([{ "on": "anywhere", "script": [{ "id": "e_9", "type": "var.set", "var": "", "value": 1 }] }]));
     let l = events::locate(&p, "project.json", &format!("objects.{key}.uses[0].script[0].var: \"\" doesn't exist")).unwrap();
-    assert_eq!(l.place, "object Object 1 › used on anywhere › event 1 ((choose) = 1)");
+    assert_eq!(l.place, "object Object 1 › used on anywhere › event 1 ((choose) = 1) › variable");
     assert_eq!((l.scene.as_deref(), l.owner), (Some("sc_start"), Some(("objects".to_owned(), key.clone()))));
     assert_eq!(l.events, ["e_9"]);
     // The Use script's slot is one of the project's, for renames and Find.

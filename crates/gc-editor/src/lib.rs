@@ -6,7 +6,7 @@
 // The project and its edits, without the window: gc-project's, re-exported so the editor's
 // paths (`crate::model::...`) stay as they were.
 pub use gc_project::{
-    areas, assets, cart_icon, depth, duplicate, events, expr, guess, history, hud, layers, library, model, music, mylib, particles, project, props, shelf,
+    areas, assets, cart_icon, depth, duplicate, events, expr, guess, history, hud, layers, library, model, music, mylib, particles, problems, project, props, shelf,
     sprites, stamps, starter, template,
 };
 

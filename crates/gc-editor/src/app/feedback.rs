@@ -291,6 +291,12 @@ impl App {
         if let Ok(b) = &b {
             self.usage = Some(b.usage.clone());
         }
+        let (errors, warnings): (&[_], &[_]) = match &b {
+            Ok(b) => (&[], &b.warnings),
+            Err(f) => (&f.errors, &f.warnings),
+        };
+        let names = crate::problems::names(p);
+        self.problems = errors.iter().chain(warnings).map(|d| crate::problems::explain(p, &names, d)).collect();
         self.build = Some(b);
         self.built = Some(p.clone());
     }
@@ -424,40 +430,21 @@ impl App {
                     if b.warnings.is_empty() {
                         theme::message(ui, Tone::Done, "No problems.");
                     }
-                    for w in &b.warnings {
-                        if !code_problem(ui, w, Tone::Warning, &mut line) {
-                            theme::message(ui, Tone::Warning, w.to_string());
+                    for (w, l) in b.warnings.iter().zip(&self.problems) {
+                        if !code_problem(ui, w, Tone::Warning, &mut line) && problem(ui, l, Tone::Warning) {
+                            go = Some(l.clone());
                         }
                     }
                     ui.label(RichText::new(&b.summary).color(p.weak));
                 }
                 Some(Err(f)) => {
                     ui.label(RichText::new(format!("{} the build:", model::count(f.errors.len(), "problem stops", "problems stop"))).color(p.danger));
-                    for e in &f.errors {
+                    for (e, l) in f.errors.iter().zip(&self.problems) {
                         if code_problem(ui, e, Tone::Error, &mut line) {
                             continue;
                         }
-                        // Where it is, for people, with a link there; else the file and message.
-                        match crate::events::locate(self.project(), &e.file, &e.message) {
-                            Some(l) => {
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 0.0;
-                                    ui.label(theme::icon(icons::ERROR).color(p.danger));
-                                    ui.add_space(theme::space::XS);
-                                    if ui.link(&l.place).on_hover_text("Go there").clicked() {
-                                        go = Some(l.clone());
-                                    }
-                                    ui.colored_label(p.danger, format!(": {}", l.message));
-                                });
-                            }
-                            None => {
-                                // A shelved asset is named for people, not by its id.
-                                let text = match crate::shelf::named_by(&e.message).and_then(|id| crate::shelf::item(self.project(), id)) {
-                                    Some(i) => format!("{}: {} is on the shelf", e.file, i.name),
-                                    None => e.to_string(),
-                                };
-                                theme::message(ui, Tone::Error, text);
-                            }
+                        if problem(ui, l, Tone::Error) {
+                            go = Some(l.clone());
                         }
                         // Something on the shelf in use: its fix adds it to the game.
                         if let Some(id) = crate::shelf::named_by(&e.message) {
@@ -467,9 +454,9 @@ impl App {
                             }
                         }
                     }
-                    for w in &f.warnings {
-                        if !code_problem(ui, w, Tone::Warning, &mut line) {
-                            theme::message(ui, Tone::Warning, w.to_string());
+                    for (w, l) in f.warnings.iter().zip(&self.problems[f.errors.len()..]) {
+                        if !code_problem(ui, w, Tone::Warning, &mut line) && problem(ui, l, Tone::Warning) {
+                            go = Some(l.clone());
                         }
                     }
                 }
@@ -488,6 +475,31 @@ impl App {
             self.add_to_game(&id);
         }
     }
+}
+
+/// A problem: where it is, a link there, and what is wrong. True when the link is clicked.
+fn problem(ui: &mut Ui, l: &crate::events::Located, tone: Tone) -> bool {
+    let p = theme::palette(ui);
+    let (glyph, colour) = if tone == Tone::Error { (icons::ERROR, p.danger) } else { (icons::WARNING, p.warning) };
+    let mut clicked = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.label(theme::icon(glyph).color(colour));
+        ui.add_space(theme::space::XS);
+        // One of the whole cart has no place of its own (but may name something to show).
+        let to = if l.place.is_empty() && l.scene.is_some() { "Show it" } else { &l.place };
+        if !to.is_empty() {
+            // (A picture's file, say, has no view to go to.)
+            if l.scene.is_some() || l.file.ends_with(".json") {
+                clicked = ui.link(to).on_hover_text("Go there").clicked();
+            } else {
+                ui.colored_label(colour, to);
+            }
+            ui.colored_label(colour, ": ");
+        }
+        ui.colored_label(colour, &l.message);
+    });
+    clicked
 }
 
 /// A problem in the game's own assembly, linked to its line; false when it's elsewhere.

@@ -173,7 +173,7 @@ impl Preview {
     /// The same, starting at row `at` (inside the loop, when it loops).
     pub fn at(bios: &BiosChoice, p: &Project, id: &str, from: usize, to: Option<usize>, muted: [bool; 3], at: usize) -> Result<Preview, String> {
         let q = preview_project_at(p, id, from, to, muted, at).ok_or("it's gone")?;
-        let b = gc_studio::build(&q).map_err(|f| f.errors.first().map_or("it doesn't build".into(), |e| e.to_string()))?;
+        let b = gc_studio::build(&q).map_err(|f| f.errors.first().map_or("it doesn't build".into(), |e| crate::problems::explain(&q, &crate::problems::names(&q), e).message))?;
         let mut console = Console::new(bios, &b.rom)?;
         console.sys.audio_mut().set_capture(true);
         if let Some(t) = crate::play::symbol(&b.sym, "tick_count") {

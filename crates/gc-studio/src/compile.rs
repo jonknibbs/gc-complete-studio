@@ -557,14 +557,15 @@ struct Sprites {
 fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(usize, usize)], names: &Names, r: &mut Report) -> Option<Sprites> {
     let sprite = |id: &str| p.sprites.iter().find(|s| s.id == id);
     let mut t = Tables::default();
-    let mut variant = |r: &mut Report, file: &str, id: &str, idle: &str| -> Option<usize> {
+    // (`at`: the path in the file of what uses the sprite, so a missing one says whose it was.)
+    let mut variant = |r: &mut Report, file: &str, at: &str, id: &str, idle: &str| -> Option<usize> {
         let Some(s) = sprite(id) else {
-            r.error(file, format!("there is no sprite \"{id}\""));
+            r.error(file, format!("{at}: there is no sprite \"{id}\""));
             return None;
         };
         sprite_variant(&mut t, sheets, s, idle, names).map_err(|e| r.error(&s.file, e)).ok()
     };
-    let player_sprite = variant(r, "project.json", &p.player_sprite, "idle");
+    let player_sprite = variant(r, "project.json", "player", &p.player_sprite, "idle");
     // Sprites scripts launch as projectiles, standing (their idle animation).
     let mut launched: BTreeSet<String> = BTreeSet::new();
     for sc in all_scripts(p) {
@@ -585,7 +586,7 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
     let mut launch_sprites: HashMap<String, usize> = HashMap::new();
     for id in &launched {
         if sprite(id).is_some()
-            && let Some(v) = variant(r, "", id, "idle")
+            && let Some(v) = variant(r, "", "", id, "idle")
         {
             launch_sprites.insert(id.clone(), v);
         }
@@ -594,6 +595,8 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
     let mut scene_actors: Vec<Vec<ActorRec>> = vec![];
     for s in &p.scenes {
         let mut recs = vec![];
+        // Who each record is, for messages.
+        let mut who = vec!["the player's start".to_owned()];
         let (hx, hy, ..) = hitbox_of(&p.player_sprite);
         // Scene changes place the player; only the start scene's record is used as is.
         let (x, y) = if s.id == p.start_scene { (p.start.0 + hx, p.start.1 + hy) } else { (0, 0) };
@@ -616,7 +619,9 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
         });
         for a in &s.actors {
             let idle = a.animation.as_deref().unwrap_or("idle");
-            let Some(v) = variant(r, &s.file, &a.sprite, idle) else { continue };
+            // (A collectable is an actor by now: project::expand_collectables.)
+            let kind = if a.hit.as_ref().is_some_and(|h| h.path.starts_with("collectables.")) { "collectable" } else { "actor" };
+            let Some(v) = variant(r, &s.file, &format!("{kind}s.{}.sprite", a.id), &a.sprite, idle) else { continue };
             let (hx, hy, ..) = hitbox_of(&a.sprite);
             let mut flags = "F_ACTIVE".to_owned();
             if a.visible {
@@ -643,16 +648,17 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
             }
             let path = (!round.is_empty()).then(|| (format!("g_path_{}", a.id), round.iter().map(|&(px, py)| (px + hx, py + hy)).collect()));
             recs.push(ActorRec { flags, sprite: v, x: a.x + hx, y: a.y + hy, dir, talk, depth: a.depth, path });
+            who.push(format!("{kind} \"{}\"", a.id));
         }
         for a in &s.areas {
-            let Some(v) = variant(r, &s.file, &a.sprite, &a.animation) else { continue };
+            let Some(v) = variant(r, &s.file, &format!("animatedAreas.{}.sprite", a.id), &a.sprite, &a.animation) else { continue };
             let (hx, hy, ..) = hitbox_of(&a.sprite);
             recs.push(ActorRec { flags: "F_ACTIVE | F_VISIBLE".into(), sprite: v, x: a.x + hx, y: a.y + hy, dir: Dir::Down, talk: None, depth: a.depth, path: None });
+            who.push(format!("animated picture \"{}\"", a.id));
         }
         let (sw, sh) = scene_size[scene_actors.len()];
-        for (i, a) in recs.iter().enumerate() {
+        for (a, what) in recs.iter().zip(&who) {
             if !(0..sw as i32).contains(&a.x) || !(0..sh as i32).contains(&a.y) {
-                let what = if i == 0 { "the player's start".to_owned() } else { format!("actor {i}") };
                 r.error(&s.file, format!("{what} is off the scene ({}, {} for its hitbox; the scene is {sw}x{sh})", a.x, a.y));
             }
         }
@@ -660,7 +666,7 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
     }
     let mut objects = vec![];
     for o in &p.objects {
-        let Some(v) = variant(r, "project.json", &o.sprite, "idle") else { continue };
+        let Some(v) = variant(r, "project.json", &format!("objects.{}.sprite", o.id), &o.sprite, "idle") else { continue };
         let (hx, hy, _, hh) = hitbox_of(&o.sprite);
         let flags = if o.solid { "F_ACTIVE | F_VISIBLE | F_SOLID" } else { "F_ACTIVE | F_VISIBLE" };
         // Starting out of the world: no room, until something gives it.
@@ -1460,7 +1466,7 @@ fn check_stack_depth(bodies: &[(String, Body)], customs: &HashMap<String, Body>,
             }
         }
         if m > depth_limit {
-            r.error(file, format!("{label} needs {m} stack entries; a script thread has {depth_limit}"));
+            r.error(file, format!("{label} needs {m} stack entries; a script thread has {depth_limit} (scripts calling scripts, and long sums, take them: split it up)"));
         }
     }
 }

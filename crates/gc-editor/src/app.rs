@@ -232,6 +232,8 @@ pub struct App {
     /// The start screen's pictures of recent games (their start scene), made once each.
     thumbs: std::collections::HashMap<PathBuf, Option<egui::TextureHandle>>,
     build: Option<Result<gc_studio::Build, gc_studio::Failed>>,
+    /// Its errors, then its warnings, said for people.
+    problems: Vec<crate::events::Located>,
     /// The project `build` was made from.
     built: Option<Project>,
     /// The last good build's usage, for the budget bar.
@@ -371,6 +373,7 @@ impl App {
             preferences: false,
             thumbs: Default::default(),
             build: None,
+            problems: vec![],
             built: None,
             usage: None,
             seen: None,
@@ -825,6 +828,7 @@ impl App {
         self.console = None;
         self.stop_preview();
         self.build = None;
+        self.problems.clear();
         self.built = None;
         self.usage = None;
         self.building = None;
@@ -1400,12 +1404,18 @@ impl App {
                     "objects" => scene::Sel::Object(id.clone()),
                     "collectables" => scene::Sel::Collectable(id.clone()),
                     "triggers" => scene::Sel::Trigger(id.clone()),
+                    "props" => scene::Sel::Prop(id.clone()),
+                    "animatedAreas" => scene::Sel::Area(id.clone()),
                     _ => scene::Sel::Touch(id.clone()),
                 });
             }
             if let (Some((owner, slot)), Some(path)) = (&l.slot, model::scene_by_id(self.project(), sc).map(|s| s.path)) {
                 self.scripts.show_slot(&format!("{path}{owner}"), slot);
             }
+        } else if l.file == "project.json" {
+            self.go(View::Settings);
+        } else if let Some(v) = self.project().read_json(&l.file).and_then(|f| self.view_of(f["id"].as_str()?)) {
+            self.go(v);
         }
         self.scripts.open.extend(l.events.iter().filter(|e| !e.is_empty()).cloned());
         self.scripts.reveal = l.events.last().cloned();

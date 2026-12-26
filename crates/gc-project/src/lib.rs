@@ -31,6 +31,7 @@ pub mod paint;
 pub mod particles;
 pub mod play;
 pub mod playtest;
+pub mod problems;
 pub mod project;
 pub mod props;
 pub mod report;
