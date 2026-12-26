@@ -3255,6 +3255,31 @@ clip:   bbc r0, #7, .pos
 .none:  clr r2
         ret
 
+; r4 = 1 if the text box is open and screen rows r1 .. r1 + r4 - 1 reach into it.
+; The particle bank calls it, so it stays below $6000, ahead of the camera's routines
+; (tests/layout.rs, link_play_and_particles_fit_together: the largest engine).
+under_box:
+        push r0
+        mov r0, text_open       ; closed, as nearly always
+        cmp r0, #0
+        br z, .shut
+        add r4, r1
+        mov r0, tb_top
+        cmp r0, #0
+        br z, .top
+        pop r0
+        cmp r4, #BOX_Y + 1
+        br c, .clear
+        br .open
+.top:   pop r0
+        cmp r1, #BOX_H          ; the box at the top: rows from r1 on
+        br nc, .clear
+.open:  mov r4, text_open
+        ret
+.shut:  pop r0
+.clear: clr r4
+        ret
+
 ; The camera centres the player's hitbox, kept inside the scene: 0 .. scene_w - SCREEN_W
 ; across and 0 .. scene_h - view_h down, in the view (the screen less a HUD's band). cam_y is
 ; the world row at the screen's top, view_y0 rows above the view's, so every conversion
@@ -3324,29 +3349,6 @@ actor_pal:
         mov r4, #PALETTE
 .set:   call pal_fx
         mov r8, r4
-        ret
-
-; r4 = 1 if the text box is open and screen rows r1 .. r1 + r4 - 1 reach into it.
-under_box:
-        push r0
-        mov r0, text_open       ; closed, as nearly always
-        cmp r0, #0
-        br z, .shut
-        add r4, r1
-        mov r0, tb_top
-        cmp r0, #0
-        br z, .top
-        pop r0
-        cmp r4, #BOX_Y + 1
-        br c, .clear
-        br .open
-.top:   pop r0
-        cmp r1, #BOX_H          ; the box at the top: rows from r1 on
-        br nc, .clear
-.open:  mov r4, text_open
-        ret
-.shut:  pop r0
-.clear: clr r4
         ret
 
 ; rr2 = the record of the frame the actor at rr10 shows: image bank, sheet x, sheet y,

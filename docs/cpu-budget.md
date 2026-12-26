@@ -16,7 +16,8 @@ the frames that have two ticks in them, or a script's burst of work.
 
 `gc_studio::cpu` adds up a scene **with everything going**: the player walking, the camera
 moving if the scene is bigger than the screen, music on, the scripts that run every tick
-running, and every actor moving as it does. Of the actors, those on the screen are the ones
+running, its particles (what its emitters and weather keep alive, and its biggest burst, up to
+the pool's 16), and every actor moving as it does. Of the actors, those on the screen are the ones
 in the screenful with the most to draw; the rest cost only their logic. What the scripts
 launch counts as half of it in the air at once.
 
@@ -31,7 +32,7 @@ moment than its estimate, and is usually quieter.
   the scene's inspector lists what the CPU is spent on.
 - `gcs check --json` has it under `budget.cpu`, with a fix for the warning.
 
-`crates/gc-studio/tests/cpu_budget.rs` holds it to the emulator: sixteen made-up scenes must
+`crates/gc-studio/tests/cpu_budget.rs` holds it to the emulator: eighteen made-up scenes must
 measure within -10% and +15% of their estimate (on 2026-12-24 all were within 5%), and each
 example must start under its own. A change to the engine that makes something dearer fails
 there; the constants at the top of `cpu.rs` are what to update, from the tables below:
@@ -199,6 +200,18 @@ Base: 10637 cycles a frame (11%).
 | Music playing | 13202 | 14% | 20387 | 1.00 |
 | A sound effect every 8 ticks | 12440 | 13% | 19384 | 1.00 |
 | A sample playing (8 kHz) | 44095 | 48% | 49670 | 1.01 |
+
+### Particles (top-down, the player standing; drawn again every frame)
+
+Measured on 2026-12-26, with phase 24 merged. Base: 10643 cycles a frame (11%).
+
+| Thing | Each, a frame | Share each | With the most | Its share | Pictures a frame |
+|---|---|---|---|---|---|
+| A particle, 1x1 | 3306 | 4% | 16: 63534 | 69% | 1.00 |
+| A particle, 8x8 | 3426 | 4% | 16: 65454 | 71% | 1.00 |
+
+A particle cost about 4,200 before the engine was made quicker, and 16 halved the pictures.
+The estimate counts 3,500 each (`particles::CYCLES_EACH`).
 
 Several actors chasing a walking player get in each other's way, and take about 8,100 cycles
 each instead of the 5,700 of the table; the estimate uses the larger. A row of printed text (a

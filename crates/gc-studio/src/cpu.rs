@@ -3,13 +3,15 @@
 //! `tests/cpu_budget.rs`, which holds the estimate to them.
 //!
 //! "Busy" is the scene as it is played: the player walking, every actor that fits on the
-//! screen at once on it and moving as it does, every scenery picture in use, music on, and the
-//! scripts that run every tick running. It leaves out what comes and goes: a recording
+//! screen at once on it and moving as it does, every scenery picture in use, its emitters and
+//! weather going and its biggest burst in the air, music on, and the scripts that run every tick
+//! running. It leaves out what comes and goes: a recording
 //! playing (`SAMPLE`), an effect, a HUD's values changing.
 
 use crate::engine::FRAME_CYCLES;
 use crate::hud::SceneHud;
 use crate::json::Value;
+use crate::particles::{Load, PA_MAX};
 use crate::project::{MoveKind, Project, Scene, SceneKind, Script};
 
 /// The share of a frame, in percent, past which a scene may slow down: a picture that isn't
@@ -202,8 +204,8 @@ struct Thing {
 }
 
 /// The most cycles a frame scene `s` is estimated to take while it's busy. `size` is the
-/// scene's in pixels, `fronts` its pictures of scenery in front.
-pub fn scene(p: &Project, s: &Scene, size: (usize, usize), fronts: usize) -> SceneCost {
+/// scene's in pixels, `fronts` its pictures of scenery in front, `load` its particles.
+pub fn scene(p: &Project, s: &Scene, size: (usize, usize), fronts: usize, load: &Load) -> SceneCost {
     let sorted = matches!(s.kind, SceneKind::TopDown | SceneKind::PointClick);
     let pixels = |id: &str| {
         let Some(sp) = p.sprites.iter().find(|x| x.id == id) else { return 256 };
@@ -273,6 +275,7 @@ pub fn scene(p: &Project, s: &Scene, size: (usize, usize), fronts: usize) -> Sce
     }
     let shown = seen.iter().filter(|o| **o).count() + 1;
     add(plural(fronts, "picture in front of characters", "pictures in front of characters"), FRONT * fronts.min(shown));
+    add(plural(load.particles().min(PA_MAX), "particle at once", "particles at once"), load.cycles());
     add(plural(s.triggers.len(), "trigger", "triggers"), if s.kind == SceneKind::PointClick { 0 } else { TRIGGER * s.triggers.len() });
     if s.update.is_some() {
         scripts += every_tick(events(&s.update));

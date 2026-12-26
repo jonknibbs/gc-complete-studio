@@ -323,10 +323,8 @@ impl Effect {
 }
 
 /// About what a particle costs the CPU a frame, moved, restored and drawn, whatever its size
-/// (docs/cpu-costs.md; `tests/particles.rs`, `the_builds_estimate_of_a_scenes_particles`).
-pub const CYCLES_EACH: usize = 4_200;
-/// About where a scene starts to slow down: 60% of a frame busy (docs/cpu-costs.md).
-pub const SLOW_CYCLES: usize = 55_000;
+/// (docs/cpu-budget.md; `tests/particles.rs`, `the_builds_estimate_of_a_scenes_particles`).
+pub const CYCLES_EACH: usize = 3_500;
 
 /// What a scene's scripts and weather can start: an estimate, on the high side for emitters
 /// (each is counted as if none were stopped) and for one burst at a time.

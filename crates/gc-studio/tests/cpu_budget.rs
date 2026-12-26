@@ -192,6 +192,20 @@ impl Scene {
             "sounds/boom.json",
             br#"{ "format": "gcs-sound", "version": 1, "id": "sf_boom", "name": "Boom", "sample": "sounds/boom.wav" }"#.to_vec(),
         );
+        // Particles that stay a while: a burst of a number of squares of 1x1 or 8x8.
+        for (name, size) in [("fx_dot", 1), ("fx_square", 8)] {
+            for n in [4, 8, 16] {
+                let id = format!("{name}_{n}");
+                put(
+                    &format!("particles/{id}.json"),
+                    format!(
+                        r#"{{ "format": "gcs-particles", "version": 1, "id": "{id}", "name": "{id}",
+  "shape": {{ "frames": [{{ "shade": 3, "size": {size} }}] }}, "burst": {n}, "spread": 32, "speed": 0.25, "life": 255 }}"#
+                    )
+                    .into_bytes(),
+                );
+            }
+        }
         f
     }
 }
@@ -299,6 +313,11 @@ fn each(title: &str, base: &Scene, rows: &[Row]) {
     }
 }
 
+/// An event that bursts the effect.
+fn burst(fx: &str) -> String {
+    format!(r#"{{ "id": "b", "type": "particles.burst", "effect": "{fx}", "x": 100, "y": 80 }}"#)
+}
+
 const PATROL: &str = r#", "movement": { "type": "patrol", "speed": 1 }"#;
 
 /// The compiler's estimate of a scene against the emulator's measure of it, the player walking.
@@ -325,6 +344,8 @@ fn the_estimate_is_what_the_emulator_measures() {
         ("3 patrolling in a platformer", Scene::new("platformer").hold(button::RIGHT).actors(3, "sp_box", PATROL)),
         ("12 triggers", walk.clone().scene(&format!(r#", "triggers": {{ {} }}"#, trigs.join(", ")))),
         ("a HUD", walk.clone().project(hud)),
+        ("8 particles", walk.clone().init(&burst("fx_square_8"))),
+        ("8 particles and 4 standing", walk.clone().actors(4, "sp_box", "").init(&burst("fx_dot_8"))),
         ("a loop every tick", walk.clone().init(r#"{ "id": "lp", "type": "control.loop", "body": [
         { "id": "a", "type": "var.add", "var": "v_a", "value": 1 }, { "id": "b", "type": "var.add", "var": "v_b", "value": 1 },
         { "id": "c", "type": "var.add", "var": "v_a", "value": 1 }, { "id": "w", "type": "control.wait", "ticks": 1 } ] }"#)),
@@ -549,6 +570,15 @@ fn cpu_costs() {
             ("A sample playing (8 kHz)", base.clone().init(r#"{ "id": "s", "type": "sound.effect", "sound": "sf_boom" }"#)),
         ],
     );
+
+    each(
+        "Particles (top-down, the player standing; drawn again every frame)",
+        &base,
+        &[
+            ("A particle, 1x1", &[4, 8, 16], &|n| base.clone().init(&burst(&format!("fx_dot_{n}")))),
+            ("A particle, 8x8", &[4, 8, 16], &|n| base.clone().init(&burst(&format!("fx_square_{n}")))),
+        ],
+    );
 }
 
 /// Where a scene's busy cycles go: each cycle put to the engine routine (the label before it,
@@ -645,6 +675,11 @@ fn a_scene_past_the_limit_is_a_warning_naming_what_to_cut() {
     let w = busy(Scene::new("topdown").actors(10, "sp_box", PATROL));
     assert_eq!(w.len(), 1, "{w:?}");
     assert!(w[0].starts_with("scenes/room.json: ") && w[0].contains("goes on 10 actors that patrol (68%)"), "{}", w[0]);
+    // Particles count with the rest: neither these actors nor the burst is too much alone.
+    let six = Scene::new("topdown").actors(6, "sp_box", "");
+    assert!(busy(six.clone()).is_empty() && busy(Scene::new("topdown").init(&burst("fx_dot_8"))).is_empty());
+    let w = busy(six.init(&burst("fx_dot_16")));
+    assert!(w.len() == 1 && w[0].contains("goes on 16 particles at once (60%)"), "{w:?}");
     assert!(busy(Scene::new("topdown").actors(10, "sp_box", PATROL).project(r#", "cpuLimit": 95"#)).is_empty(), "the game's own limit");
     assert_eq!(busy(Scene::new("topdown").actors(3, "sp_box", PATROL).project(r#", "cpuLimit": 30"#)).len(), 1);
 }

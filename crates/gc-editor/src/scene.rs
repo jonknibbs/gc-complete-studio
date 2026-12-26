@@ -1495,14 +1495,24 @@ fn num(ui: &mut Ui, label: &str, v: i64, range: std::ops::RangeInclusive<i64>) -
 
 /// About how much of each frame the scene takes while it's busy, and folded under it what
 /// takes it, the dearest first (docs/cpu-budget.md).
-fn cpu_cost(ui: &mut Ui, c: &gc_studio::cpu::SceneCost, limit: usize) {
-    let text = format!("CPU: about {}% of each frame with everything going.", c.percent());
-    if c.percent() > limit {
-        crate::theme::message(ui, crate::theme::Tone::Warning, format!("{text} Past about {limit}% the game may slow down."));
-    } else {
-        ui.weak(text);
+fn cpu_cost(ui: &mut Ui, cost: Option<&(gc_studio::cpu::SceneCost, usize)>) {
+    // One line whatever it says, there before the first build too: a build finishing mustn't
+    // move what's under it while someone is clicking there.
+    let over = cost.is_some_and(|(c, limit)| c.percent() > *limit);
+    let text = match cost {
+        Some((c, _)) => format!("CPU: about {}% of each frame with everything going.", c.percent()),
+        None => "CPU: known once the game has been built.".to_owned(),
+    };
+    let p = crate::theme::palette(ui);
+    let line = ui.add(egui::Label::new(egui::RichText::new(text).color(if over { p.warning } else { p.weak })).truncate());
+    if let Some((_, limit)) = cost {
+        line.on_hover_text(format!("Past about {limit}% the game may slow down."));
     }
     egui::CollapsingHeader::new("What the CPU spends it on").id_salt("cpu-parts").show(ui, |ui| {
+        let Some((c, limit)) = cost else { return };
+        if over {
+            crate::theme::message(ui, crate::theme::Tone::Warning, format!("Past about {limit}% the game may slow down."));
+        }
         for part in &c.parts {
             ui.label(format!("{}%  {}", gc_studio::cpu::percent(part.cycles), part.what));
         }
@@ -2295,9 +2305,7 @@ fn inspector(ui: &mut Ui, h: &mut History, images: &mut Images, p: &Project, pat
                 } else {
                     ui.weak(text);
                 }
-                if let Some((c, limit)) = &st.cost {
-                    cpu_cost(ui, c, *limit);
-                }
+                cpu_cost(ui, st.cost.as_ref());
                 if kind != "pointclick" {
                     let groups = &script_ui::GROUP_NAMES[1..];
                     if let Some(v) = script_ui::groups_form(ui, "The player's \"When the player is hit\" runs when it is touched by:", &scene["playerHitBy"], &["1", "2", "3"], groups) {

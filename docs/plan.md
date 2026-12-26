@@ -80,7 +80,7 @@ where the console's dumps are found, is done (2026-12-24).
 | 31 | Guessing the walls from the picture | Planned (2026-12-20; §4), to explore: a scene's walls guessed from its background (contrast and edges, enclosed shapes, the layers and stamps it was built from, the scene's kind), measured first against the examples' hand-painted walls, then shown as a ghost to fix and apply |
 | 32 | A headless mode for AI agents | Done (2026-12-23; `docs/headless.md`, §4): everything a person does in the editor done from the command line or by an agent (commands with `--json`, and `gcs mcp`, an MCP server): games from starters, scenes, actors, scripts and the library; checks and the budget as JSON; the cart played headless with scripted input, screenshots and the watch; a guide for agents made from the schemas; an open editor reloading an agent's changes as one undo step |
 | 33 | Actors' behaviour | Done (2026-12-21; §4): a patrol between two points (its far point dragged on the canvas) and paths of up to 16 points, running away from the player (`flee`), and noticing the player within a distance (ahead only, if wanted) to chase, flee, stand or move another way, run a script, and give up and walk back once they get away or after a time; a Set movement event, and `guard.near` and `guard.sees` in expressions |
-| 34 | A CPU budget | Done (2026-12-24; `docs/cpu-budget.md`, §4): what each thing in a scene costs the CPU a frame, measured in the emulator and added up per scene; a CPU meter, the scene inspector's list of what it is spent on, a warning past 60% of a frame (or the game's own limit) and the same in `gcs check`; and the engine about 3,000 cycles a frame quicker in every game. Particles join the estimate once phase 24 is merged; Play showing the real cost is left |
+| 34 | A CPU budget | Done (2026-12-24; `docs/cpu-budget.md`, §4): what each thing in a scene costs the CPU a frame, measured in the emulator and added up per scene; a CPU meter, the scene inspector's list of what it is spent on, a warning past 60% of a frame (or the game's own limit) and the same in `gcs check`; and the engine about 3,000 cycles a frame quicker in every game. Particles are in the estimate; Play showing the real cost is left |
 | 35 | The open BIOS by default | Done (2026-12-24; §4): Play, Preview and `gcs play` use the COMplete open BIOS unless the person chooses their dumps, instead of taking any dumps they find; a way back to the open BIOS once dumps are chosen; the tests still cover the console's BIOS. |
 
 ## 1. What exists today
@@ -1435,7 +1435,7 @@ out. The figures, the method and what is left are in `docs/cpu-budget.md`.
 | 2 | The estimate (`gc_studio::cpu`), held to the emulator by a test; the build's warning and `cpuLimit` | Done |
 | 3 | The CPU meter, the scene inspector's list, the limit in Game settings, `budget.cpu` in `gcs check` | Done |
 | 4 | Play showing the real cost as the game runs, beside the estimate | Not done |
-| 5 | Particles in the estimate, in place of phase 24's own warning | Waits for phase 24 to be merged |
+| 5 | Particles in the estimate, in place of phase 24's own warning | Done (2026-12-26) |
 
 ### Phase 35 milestones (planned and done 2026-12-24): the open BIOS by default
 

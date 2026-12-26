@@ -1,5 +1,10 @@
 # What things cost the CPU
 
+**Older figures.** These were measured on 2026-12-22, before phase 34 made the engine quicker.
+The current ones, and the estimate the build makes from them, are in `docs/cpu-budget.md`.
+This page is kept for its list of possible improvements: 3, 6 and 7 are done, 2, 4 and 5 in
+part, and 15 (particles) has gained from them (4,200 cycles a particle is now about 3,500).
+
 How much of each frame the things a studio game can have take, measured in the emulator
 (2026-12-22). It is the groundwork for phase 34, a CPU budget (`docs/plan.md`): the figures
 a scene's estimate would add up, and the engine's dearest paths, worth making faster first.

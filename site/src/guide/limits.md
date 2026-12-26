@@ -13,7 +13,7 @@ green until your game fills most of what's left.
 | Numbers | number variables: the game's, plus the most any one scene has |
 | Flags | flags, and a flag for each collectable placed |
 | Save data | the bits the saved variables, objects and collectables take |
-| Particles | the most [particles](particles.md) any scene has at once; it warns too when drawing them may slow the game down |
+| Particles | the most [particles](particles.md) any scene has at once |
 | CPU | about how much of each frame the scene open takes, or the game's busiest scene when none is open |
 
 ## When a scene slows down
@@ -35,6 +35,7 @@ takes the most. As a guide, of each frame:
 | An actor that patrols | 7%, or 11% in a platformer |
 | An actor that chases the player | 9% |
 | An actor off the screen | 1% to 5% |
+| A [particle](particles.md) | 4% |
 | An event in a script that runs every tick | 2% |
 | Text printed again every tick | 18% |
 | Music | 3% |

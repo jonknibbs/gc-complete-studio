@@ -165,7 +165,7 @@ pub fn fix(m: &str) -> Option<&'static str> {
     Some(if has("doesn't exist") || has("there is no ") {
         "Name something the project has: `gcs project show` lists the ids of scenes, actors, triggers, sprites and variables. Or add it first."
     } else if has("of each frame is busy") {
-        "Take out some of what it names (remove-actor), spread it over a bigger scene so less is on the screen at once, or let an actor stand instead of walk (set-actor). `check` lists what each scene spends its time on under budget.cpu; cpuLimit in project.json moves the limit."
+        "Take out some of what it names (remove-actor), spread it over a bigger scene so less is on the screen at once, or let an actor stand instead of walk (set-actor). For particles, a longer time between bursts, a smaller burst or a shorter life. `check` lists what each scene spends its time on under budget.cpu; cpuLimit in project.json moves the limit."
     } else if has("slots") {
         "Take an actor or animated area out of this scene (remove-actor), or draw a still one into the background instead (add-prop)."
     } else if has("is off the scene") {

@@ -568,28 +568,24 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, open: Option<&str>, stale: bool, no
         ));
     }
     // Particles (phase 24), shown when the game has some: the most a scene asks for against
-    // the pool. The colour warns by the frame too, where that's nearer its end.
+    // the pool. What they take of a frame is in the CPU meter.
     if u.particle_limit > 0 {
         let full = share(u.particles, u.particle_limit);
-        let slow = share(u.particle_scene_cycles, gc_studio::particles::SLOW_CYCLES);
-        let percent = |c: usize| c as f64 / gc_studio::engine::FRAME_CYCLES as f64 * 100.0;
         meters.push((
             "Particles",
             full.min(1.0),
-            full.max(slow * 0.9),
+            full,
             format!("{} / {}, {} / {} emitters", u.particles, u.particle_limit, u.emitters, u.emitter_limit),
             format!(
-                "The scene with the most particles at once: what its emitters and weather keep alive, and its biggest burst. More than {} and some don't appear. With its actors, the busiest scene with particles takes about {:.0}% of a frame before its scripts; past about {:.0}% the game may slow down there.",
+                "The scene with the most particles at once: what its emitters and weather keep alive, and its biggest burst. More than {} and some don't appear. The CPU meter counts the time they take.",
                 u.particle_limit,
-                percent(u.particle_scene_cycles),
-                percent(gc_studio::particles::SLOW_CYCLES),
             ),
         ));
     }
     // Their percentages too when there's room, so neither the hint nor the build's state is
     // squeezed out (a game with a HUD, scenery in front and particles has nine meters), and not
     // beside a notice, whose button they would move.
-    let numbers = !notice && ui.available_width() >= 180.0 * meters.len() as f32;
+    let numbers = !notice && ui.available_width() >= 150.0 * meters.len() as f32;
     // Right to left: the last meter first.
     for (name, full, warn, text, about) in meters.into_iter().rev() {
         let colour = if warn >= 0.9 {

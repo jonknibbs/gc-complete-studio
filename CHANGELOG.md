@@ -13,8 +13,8 @@ version is a `## VERSION (date)` heading; keep the newest first.
 - The Particles editor shows an effect as the console will draw it, over a scene of yours,
   while you change it. Its frames are drawn in the pixel editor or imported.
 - Coins sparkle, beaten enemies leave a puff of dust, and a platformer's hero can land in one.
-- The Particles meter and the build say when a scene has more than the console can show, or
-  than it can draw in time.
+- The Particles meter and the build say when a scene has more than the console can show, and
+  the CPU meter counts the time they take.
 - A tutorial, "Sparks and smoke".
 
 ### Guessing the walls

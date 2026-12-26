@@ -59,10 +59,10 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     } else {
         vec![]
     };
-    let (load, particle_scene_cycles) = if sc.particles { particle_loads(p, &spr.scene_actors, r) } else { Default::default() };
+    let loads = if sc.particles { particle_loads(p, r) } else { vec![Default::default(); p.scenes.len()] };
     let mut ib = image_banks(files, p, &mut spr.t, backgrounds, icon, sc.panels, r)?;
     let world = World { scene_bg, scene_size, scene_grid, scene_actors: spr.scene_actors, front };
-    let costs: Vec<_> = p.scenes.iter().zip(&world.scene_size).zip(&world.front).map(|((s, size), front)| cpu::scene(p, s, *size, front.len())).collect();
+    let costs: Vec<_> = p.scenes.iter().zip(&world.scene_size).zip(&world.front).zip(&loads).map(|(((s, size), front), load)| cpu::scene(p, s, *size, front.len(), load)).collect();
     for c in &costs {
         if let Some(w) = cpu::warning(c, p.cpu_limit) {
             r.warn(&c.file, w);
@@ -84,11 +84,10 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     b.usage.front_picture_limit = front::MAX_VISIBLE;
     b.usage.front_worst_cycles = front_worst;
     if sc.particles {
-        b.usage.particles = load.particles();
+        b.usage.particles = loads.iter().map(|l| l.particles()).max().unwrap_or(0);
         b.usage.particle_limit = particles::PA_MAX;
-        b.usage.emitters = load.emitters;
+        b.usage.emitters = loads.iter().map(|l| l.emitters).max().unwrap_or(0);
         b.usage.emitter_limit = particles::EM_MAX;
-        b.usage.particle_scene_cycles = particle_scene_cycles;
     }
     b.usage.scenes = costs;
     b.usage.cpu_limit = p.cpu_limit;
@@ -908,16 +907,16 @@ fn image_banks(files: &dyn Files, p: &Project, t: &mut Tables, backgrounds: Vec<
 /// A particle frame's picture: its image, and its width and height.
 type ParticlePicture = (usize, u8, u8);
 
-/// The most particles and emitters each scene's scripts and weather can have at once, and
-/// about what they cost, with a warning where that's more than the engine keeps or a frame
-/// holds. Returns the scenes' most, and the dearest one's cycles a frame.
-fn particle_loads(p: &Project, scene_actors: &[Vec<ActorRec>], r: &mut Report) -> (particles::Load, usize) {
+/// The most particles and emitters each scene's scripts and weather can have at once, in the
+/// scenes' order, with a warning where that's more than the engine keeps. What they cost the
+/// CPU is part of the scene's estimate (`cpu::scene`).
+fn particle_loads(p: &Project, r: &mut Report) -> Vec<particles::Load> {
     let fx = |v: Option<&json::Value>| match v {
         Some(json::Value::Str(id)) => p.particles.iter().find(|e| e.id == *id),
         _ => None,
     };
-    let (mut most, mut dearest) = (particles::Load::default(), 0);
-    for (i, s) in p.scenes.iter().enumerate() {
+    let mut loads = vec![];
+    for s in &p.scenes {
         // Its own scripts, what objects do when used in it, and the custom scripts they call.
         let mut from = s.scripts();
         from.extend(p.objects.iter().flat_map(|o| &o.uses).filter(|u| match &u.on {
@@ -960,9 +959,7 @@ fn particle_loads(p: &Project, scene_actors: &[Vec<ActorRec>], r: &mut Report) -
             }
         }
         let load = particles::Load::of(&emitters, &bursts);
-        if load.particles() == 0 {
-            continue;
-        }
+        loads.push(load);
         let max = particles::PA_MAX;
         if load.emitters > particles::EM_MAX {
             r.warn(&s.file, format!("its scripts and weather can start {} particle emitters; {} run at once, and one more doesn't start. Stop one first (Stop emitter)", load.emitters, particles::EM_MAX));
@@ -972,40 +969,8 @@ fn particle_loads(p: &Project, scene_actors: &[Vec<ActorRec>], r: &mut Report) -
         } else if load.particles() > max {
             r.warn(&s.file, format!("its emitters and weather can keep {} particles alive at once, and there is room for {max}: a burst of {} may lose some", load.emitted, load.burst));
         }
-        let actors = scene_actors.get(i).map_or(1, Vec::len);
-        let cycles = scene_cycles(s, actors) + load.cycles();
-        if cycles > particles::SLOW_CYCLES {
-            let pct = |c: usize| c * 100 / engine::FRAME_CYCLES;
-            r.warn(
-                &s.file,
-                format!(
-                    "with {} particles at once, its {actors} actors and the engine could take about {}% of a frame, before its scripts: past about {}% the game may slow down here. Fewer particles at once, or fewer actors, make it quicker",
-                    load.particles().min(max),
-                    pct(cycles),
-                    pct(particles::SLOW_CYCLES) + 1,
-                ),
-            );
-        }
-        most.emitters = most.emitters.max(load.emitters);
-        if load.particles() > most.particles() {
-            (most.emitted, most.burst) = (load.emitted, load.burst);
-        }
-        dearest = dearest.max(cycles);
     }
-    (most, dearest)
-}
-
-/// About the cycles a frame a scene takes before its scripts, particles and sound: the engine
-/// with the player standing, and its actors (`actors`, the player's one too), the least one
-/// takes (docs/cpu-costs.md).
-fn scene_cycles(s: &project::Scene, actors: usize) -> usize {
-    let base = match s.kind {
-        SceneKind::PointClick => 9_600,
-        SceneKind::TopDown => 14_100,
-        SceneKind::Platformer => 16_800,
-        SceneKind::Shmup => 16_200,
-    };
-    base + 3_500 * actors.saturating_sub(1)
+    loads
 }
 
 /// The compiled scripts: thread entries and handlers, custom scripts, each scene's init.

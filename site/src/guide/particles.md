@@ -65,7 +65,8 @@ among them. When there's no room a new particle doesn't appear; the ones showing
 Speed usually runs out first. Each particle is drawn afresh every frame, and costs about as much
 as a character standing still. Under the preview, the editor says how much of a frame the
 effect takes. The **Particles** meter, at the bottom of the window, is for the scene with the
-most, its actors counted too, and the build warns about a scene that may slow down. To make room:
+most. The **CPU** meter counts the time they take with everything else in the scene, and the
+build warns about a scene that may [slow down](limits.md#when-a-scene-slows-down). To make room:
 
 - a longer time between an emitter's bursts, or a smaller burst;
 - a shorter life;

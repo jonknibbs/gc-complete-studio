@@ -1995,7 +1995,8 @@ that starts in a wall stays there (bounce) or ends (stop).
 
 The bank's code is 2,246 bytes (budgeted 2,560), its RAM 379 of 384, and particles now add 225
 bytes to the engine's banks. 16 particles measure about 60,400 cycles a frame, 65% of one (63%
-in milestone 1), and ask for more, since they don't draw every vblank; so weather and bursts share both the pool and the frame: an effect with a long
+in milestone 1), and ask for more, since they don't draw every vblank (phase 34 has since made the engine quicker: about 3,500
+each, and 16 alone draw every vblank); so weather and bursts share both the pool and the frame: an effect with a long
 life and a short `every` fills the pool by itself, and bursts are then dropped.
 
 ### Milestone 3: pictures and the budget (2026-12-24)
@@ -2021,10 +2022,9 @@ estimate from its scripts, those of objects used in it and the custom scripts th
 - Bursts count one at a time, the biggest: they are over quickly, and adding up every burst
   in a scene's scripts would have every game with a few enemies over the pool.
 
-The build warns when there are more than 4 emitters, when the emitters fill the pool, when
-the biggest burst doesn't fit beside them, and when the particles (4,200 cycles each), the
-engine and the scene's actors, standing, pass 60% of a frame, where scenes start to slow
-down (`docs/cpu-costs.md`). Its scripts aren't counted: phase 34's budget will.
+The build warns when there are more than 4 emitters, when the emitters fill the pool, and when
+the biggest burst doesn't fit beside them. What they take of a frame (about 3,500 cycles each)
+is part of the scene's CPU estimate, with its actors and scripts (`docs/cpu-budget.md`).
 
 ### Milestone 5: landings (2026-12-24)
 

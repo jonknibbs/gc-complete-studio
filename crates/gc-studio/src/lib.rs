@@ -153,13 +153,11 @@ pub struct Usage {
     pub front_worst_cycles: usize,
     /// Particles (phase 24): the most any scene asks for at once (`particles::Load`: what its
     /// emitters and weather keep alive, and its biggest burst) against the pool, and the most
-    /// emitters, each 0 of 0 when the game has none; and an estimate of the cycles a frame
-    /// the scene where they're dearest takes, all told but its scripts.
+    /// emitters, each 0 of 0 when the game has none.
     pub particles: usize,
     pub particle_limit: usize,
     pub emitters: usize,
     pub emitter_limit: usize,
-    pub particle_scene_cycles: usize,
     /// About how much of a frame each scene takes while it's busy, in the scenes' order
     /// (phase 34, `cpu`), and the percentage the build warns past.
     pub scenes: Vec<cpu::SceneCost>,
