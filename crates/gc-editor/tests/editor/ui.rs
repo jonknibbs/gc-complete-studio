@@ -595,7 +595,7 @@ fn the_budget_bar_follows_the_edits() {
     let mut h = harness();
     h.run();
     wait_for_build(&mut h, 3); // answer, talks, visits
-    let u = *h.state().usage().unwrap();
+    let u = h.state().usage().unwrap().clone();
     assert_eq!((u.flags, u.image_banks), (1, 4), "two image banks, one for the text and motion banks, one for scripts and scenes");
     assert!(u.code > 4096 && u.code < u.code_limit, "{u:?}");
     assert!(u.engine > 8_000 && u.engine < u.code, "the engine's own part of Code: {u:?}");
@@ -1548,7 +1548,7 @@ fn a_build_problem_says_where_it_is_and_goes_there() {
     h.get_by_label("1 problem").click();
     h.run();
     assert!(h.query_by_label_contains("Room › Old man › when talked to › event 4").is_some());
-    assert!(h.query_by_label(": \"a_nobody\" doesn't exist").is_some());
+    assert!(h.query_by_label("the actor it uses (\"a_nobody\") isn't in the game any more: choose another").is_some());
     shot(&mut h, "problem-link");
     h.get_by_label_contains("Room › Old man › when talked to › event 4 (If answer == 0) › then › event 2 (").click();
     h.run_steps(5);

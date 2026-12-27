@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "music/haunted_hall",
+  "name": "Haunted Hall",
+  "about": "An organ waltz for a haunted house, a castle or a villain.",
+  "kind": "music",
+  "tags": [
+    "spooky",
+    "waltz",
+    "loop"
+  ],
+  "credit": "Composed for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "haunted_hall.json": "music/haunted_hall.json"
+  }
+}

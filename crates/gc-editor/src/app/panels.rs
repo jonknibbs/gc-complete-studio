@@ -2,6 +2,55 @@
 
 use super::*;
 
+/// Stopped at a line of the game's own assembly: the line, going on, the next line, and the
+/// registers. `open`: the line to open in the code view.
+pub(super) fn stopped_at(ui: &mut Ui, c: &mut Console, p: &Project, open: &mut Option<(String, usize)>) {
+    let Some((file, line)) = c.code.stopped.clone() else { return };
+    ui.heading("Stopped");
+    let text = gc_project::code::text(p, &file).and_then(|t| t.lines().nth(line - 1).map(|l| l.trim().to_owned())).unwrap_or_default();
+    if ui.link(format!("{file}, line {line}")).on_hover_text("Back to editing, at this line").clicked() {
+        *open = Some((file, line));
+    }
+    ui.monospace(text);
+    // (Neither keeps the keyboard: Enter and the arrows are the game's.)
+    let pressed = |r: egui::Response| {
+        if r.has_focus() {
+            r.surrender_focus();
+        }
+        r.clicked()
+    };
+    ui.horizontal(|ui| {
+        if pressed(ui.button("Go on").on_hover_text("Play on, to the next line it stops at")) {
+            c.paused = false;
+        }
+        if pressed(ui.button("Next line").on_hover_text("Run this line, and what it calls in the engine")) {
+            c.step_line();
+        }
+    });
+    let cpu = c.sys.cpu();
+    egui::Grid::new("registers").num_columns(4).spacing(egui::vec2(8.0, 2.0)).show(ui, |ui| {
+        for n in 0..8u8 {
+            let v = cpu.rr(n * 2);
+            ui.weak(format!("rr{}", n * 2));
+            ui.monospace(format!("${v:04X}")).on_hover_text((v as i16).to_string());
+            if n % 2 == 1 {
+                ui.end_row();
+            }
+        }
+        ui.weak("flags");
+        ui.monospace(cpu.flags_string());
+        ui.weak("SP");
+        ui.monospace(format!("${:04X}", cpu.sp));
+        ui.end_row();
+    });
+    let top: Vec<String> = (0..4).map(|k| cpu.sp.wrapping_add(k * 2)).map(|a| format!("{:02X}{:02X}", c.sys.peek(a), c.sys.peek(a.wrapping_add(1)))).collect();
+    ui.horizontal(|ui| {
+        ui.weak("On the stack");
+        ui.monospace(top.join(" "));
+    });
+    ui.separator();
+}
+
 /// The game's variables as they are now in the running game, then the scene playing's and its
 /// actors'; a change is written into RAM. Then the script trace.
 pub(super) fn live_watch(ui: &mut Ui, c: &mut Console, p: &Project) {

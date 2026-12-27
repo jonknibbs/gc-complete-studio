@@ -1,0 +1,7 @@
+{
+  "format": "gcs-background",
+  "version": 1,
+  "id": "bg_room_left",
+  "name": "Room, door on the left",
+  "source": "backgrounds/room_left.png"
+}

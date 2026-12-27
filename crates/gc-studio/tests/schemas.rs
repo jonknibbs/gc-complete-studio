@@ -260,3 +260,32 @@ fn huds_validate() {
     let doc = broken(house, |d| push(d, "/actors/a_old_man/scripts/interact", json!({ "id": "h1", "type": "hud.hide", "element": "hp", "now": true })));
     assert!(!schemas.errors(&doc).is_empty(), "hud.hide with a stray field passed");
 }
+
+#[test]
+fn particle_effects_validate() {
+    let schemas = Schemas::load();
+    let fx = |source: Value, frame: Value| {
+        let mut d = json!({ "format": "gcs-particles", "version": 1, "id": "fx_a", "name": "A", "shape": { "frames": [frame] } });
+        if !source.is_null() {
+            d["source"] = source;
+        }
+        schemas.errors(&d)
+    };
+    let rect = |w: i32| json!({ "rect": { "x": 0, "y": 0, "w": w, "h": 8 } });
+    let png = || json!("particles/a.png");
+    for (what, errs) in [
+        ("a square", fx(Value::Null, json!({ "shade": 3, "size": 2 }))),
+        ("a picture", fx(png(), rect(8))),
+        ("an Aseprite frame", fx(json!("particles/a.aseprite"), json!({ "sourceFrame": 0 }))),
+    ] {
+        assert!(errs.is_empty(), "{what}: {errs:?}");
+    }
+    for (what, errs) in [
+        ("9 wide", fx(png(), rect(9))),
+        ("a square and a picture", fx(png(), json!({ "shade": 3, "size": 2, "sourceFrame": 0 }))),
+        ("an empty frame", fx(png(), json!({}))),
+        ("a source that isn't a picture", fx(json!("particles/a.json"), rect(8))),
+    ] {
+        assert!(!errs.is_empty(), "{what} should fail");
+    }
+}

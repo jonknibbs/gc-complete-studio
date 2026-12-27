@@ -4,10 +4,12 @@
 //! banks, which gc-asm assembles and gc-pack packs. Formats: docs/engine.md; what the
 //! compiler supports: docs/studio.md.
 
+pub mod asm;
 pub mod aseprite;
 pub mod bios;
 pub mod cart;
 mod compile;
+pub mod cpu;
 pub mod engine;
 pub mod font;
 pub mod hud;
@@ -17,6 +19,7 @@ pub mod pack;
 pub mod password;
 pub mod front;
 pub mod project;
+pub mod particles;
 pub mod props;
 mod puzzles;
 pub mod script;
@@ -98,6 +101,8 @@ pub struct Build {
     /// Each scene with still props: its id and its background with them drawn in, as the
     /// cart has it (`gcs studio build` writes them to `build/baked/<scene>.png`).
     pub baked: Vec<(String, Pens)>,
+    /// Where each line of the game's own assembly went, by its file in the project.
+    pub lines: Vec<gc_asm::LineAt>,
 }
 
 impl Build {
@@ -115,7 +120,7 @@ impl Build {
 }
 
 /// How much of each limited resource the game uses, against the limit.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
     /// The engine and the game's tables (sprites, animations, frames), in bytes (banks $20-$21).
     pub code: usize,
@@ -148,7 +153,24 @@ pub struct Usage {
     /// it over the actors takes (`front::worst_cycles`), in the scene where that's most.
     pub front_pictures: usize,
     pub front_picture_limit: usize,
+    /// The game's own assembly (asm.rs), in a game with some: its bytes against the bank's
+    /// room for it, and its RAM's.
+    pub asm: usize,
+    pub asm_limit: usize,
+    pub asm_ram: usize,
+    pub asm_ram_limit: usize,
     pub front_worst_cycles: usize,
+    /// Particles (phase 24): the most any scene asks for at once (`particles::Load`: what its
+    /// emitters and weather keep alive, and its biggest burst) against the pool, and the most
+    /// emitters, each 0 of 0 when the game has none.
+    pub particles: usize,
+    pub particle_limit: usize,
+    pub emitters: usize,
+    pub emitter_limit: usize,
+    /// About how much of a frame each scene takes while it's busy, in the scenes' order
+    /// (phase 34, `cpu`), and the percentage the build warns past.
+    pub scenes: Vec<cpu::SceneCost>,
+    pub cpu_limit: usize,
 }
 
 /// Bits a save holds for variables: the record's 61 data bytes, less the layout version and
@@ -182,7 +204,10 @@ pub fn build(files: &dyn Files) -> Result<Build, Failed> {
     let mut shelf = vec![];
     let built = project::load(files, &mut r).and_then(|p| {
         shelf = p.shelf.clone();
-        puzzles::check(&p, &mut r);
+        // (A routine of the game's own can set or move anything: nothing to say then.)
+        if asm::files(files).is_empty() {
+            puzzles::check(&p, &mut r);
+        }
         compile::compile(files, &p, &mut r)
     });
     project::name_shelved(&shelf, &mut r.errors);
@@ -425,14 +450,14 @@ fn anim_records(
                 (Some(r), ..) => r,
                 (None, Some(n), Some((w, h, count))) if n < *count => ((n * w) as i32, 0, *w as i32, *h as i32),
                 (None, Some(n), _) => {
-                    return Err(format!("animation \"{}\" {set} frame {i}: {} has no frame {n}", anim.name, s.source));
+                    return Err(format!("animation \"{}\" {set} frame {}: it shows picture {} of {}, which has {}", anim.name, i + 1, n + 1, s.source, frame_size.map_or(0, |f| f.2)));
                 }
                 _ => unreachable!("checked when loading"),
             };
             if rx < 0 || ry < 0 || (rx + rw) as usize > sheet.w || (ry + rh) as usize > sheet.h {
                 return Err(format!(
-                    "animation \"{}\" {set} frame {i}: rect is outside the {}x{} image",
-                    anim.name, sheet.w, sheet.h
+                    "animation \"{}\" {set} frame {}: rect is outside the {}x{} image",
+                    anim.name, i + 1, sheet.w, sheet.h
                 ));
             }
             let cut = sheet.crop(rx as usize, ry as usize, rw as usize, rh as usize);
@@ -449,7 +474,7 @@ fn anim_records(
             if !(-128..128).contains(&dx) || !(-128..128).contains(&dy) {
                 return Err(format!("animation \"{}\": a frame is more than 128 pixels from the hitbox", anim.name));
             }
-            let ev = t.fevent(&fr.events, names).map_err(|e| format!("animation \"{}\" {set} frame {i}: {e}", anim.name))?;
+            let ev = t.fevent(&fr.events, names).map_err(|e| format!("animation \"{}\" {set} frame {}: {e}", anim.name, i + 1))?;
             steps.push((t.frame((img, dx, dy)), fr.duration, ev));
         }
         if steps.len() > MAX_STEPS {
@@ -475,14 +500,7 @@ fn anim_records(
 fn all_scripts(p: &Project) -> Vec<&project::Script> {
     let mut v: Vec<&project::Script> = vec![];
     for s in &p.scenes {
-        v.extend(s.init.iter().chain(&s.update).chain(&s.touch).chain(&s.release).chain(&s.player_hit));
-        for a in &s.actors {
-            v.extend(a.init.iter().chain(&a.interact).chain(&a.update).chain(&a.anim_end).chain(&a.hit).chain(&a.stomped));
-        }
-        for t in &s.triggers {
-            v.extend(t.enter.iter().chain(&t.leave));
-        }
-        v.extend(s.touch_regions.iter().flat_map(|t| t.tap.iter().chain(&t.release)));
+        v.extend(s.scripts());
     }
     v.extend(p.customs.iter().map(|c| &c.body));
     v.extend(p.objects.iter().flat_map(|o| o.uses.iter().filter_map(|u| u.script.as_ref())));

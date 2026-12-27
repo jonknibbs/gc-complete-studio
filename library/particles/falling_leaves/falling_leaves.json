@@ -1,0 +1,64 @@
+{
+  "format": "gcs-particles",
+  "version": 1,
+  "id": "fx_falling_leaves",
+  "name": "Falling leaves",
+  "source": "particles/falling_leaves.png",
+  "import": {
+    "colourOrder": [
+      "#ffffff",
+      "#aaaaaa",
+      "#555555",
+      "#000000"
+    ]
+  },
+  "shape": {
+    "frames": [
+      {
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "w": 8,
+          "h": 8
+        }
+      },
+      {
+        "rect": {
+          "x": 8,
+          "y": 0,
+          "w": 8,
+          "h": 8
+        }
+      },
+      {
+        "rect": {
+          "x": 16,
+          "y": 0,
+          "w": 8,
+          "h": 8
+        }
+      },
+      {
+        "rect": {
+          "x": 8,
+          "y": 0,
+          "w": 8,
+          "h": 8
+        }
+      }
+    ],
+    "ticks": 14
+  },
+  "burst": 1,
+  "every": 30,
+  "start": {
+    "kind": "top"
+  },
+  "direction": 17,
+  "spread": 4,
+  "speed": [
+    0.8,
+    1.2
+  ],
+  "life": 255
+}

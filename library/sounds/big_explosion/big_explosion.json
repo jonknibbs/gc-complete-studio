@@ -1,0 +1,24 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_big_explosion",
+  "name": "Big Explosion",
+  "ticksPerRow": 6,
+  "channel": 2,
+  "instruments": {
+    "boom": {
+      "volume": [31, 31, 30, 30, 29, 28]
+    },
+    "mid": {
+      "volume": [26, 25, 24, 23, 22, 21]
+    },
+    "low": {
+      "volume": [19, 18, 17, 16, 15, 14]
+    },
+    "tail": {
+      "volume": [12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 0]
+    }
+  },
+  "rows": ["C4 boom", "A3", "F3", "D3 mid", "C3", "A2", "F2 low", "D2", "C2 tail", "-", "off"]
+}

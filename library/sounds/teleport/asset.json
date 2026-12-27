@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sounds/teleport",
+  "name": "Teleport",
+  "about": "A rising warble.",
+  "kind": "sound",
+  "tags": [
+    "player",
+    "magic"
+  ],
+  "credit": "Made for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "teleport.json": "sounds/teleport.json"
+  }
+}

@@ -1180,3 +1180,263 @@ fn pick(h: &mut Harness<App>, label: &str, choice: &str) {
     click_label(h, label, 0);
     click_label(h, choice, 0);
 }
+
+/// Tutorial 8, "Sparks and smoke": the Top-down starter's field with a campfire (a prop) and
+/// smoke from it (an emitter started with the scene), thinned where the build warns that it's
+/// too much beside the coin's sparkle, and the library's Snowy wood with snow for weather;
+/// played: the smoke, the coin, and the snow through the door.
+#[test]
+fn tutorial_8_sparks_and_smoke() {
+    use gc_editor::particles;
+    let mut h = harness();
+    h.get_by_label("New game...").click();
+    h.run();
+    retype(&mut h, "What's your game called?", "Winter Camp");
+    h.get_by_label("Top-down").click();
+    h.run();
+    h.get_by_label("Create").click();
+    h.run();
+    let field = scene_named(&h, "Grass field");
+    h.get_all_by_label("Grass field").next().unwrap().click(); // the scenes list's
+    h.run();
+    let scene = |h: &Harness<App>, id: &str| scene_by_id(h.state().project(), id).unwrap().scene;
+    let warned = |h: &Harness<App>| {
+        let b = gc_studio::build(&h.state().project().mem_files()).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        b.warnings.iter().filter(|w| w.message.contains("particle")).map(|w| w.message.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(warned(&h), [""; 0], "the starter's sparkle fits");
+
+    // 2. A campfire, and smoke from it.
+    h.get_by_label("Props").click();
+    h.run();
+    click_label(&mut h, "Campfire, in the library", 0);
+    click(&mut h, 60.0, 124.0);
+    assert_eq!(scene(&h, &field)["props"].as_array().map_or(0, |a| a.len()), 1);
+    h.get_by_label("Select").click();
+    h.run();
+    click(&mut h, 100.0, 60.0); // nothing there: the scene's own settings
+    add_event(&mut h, 0, "Particles", "Start emitter");
+    pick(&mut h, "Effect", "Smoke");
+    click_label(&mut h, "at a place", 0);
+    retype(&mut h, "x", "60");
+    retype(&mut h, "y", "116");
+    shot(&mut h, "sparks-01-smoke");
+    let init = scene(&h, &field)["scripts"]["init"].clone();
+    let e = init.as_array().unwrap().iter().find(|e| e["type"] == "particles.emit").expect("the event").clone();
+    assert_eq!((e["x"].as_i64(), e["y"].as_i64()), (Some(60), Some(116)));
+    let smoke = e["effect"].as_str().unwrap().to_owned();
+    assert_eq!(particles::name(h.state().project(), &smoke), "Smoke");
+
+    // 3. Too much beside the coin's sparkle, the build says; thinner, watched over the field.
+    assert_eq!(warned(&h).len(), 1, "{:?}", warned(&h));
+    click_label(&mut h, "Smoke", 0);
+    assert_eq!(h.state().view(), format!("particles:{smoke}"));
+    h.run_steps(60);
+    retype(&mut h, "A burst every", "24");
+    h.key_press(Key::Enter);
+    h.run_steps(60);
+    assert_eq!(particles::load(h.state().project(), &smoke).unwrap().every, 24);
+    assert!(warned(&h).is_empty(), "{:?}", warned(&h));
+    shot(&mut h, "sparks-02-thinner");
+
+    // 4. The coin's sparkle: an event of its On collect.
+    h.get_all_by_label("Grass field").next().unwrap().scroll_to_me(); // the scenes list's
+    h.run();
+    h.get_all_by_label("Grass field").next().unwrap().click();
+    h.run();
+    click(&mut h, 160.0, 96.0);
+    assert!(h.query_by_label("Burst of Sparkle at this actor").is_some(), "the coin's script");
+    shot(&mut h, "sparks-03-coin");
+
+    // 5. The snowy wood through a door, with snow.
+    h.get_by_label("Door / trigger").click();
+    h.run();
+    drag(&mut h, (192.0, 64.0), (199.0, 95.0));
+    h.get_by_label("Leads to").click();
+    h.run();
+    click_label(&mut h, "Snowy wood", 0);
+    let wood = scene_named(&h, "Snowy wood");
+    h.get_all_by_label("Snowy wood").next().unwrap().click();
+    h.run();
+    assert_eq!(h.state().view(), format!("scene:{wood}"));
+    h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Weather").click();
+    h.run();
+    shot(&mut h, "sparks-04-weather");
+    click_label(&mut h, "Snow", 0);
+    assert_eq!(particles::name(h.state().project(), scene(&h, &wood)["weather"].as_str().unwrap()), "Snow");
+    assert!(warned(&h).is_empty(), "{:?}", warned(&h));
+
+    // 6. Play: the smoke, the coin's sparkle, and the snow through the door.
+    let (mut c, b) = console(&h);
+    let alive = |c: &Console| c.sys.peek(b.label("pa_alive").unwrap());
+    hold(&mut c, 0, 90);
+    assert!((1..=2).contains(&alive(&c)), "smoke: {}", alive(&c));
+    walk_to_y(&mut c, 94);
+    let mut most = 0;
+    for _ in 0..90 {
+        hold(&mut c, button::RIGHT, 1);
+        most = most.max(alive(&c));
+        if most >= 5 {
+            break;
+        }
+    }
+    game_shot(&c, "sparks-05-playing");
+    assert!(most >= 5, "the coin sparkles: {most}, the player at {:?}", player(&c));
+    walk_to_y(&mut c, 76);
+    assert!(through_the_door(&mut c), "through the door");
+    assert!(in_scene(&c, &b, &wood));
+    hold(&mut c, 0, 300);
+    assert!(alive(&c) >= 4, "snow: {}", alive(&c));
+    game_shot(&c, "sparks-06-snow");
+}
+
+/// The `n`th block of code on a page of the book, so what's typed is what the page says.
+fn page_code(page: &str, n: usize) -> String {
+    let md = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site/src").join(page)).unwrap().replace("\r\n", "\n");
+    md.split("```").nth(2 * n + 1).unwrap().trim_start_matches('\n').to_owned()
+}
+
+/// A code file made with the + beside Code, `text` typed over what it starts with.
+fn code_file(h: &mut Harness<App>, name: &str, text: &str) {
+    h.get_by_label("New code file").click();
+    h.run();
+    retype(h, "Its name:", name);
+    h.get_by_label("Create").click();
+    h.run();
+    h.ctx.memory_mut(|m| m.request_focus(gc_editor::code_ui::CodeUi::field()));
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.event(Event::Paste(text.to_owned()));
+    h.run();
+    assert_eq!(gc_project::code::text(h.state().project(), &format!("asm/{name}.s")).unwrap(), text);
+}
+
+#[test]
+fn tutorial_9_your_own_assembly() {
+    const PAGE: &str = "tutorials/your-own-assembly.md";
+    let mut h = harness();
+    let garden = first_game(&mut h, false);
+
+    // 1. The dice.
+    code_file(&mut h, "dice", &page_code(PAGE, 0));
+    h.state_mut().go_to_line("asm/dice.s", 6);
+    h.run();
+    shot(&mut h, "asm-01-dice");
+    assert!(h.state().build_result().unwrap().is_ok(), "{:?}", h.state().build_result().unwrap().as_ref().err().map(|f| &f.errors));
+
+    // 2. The old man rolls them.
+    h.get_all_by_label("Garden").next().unwrap().click();
+    h.run();
+    click(&mut h, 74.0, 80.0);
+    add_event(&mut h, 0, "Other", "Call routine");
+    for (n, v) in [("ARG0", "3"), ("ARG1", "6")] {
+        click_label(&mut h, "Pass it a number", 0);
+        retype(&mut h, n, v);
+    }
+    click_label(&mut h, "Keep what it returns", 0);
+    click_label(&mut h, "In the variable", 0);
+    click_label(&mut h, "+ New variable", 0);
+    name_it(&mut h, "luck");
+    shot(&mut h, "asm-02-call");
+    add_event(&mut h, 0, "Text", "Show text");
+    retype(&mut h, "Text (a blank line starts a new box)", "You rolled {$luck}.");
+    let p = h.state().project().clone();
+    let talk = scene_by_id(&p, &garden).unwrap().scene["actors"].as_object().unwrap().values().next().unwrap()["scripts"]["interact"].clone();
+    let luck = talk[1]["var"].as_str().expect("luck").to_owned();
+    assert_eq!((talk[1]["routine"].as_str(), &talk[1]["args"]), (Some("roll"), &serde_json::json!([3, 6])), "{talk}");
+    assert!(talk[2]["pages"][0].as_str().unwrap().contains(&luck), "{talk}");
+    let (mut c, b) = console(&h);
+    c.watch = gc_editor::play::watch_list(&b.map, &p);
+    let word = |c: &Console| c.read(&c.watch.iter().find(|w| w.id == luck).unwrap().clone());
+    hold(&mut c, 0, 30);
+    walk_to_y(&mut c, 76);
+    assert!(through_the_door(&mut c), "through the door");
+    hold(&mut c, button::RIGHT, 60);
+    let mut rolls = std::collections::BTreeSet::new();
+    for n in 0..12 {
+        hold(&mut c, button::A, 2);
+        hold(&mut c, 0, 10);
+        assert!(text_open(&c, &b), "he talks");
+        hold(&mut c, button::A, 2);
+        hold(&mut c, 0, 12 + n);
+        assert!((3..=18).contains(&word(&c)), "three dice: {}", word(&c));
+        rolls.insert(word(&c));
+        if n == 0 {
+            hold(&mut c, 0, 60);
+            game_shot(&c, "asm-03-rolled");
+        }
+        hold(&mut c, button::A, 2);
+        hold(&mut c, 0, 10);
+        assert!(!text_open(&c, &b), "and stops");
+    }
+    assert!(rolls.len() >= 4, "not the same each time: {rolls:?}");
+
+    // 3. The echo.
+    h.get_all_by_label("Start").next().unwrap().click();
+    h.run();
+    h.get_by_label("New actor").click();
+    h.run();
+    retype(&mut h, "Name", "Echo");
+    click_label(&mut h, "Solid: the player can't walk through it", 0);
+    code_file(&mut h, "echo", &page_code(PAGE, 1));
+    h.get_all_by_label("Start").next().unwrap().click();
+    h.run();
+    h.key_press(Key::Escape);
+    h.run();
+    click(&mut h, 40.0, 130.0);
+    for (hook, routine) in [("Scene starts", "begin"), ("Every tick", "follow")] {
+        let all: Vec<_> = h.get_all_by_role_and_label(egui::Role::ComboBox, hook).collect();
+        all.last().unwrap().scroll_to_me();
+        h.run();
+        h.get_by_role_and_label(egui::Role::ComboBox, hook).click();
+        h.run();
+        click_label(&mut h, routine, 0);
+    }
+    shot(&mut h, "asm-04-hooks");
+    let start = scene_named(&h, "Start");
+    assert_eq!(scene_by_id(h.state().project(), &start).unwrap().scene["assembly"], serde_json::json!({ "sceneStart": "begin", "tick": "follow" }));
+    let (mut c, _) = console(&h);
+    let echo = |c: &Console| (c.sys.peek(0xE122) as i32, c.sys.peek(0xE124) as i32);
+    hold(&mut c, 0, 40);
+    assert_eq!(echo(&c), player(&c), "both stand still");
+    let from = player(&c);
+    c.sys.input_mut().buttons = button::RIGHT;
+    let mut been = vec![];
+    for _ in 0..60 {
+        c.frame();
+        been.push(player(&c));
+    }
+    assert!(player(&c).0 > from.0 + 30, "the player walks");
+    let late = been.iter().rposition(|p| *p == echo(&c)).expect("where the player has been");
+    let ticks = been.len() - 1 - late;
+    assert!((28..=32).contains(&ticks), "half a second behind: {ticks}");
+    game_shot(&c, "asm-05-echo");
+
+    // 4. A stop.
+    h.get_by_label("echo").click();
+    h.run();
+    let text = page_code(PAGE, 1);
+    let line = 1 + text.lines().position(|l| l.starts_with("follow:")).unwrap();
+    h.state_mut().go_to_line("asm/echo.s", line);
+    h.run();
+    h.get_by_label(&format!("Stop at line {line}")).click();
+    h.run();
+    h.state_mut().without_speakers();
+    h.get_by_label("Play").click();
+    for _ in 0..400 {
+        h.step();
+        if h.state().console().is_some_and(|c| c.code.stopped.is_some()) {
+            break;
+        }
+    }
+    h.step();
+    assert_eq!(h.state().console().unwrap().code.stopped, Some(("asm/echo.s".into(), line)));
+    shot(&mut h, "asm-06-stopped");
+    if let Some(dir) = std::env::var_os("GCS_SAVE_TUTORIAL") {
+        for (f, d) in h.state().project().files.iter() {
+            let to = std::path::Path::new(&dir).join(f);
+            std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+            std::fs::write(to, d.as_slice()).unwrap();
+        }
+    }
+}

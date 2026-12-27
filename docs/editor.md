@@ -171,9 +171,10 @@ crates/gc-editor
 | 34 | The design system (phase 14, milestone 2): `theme.rs` with a dark and a light palette (their text pairs AA-contrast, tested), Inter for text, Phosphor for icons in a family of its own, type sizes and spacing; button kinds (primary for Play and each dialog's action, danger for every Delete, quiet and icon buttons with accessible names); shared widgets (folding section, labelled property row, segmented control, empty state, message with its tone); drop-down lists tall enough not to scroll; the gear menu (Like the system, Dark, Light; 80-150%, which Ctrl+plus and minus follow), kept in the config. Chrome colours from the palette (the note, the budget bar, the timeline, the world's arrows). `tests/look.rs`: snapshots in `tests/snapshots` of the world, a scene, a sprite, Game settings and a dialog, and the widgets, in both themes | Done (2026-12-07) |
 | 35 | The shell (phase 14, milestone 3): a menu bar (File, Edit, View, Game, Help, each item with its key) and a slim toolbar (Save, Undo, Redo, Play or Stop, Export, BIOS); the gear's Theme and Size moved to View. A start screen instead of opening the last game: New game, Open, Recent (10, newest first, a lost folder marked "Not found" and removable, Clear the list) and links into the book. Close game (Ctrl+W) asks about unsaved work and goes back to it. The window's size, place and maximised state kept, and the sizes given to the sidebar, the inspectors, the live watch and the problems panel (`panel_sizes.rs`, 2026-12-09); the title "name • — GC COMplete Studio" (• with unsaved work); the program's icon (`assets/make_icon.py` draws it; `build.rs` puts it and the version into the exe with windres or rc, and gives About the commit in release builds); About with the version, the licences and the trademark sentence. `tests/shell.rs`; `tests/look.rs` snapshots of the start screen, the File menu and About | Done (2026-12-07) |
 | 36 | Feedback (phase 14, milestone 4): notices at the bottom right in place of the one-line note (`App::tell`, `say`, `say_done`, `say_error`); the status bar with the build's state, the problems' count, the hint for what's under the pointer (`theme::hint`) and the budget meters; the problems panel; the build on a thread of its own, waking the window when done; `theme::dialog_buttons` for every dialog and the import window (Windows' order, Enter and Escape, a name empty or taken said in the dialog: `theme::check_name`). `tests/feedback.rs`; the problems snapshots in `tests/look.rs` | Done (2026-12-07) |
-| 46 | Collectables (phase 16, milestone 8, `collectables.rs`): **New collectable** in a scene's tools (the kind last placed there, else the game's first, else a new Coin), collectables drawn with their kind's sprite on the canvas, selected, dragged and deleted there; the inspector (its kind, or a new one from the library's, x and y, then **Every Gem (n in the game)**: name, sprite, **Comes back each time its scene starts** and the **On collect** script); Game settings' **Collectables** (each kind with how many are placed, + Kind, Delete); the scene list's coin and count, and the world view's line under each scene ("3 Gems, 1 Coin"); `free_spot` keeps clear of objects and collectables. The events **If all are collected** and **Put collectables back** in the Objects group; `gem.taken`, `gem.total`, `gem.left` and `gem.here` in expressions and `{$Gem}`, `{$Gem.total}` in text; a kind's On collect is one of the project's script slots, and a problem in it is opened on one placed (`events::locate`). A saved kind gives the game a program id and a new save layout. **+ Coin** places a Coin, a kind that comes back, whose On collect adds to the game's `coins` (what a shop takes from) and prints it (`template::coin_kind`). `src/collectables.rs`'s and `expr.rs`'s tests, `template.rs`'s `coins_count_and_every_hundred_is_a_life` in the emulator; `tests/editor/collectables.rs` | done |
+| 46 | Collectables (phase 16, milestone 8, `collectables.rs`): **New collectable** in a scene's tools (the kind last placed there, else the game's first, else a new Coin), collectables drawn with their kind's sprite on the canvas, selected, dragged and deleted there; the inspector (its kind, or a new one from the library's, x and y, then **Every Gem (n in the game)**: name, sprite, **Comes back each time its scene starts** and the **On collect** script); Game settings' **Collectables** (each kind with how many are placed, + Kind, Delete); the scene list's coin and count, and the world view's line under each scene ("3 Gems, 1 Coin"); `free_spot` keeps clear of objects and collectables. The events **If all are collected** and **Put collectables back** in the Objects group; `gem.taken`, `gem.total`, `gem.left` and `gem.here` in expressions and `{$Gem}`, `{$Gem.total}` in text; a kind's On collect is one of the project's script slots, and a problem in it is opened on one placed (`problems::explain`, by name). A saved kind gives the game a program id and a new save layout. **+ Coin** places a Coin, a kind that comes back, whose On collect adds to the game's `coins` (what a shop takes from) and prints it (`template::coin_kind`). `src/collectables.rs`'s and `expr.rs`'s tests, `template.rs`'s `coins_count_and_every_hundred_is_a_life` in the emulator; `tests/editor/collectables.rs` | done |
 | 47 | Review follow-ups (2026-12-20): collectables in the sidebar under **Collectables**, a row a kind ("Every Coin", its count: opens its settings in Game settings) and, for the scene open, a row each placed one; Coin left out of Place an actor; a new kind from the library's or any of the game's sprites, named after it (`collectables::new_kind_menu`, `make_kind`), from the sidebar's **+ New kind**, Game settings' **+ Kind** and a collectable's Kind list; a collectable's inspector headed by its kind, with "This coin only" and "Every Coin (all N of them)" and where they are placed (`collectables::where_line`, `every_line`). **My library without a game** (`app/my_library.rs`): + New and **Edit in My library** in the library open a window of its own (`--my-library=`) on a scratch game showing only sprites, backgrounds, music and sounds, whose Save puts each into My library. **In a box** on Print text and Menu, the inventory in Game settings (on by default) and a scene's name (on): the text on a panel with rounded corners, drawn on the canvas as the engine draws it (`gc_studio::engine::panel_cell`). `tests/editor/collectables.rs`, `my_library.rs`, `ui.rs`, `objects.rs`; `crates/gc-studio/tests/cards.rs` | done |
 | 49 | Drawing walls faster (phase 28, `walls.rs`): the Walls tool's shapes (Brush in 1, 2 and 4 cells, Line, Rectangle filled or its edge, Fill of the area enclosed), each one undo step, in the kind picked or **Rub out**, on the pixel editor's keys; **Select walls**, then copy, cut, paste (into any scene: the cells on the clipboard as text, kept in the editor too), Delete, drag to move, flip across or down, and **With what's on them** to take the actors, doors and triggers, animated areas and collectables standing on the cells along; wall stamps (`walls/<name>.json`, `gcs-walls`): **Make a wall stamp** from a selection, presets (a room's outline, doorway gaps, a platform, stairs, and in platformers a one-way ledge and a ladder), the picture stamps' walls and My library's, put down until Esc, renamed, saved to My library or deleted from their menu; in the background view, **Wall grid** (the 8-pixel cells or the 13x10 touch grid), each kind drawn its own way with **See-through**, **Draw walls** (the Walls tool over the picture, its toolbar and stamps above it), and **Walls from the picture** previewed while the pointer is on it. `walls.rs`'s tests and `tests/editor/walls.rs` (each shape, copy and paste between scenes, a cut that carries the old man, wall stamps, the background view, and walls drawn stopping the player in the built cart) | Done (2026-12-20) |
+| 52 | Guessing the walls (phase 31, `guess_ui.rs`, `gc_project::guess`): **Guess the walls** in the Walls tool, over a scene or a background's picture: the guess shown before anything changes, with its eagerness, the clues it uses, the walls painted kept or replaced, and only the cells selected if any are; cells clicked or dragged over to fix them; applied as one undo step. A layer's **Guessing walls**; walls kept with a background for the scenes that use it next. `tests/editor/guess_walls.rs` scores it | Done (2026-12-24) |
 | 48 | Depth (phase 30, milestone 3; `depth.rs`, `front.rs`): the scene's canvas draws the player, actors, collectables, objects and animated areas in the engine's order, and the scenery standing in front of characters again over the part of each actor behind it (as the engine's `fr_over`); **Show depth** (the stack button) tints that scenery and shows every foot line, and a foot line is dragged with Select (the selected prop's shows anyway); a prop's **Stands in front of characters** with its **Foot line y** and **Its bottom**; a background layer's **Stands** (Background only, In front of characters, Always in front); an actor's and an area's **Depth** (by its feet, behind everything, in front of everything); foot lines moving with their prop, stamp or layer; the walking preview over a scene with its props and the scenery in front of the sprite; the **Depth** meter (the most pictures on the screen at once of 17, and the share of a frame drawing them may take) and the build's warning past 30%. `tests/editor/depth.rs` (the editor's pieces against the engine's `fr_vis`, foot lines moving, the window) and `tests/editor/depth_play.rs` (the adventure played under both BIOSes, every frame the canvas's picture, milestone 5) | Done (2026-12-20) |
 | 45 | Objects (phase 16, milestone 6, `objects.rs`): **Objects** in the sidebar (each row opens its scene, the object selected; + puts one in the scene open), **New object** in a scene's tools, objects drawn and named on their home scene's canvas, selected, dragged and deleted there; the object's inspector (name, sprite, the scene it starts in, which follows it there, x and y, picked up, solid, kept in the save) and its **Using it** table (what each entry is used on, among every scene's actors and triggers or anywhere, its script, then kept, used up or swapped, in order); a saved object gives the game a program id and a new save layout, as a saved variable does. The object events in an **Objects** group with forms and summaries, and `key.carried`, `key.here`, `key.gone`, `key.used`, `key.near(px)` and `key.in(scene)` in expressions, with `engine.room`, `engine.carried` and `engine.tap`; Game settings' **Inventory** (how many, full hands, its three lines, where its menu is, and the bag on a button in every scene, milestone 7); an object that starts nowhere (milestone 7); the world view's objects, with dashed arrows to what they're used on. A problem in a Use script is found and opened (`events::locate`). The build warns about an object that can never be got, or a use that can never happen, behind the door it opens (gc-studio's `puzzles.rs`). `tests/editor/objects.rs`; `crates/gc-studio/tests/puzzles.rs` | done |
 | 44 | The genre's platforming (phase 16, milestone 4): **Jump** in Game settings (Steered or Fixed, `player.platform.jump`), and the walking preview's fixed jump, compared with the engine tick by tick (`walk.rs`, `a_fixed_jump_keeps_its_way_as_the_engine_does`); in **Add to the scene**, **Hazard** (a 16x8 trigger to size over spikes or fire: put back where the scene began or at the last checkpoint, and a life or energy lost, as a pit does; `template::add_hazard`, `put_back`) and **Energy** (`template::add_energy`: the game's `energy`, 100, and the custom script Lose energy, 25 a hit, at none the Game over card, which puts it back; the other choice to lives, so each greys the other); **Show its name at the bottom** in a scene's inspector (`showName`). `template.rs`'s `a_hazard_puts_the_player_back_and_takes_energy` plays it in the emulator; `tests/editor/ui.rs`, `an_adventure_room_gets_hazards_energy_and_its_name` | done |
@@ -568,8 +569,9 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   instrument), `C4` (the channel's last instrument), `off`, or `-` to hold. Mistakes turn
   red, with the compiler's message above the grid and on hover. Down and Enter go to the next
   row (adding one at the end), Up to the one before; right-click a row number to preview from it, insert or
-  delete a row. **Ticks per row** sets the speed (shown in ms and beats a minute); music can
-  loop. **Instruments**: pick one; rename it (its rows follow), delete it (once no row names
+  delete a row. **Tempo** sets music's speed in beats a minute (a drag value over the file's
+  ticks per row, so the nearest tempo a whole number of ticks gives; an effect has **Ticks per
+  row**); music can loop (**Loops in the game**). **Instruments**: pick one; rename it (its rows follow), delete it (once no row names
   it), draw its waveform (32 steps, -8 to 7; presets Square, Pulse, Triangle, Saw, Sine) and
   its volume envelope (a level 0-31 a tick, the last held; its length; presets) with the
   mouse, a stroke an undo step. A sound effect can be **a recording** instead (Use a
@@ -592,6 +594,12 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   here** (right-click a row number) starts at that row: each channel keeps the instrument
   in use there and starts again a note still sounding; music that loops plays the rows
   before at the end, as it would. It stops when you leave the view or press Play.
+  **Space** is Preview and Stop, Shift+Space Preview from the cursor's bar (`space_pressed`:
+  not while a field, a Tab-focused button, a menu or a dialog has the keyboard); beside the
+  transport, the length and, playing, the bar and time (`music_ui::position`). The transport
+  (Preview, Metronome, Loop selection, Record, each with its name) is a row of its own, Export
+  MIDI and Delete beside the name. A channel's name beside the view tabs chooses the channel
+  worked on (`piano_ch`: the piano's, the roll's, Record's).
   **Mute** and **Solo** (M and S for each channel of music, beside the view tabs; not saved):
   Preview leaves muted channels silent (their rows emptied in the cart, so they keep time)
   and, with any soloed, plays only those; changing them while it plays is heard as an edit
@@ -634,7 +642,10 @@ outside the editor (until then, **Replace picture...**) and the image bank map i
   and letting it go goes back to one still held. Writing on the score, each key pressed is
   written at the cursor, as from the piano (one the chip can't play is neither sounded nor
   written). Keys played away from the Music view are dropped.
-- **Recording** (Record, beside Loop selection): Preview plays (it starts if it's off) and
+- **Ready-made** (the Instruments panel, not while working on Noise): sixteen instruments (`gc_project::music::VOICES`: a name, the strength of each harmonic, which `voice_wave` adds up into the 32 steps, an envelope and a note that shows it off; `add_voice` adds one unless that name is there), chosen and sounded when clicked.
+- **Drums** (the Instruments panel, for music and for an effect on Noise): Kick, Snare, Hat, Crash, Tom, Perc (`gc_project::music::DRUMS`, `add_drum`: the name, the note it sounds best on and the envelope; a MIDI file's drums are the same ones) add the instrument unless one of that name is there, give music its Noise channel, put the piano on Noise and sound it; the drum's note is dotted on the piano.
+  On the score's noise line the drum chosen has a place before it has a note (`lay`'s `extra`), any number of drums each have their own (`score_ui::drum_place`), a letter writes the drum chosen, and instruments take their colours in the file's order, so adding one doesn't recolour the rest.
+- **Recording** (Record, beside Loop selection): the piano's keys held with the mouse are recorded as a MIDI keyboard's are, and with no MIDI keyboard plugged in the take turns Keyboard as piano on and off again at its end (`rec_kb`, `rec_done`); beside the transport, "Recording on Tone 1" and what to play. Preview plays (it starts if it's off) and
   each key played on the piano, the MIDI keyboard or the keyboard as a piano is written on
   the piano's channel, with the instrument being edited, from the row playing when it was
   pressed to the row playing when it was let go (or another key was pressed: a channel plays
@@ -953,6 +964,61 @@ touch grid on every screen, whether or not a scene uses the picture), **Show the
 place of the pixel editor's, whatever layer is chosen; **Done** to draw again) and **Walls
 from the picture**, previewed outlined while the pointer is on the button.
 
+### Guessing the walls (phase 31)
+
+**Guess the walls** (in the Walls tool's bar, over a scene or a background's picture)
+proposes a scene's walls from its picture. The guess is `gc_project::guess`, plain rules with
+no window in it; `guess_ui.rs` shows it over the canvas (`WallTool::guess`), takes the clicks
+that fix it and applies it as one undo step. `gcs project` and MCP have it as `guess-walls`.
+
+What a cell is, in order:
+1. A wall if enough of its 64 pixels are of the two dark shades or in a small light shape
+   (400 pixels or fewer) shut in by black. **Eagerness** is how many: 45 at 0, 26 at 50 (the
+   default), 7 at 100.
+2. From above: rugs are open (a rectangle of six cells or more of the second-darkest shade,
+   with no black in it, and floor past its border on the long sides), then open cells that can't be
+   reached from the largest open space are walls, then the top of anything up to five cells
+   each way is open but for a foot of one or two rows.
+3. From the side: a run of three cells or more with nothing above or below is one-way, and
+   two rails with rungs, three cells or more, a ladder. In a shoot-'em-up nothing is a wall
+   unless marked.
+4. A layer's `walls` (`solid` or `open`, **Guessing walls** in its panel) decides its pixels,
+   and stamps on stamp layers bring their own walls.
+5. Triggers and the player's start are open.
+
+A background can keep walls (`walls`, rows of cells): a new scene on it, or one with no
+walls given it, begins with them. The compiler reads neither.
+
+**The yardstick** is the walls painted by hand for the library's and the examples' scenes, 26
+different pictures (`tests/editor/guess_walls.rs`; `--no-capture` prints every picture). The
+test fails if the default drops below 96.0% of cells right, or its worst picture below 81.5%.
+
+| What it goes by | Cells right | Worst picture | Walls missed | Walls added |
+|---|---|---|---|---|
+| Dark cells alone | 92.4% | 63.4% | 546 | 556 |
+| and outlined shapes, shut-in spaces | 93.3% | 67.0% | 231 | 735 |
+| or rugs and tops | 94.2% | 78.2% | 570 | 269 |
+| both | 95.5% | 81.8% | 266 | 381 |
+| and the layers' marks (the default) | 96.4% | 81.8% | 281 | 235 |
+
+An earlier trial in a script, on almost the same pictures and scoring solid cells only, gave
+the rest of milestone 0's answers:
+- A scene with no walls at all scores 71.5%. The shade rule (**Walls from the picture**) gets 81%
+  with one shade for every picture, and 89% with the best shade picked for each by
+  looking at the answer.
+- Cells unlike the picture's commonest cell: 85%. Shapes shut in by any dark line, not only
+  black, are fooled by plank floors (32% on the house).
+- A small learned model (a logistic one, on 11 measures of a cell and its neighbours), scored
+  on families of pictures it hadn't seen: 90 to 92%. The rules do as well or better and can be
+  explained and switched off, so there is no learned model.
+
+The rules were chosen by looking at these same pictures, so expect less on a new one. What
+still fools them: light walls without an outline (the castle hall's back wall, 81.8%), the
+pier and palms of the beach, bars and tables in the cells, tree tops wider than five cells.
+Marks don't always help: a library layer holds only what differs from the ground under it, so
+a light wall over a ground marked **Not walls** has holes. The library's ground layers are
+marked where it helped or made no difference (not in the castle hall, forest path, village or snowy wood).
+
 ### Depth (phase 30)
 
 In a walk-around or point-and-click scene the canvas draws what stands lower in front, as the
@@ -1082,6 +1148,50 @@ that already prints the value goes on printing it. The shmup starter's band is b
 count in light ink. `template.rs`'s tests play the kits and read their variables;
 `tests/starters.rs` compares each starter's HUD on the console with `hud::alone`, pixel
 for pixel.
+
+### Particles (phase 24, milestones 4 and 5)
+
+**Particles** in the sidebar lists the game's effects; **New particle effect** makes one (a
+small burst of dots) or takes one of the library's twelve presets. The edits are
+`gc_project::particles`, without egui; the view is `particles_ui.rs`.
+
+- **The preview** is the console's screen at its size and shades, over a scene picked in
+  **Behind it** (its walls stop or bounce particles). It runs `gc_studio::particles::Pool`, the
+  Rust model that `gc-studio/tests/particles.rs` holds to the engine tick by tick, so what it
+  shows is what the console draws. **Bursts** makes one again as the last is gone, **Emitter**
+  keeps going, **Hold still** stops it; a click moves the point. It keeps running while a
+  setting changes. Under it: the particles alive, their blits and about how much of a frame
+  they take, and the most there can be.
+- **The settings** are in groups: Shape, How many, Where from, Motion (a dial for the
+  direction and its spread), Life. A change of one setting is one undo step.
+- **Frames** are squares, or pictures drawn in the pixel editor under the preview. **Draw it**
+  turns a square into a picture, on a sheet of 8x8 cells the editor makes beside the effect
+  (`particles/<name>.png`); **Import a sheet...** cuts one of up to 32 frames.
+- **Where they're used**: the events' **Particles** group; a scene's **Weather** and, in a
+  platformer, **Landing**. Those lists offer the library's presets too, added as they're
+  chosen. An effect in use can't be deleted.
+- **The kits**: a coin's **On collect** bursts Sparkle, an enemy's end and a stomp burst Dust,
+  and the Platformer starter's hero lands in Dust.
+- Effects go on the shelf and in My library, and are duplicated and renamed, like other assets
+  (`assets::Kind::Particles`).
+
+### Your own assembly (phase 15)
+
+**Code** in the sidebar lists the project's `asm/*.s` (`gc_project::code`; the view is
+`code_ui.rs`): an egui `TextEdit` with a layouter that colours each line by `code::parts`,
+laid out again only when the text changes. Typing on one line is one step of Undo. The strip
+under it has the line's address and bytes from `Build::lines` and the cart, and its cycles from
+running the instruction in gc-core's CPU with the flags each way (a branch: two numbers). Files saved by another
+program are taken as pictures are (`outside.rs`).
+
+Breakpoints (`App::breaks`, by file and line, moved with the text by `code_ui::shift`) go to
+`play::Console::set_breaks` as Play starts. The console stops where the PC is a line's first
+byte **and** MMU3 is the user bank, part way through a frame; going on finishes the frame.
+`step_line` steps the CPU until a line of the game's own comes round. They don't work in Play
+two, whose consoles run on the pair clock.
+
+`tests/editor/code.rs` has the window's tests, and the tutorial "Your own assembly" is played by
+`tutorials.rs`, which types its code from the page.
 
 ## Tests
 

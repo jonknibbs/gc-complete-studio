@@ -836,3 +836,43 @@ fn a_fixed_jump_falls_straight_off_a_ledge_and_stops_at_a_wall() {
     f.0.insert("project.json".into(), p.into_bytes());
     assert!(errors(&f).contains("isn't a jump: steer or fixed"), "{}", errors(&f));
 }
+
+/// A scene's `landing` (phase 24): a burst of its effect at the player's feet as they land
+/// from a jump, not as they start, walk or stand; without it, or on weather, nothing or an
+/// error.
+#[test]
+fn landing_bursts_a_scenes_effect_at_the_players_feet() {
+    let mut f = project(80, "");
+    f.0.insert(
+        "particles/dust.json".into(),
+        br#"{ "format": "gcs-particles", "version": 1, "id": "fx_dust", "name": "Dust", "shape": { "frames": [{ "shade": 2, "size": 2 }] }, "burst": 3, "speed": 0, "life": 12 }"#.to_vec(),
+    );
+    let scene = String::from_utf8(f.0["scenes/level.json"].clone()).unwrap();
+    f.0.insert("scenes/level.json".into(), scene.replace(r#""actors""#, r#""landing": "fx_dust", "actors""#).into_bytes());
+    let b = compiled(&f);
+    assert_eq!((b.usage.particles, b.usage.emitters), (3, 0), "the budget counts it as a burst");
+    let mut c = Console::launch(&b);
+    let (pool, alive) = (gc_studio::particles::POOL, b.label("pa_alive").unwrap());
+    c.frames(40);
+    c.hold(button::RIGHT, 10);
+    assert_eq!(c.peek(alive), 0, "standing and walking make none");
+    c.sys.input_mut().buttons = button::A;
+    c.frames(3);
+    assert_eq!((c.peek(GROUND), c.peek(alive)), (0, 0), "nor does jumping");
+    c.until_landed();
+    c.sys.input_mut().buttons = 0;
+    c.frames(2);
+    assert_eq!(c.peek(alive), 3, "landing does");
+    let at = |k: u16| u16::from_be_bytes([c.peek(pool + k), c.peek(pool + k + 1)]);
+    assert_eq!((at(2), at(5)), (c.x() as u16, c.y() as u16), "at the feet");
+    c.frames(60);
+    assert_eq!(c.peek(alive), 0, "once");
+    // An effect that isn't there, and one that falls from the top.
+    f.0.remove("particles/dust.json");
+    assert!(errors(&f).contains("/landing: there is no particle effect"), "{}", errors(&f));
+    f.0.insert(
+        "particles/snow.json".into(),
+        br#"{ "format": "gcs-particles", "version": 1, "id": "fx_dust", "name": "Snow", "shape": { "frames": [{ "shade": 2, "size": 2 }] }, "start": { "kind": "top" } }"#.to_vec(),
+    );
+    assert!(errors(&f).contains("is weather"), "{}", errors(&f));
+}

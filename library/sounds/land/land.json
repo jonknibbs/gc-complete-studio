@@ -1,0 +1,15 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_land",
+  "name": "Land",
+  "ticksPerRow": 2,
+  "channel": 2,
+  "instruments": {
+    "thud": {
+      "volume": [28, 18, 8, 0]
+    }
+  },
+  "rows": ["E2 thud", "-", "off"]
+}

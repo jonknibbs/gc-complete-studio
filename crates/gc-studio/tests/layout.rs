@@ -104,6 +104,11 @@ fn the_compilers_copies_match_the_engine() {
         ("T_BANK", ram::T_BANK as i64),
         ("BOX_Y", engine::BOX_Y as i64),
         ("BOX_H", engine::BOX_H as i64),
+        ("PA_MAX", gc_studio::particles::PA_MAX as i64),
+        ("P_SIZE", gc_studio::particles::P_SIZE as i64),
+        ("EM_MAX", gc_studio::particles::EM_MAX as i64),
+        ("EM_SIZE", gc_studio::particles::EM_SIZE as i64),
+        ("PA_SEED", gc_studio::particles::PA_SEED as i64),
         ("TEXT_LINES", engine::TEXT_LINES as i64),
         ("TEXT_COLS", engine::TEXT_COLS as i64),
         ("GRID_COL", engine::GRID_COL as i64),
@@ -149,10 +154,11 @@ fn the_compilers_copies_match_the_engine() {
 }
 
 /// Bytes of banks $20-$21 the engine's code may take. The game's tables share the rest of
-/// the 16 KiB (gc_studio::CODE_LIMIT): at least 6 KB, with this at 10 KiB. Raise it only on
+/// the 16 KiB (gc_studio::CODE_LIMIT): about 5.7 KB, with this at 10,496. Raise it only on
 /// purpose, and update the engine's size in docs/plan.md and docs/studio.md with it. (It was
-/// 12,800 until phase 11's milestone 0 moved saves, passwords, sound data and movement out.)
-const ENGINE_BUDGET: i64 = 10_240;
+/// 12,800 until phase 11's milestone 0 moved saves, passwords, sound data and movement out, and
+/// 10,240 until phase 34's faster paths, 205 bytes worth about 4,000 cycles of every frame.)
+const ENGINE_BUDGET: i64 = 10_496;
 
 #[test]
 fn the_engine_stays_inside_its_budget() {
@@ -357,13 +363,42 @@ fn the_link_bank_is_apart_and_reaches_the_engine_only_below_6000() {
         let (bank, addr) = at(name);
         assert!(bank == "20" && addr < 0x6000, "{name} at {bank}:{addr:04X} is below $6000");
     }
-    let src = gc_studio::engine::SOURCES.iter().find(|(n, _)| *n == "link.s").unwrap().1;
+    let calls = names_outside(&b, "link.s", &["lk_next"], &["uart_irq"]);
+    assert!(calls.contains(&"lk_next".to_owned()) && calls.contains(&"uart_irq".to_owned()), "the check sees link.s's names: {calls:?}");
+    assert!(label(&b, "lk_ram") >= 0xF600 && label(&b, "lk_end") <= 0xF800, "the link's RAM is in F600-F7FF");
+    for table in ["g_save", "g_pass", "g_obj"] {
+        assert_eq!(at(table).0, at("sv_pw_tick").0, "{table} is in the save bank, which reads it");
+    }
+    let end = |b: &Build| {
+        let line = b.sym.lines().find(|l| l.ends_with(" engine_end")).unwrap();
+        let bank = i64::from_str_radix(&line[0..2], 16).unwrap();
+        (bank - 0x20) * 0x2000 + (i64::from_str_radix(&line[3..7], 16).unwrap() & 0x1FFF) - 0x20
+    };
+    let (with, without) = (end(&b), end(&engine()));
+    assert!(with - without <= LINK_ENGINE_EXTRA, "link play adds {} bytes to the engine, over its {LINK_ENGINE_EXTRA}", with - without);
+    assert!(b.label("uart_irq").is_some() && engine().label("uart_irq").is_none(), "only a game with link play has the handler");
+    println!("link bank: {size} of {LINK_BANK_BUDGET} bytes budgeted; the engine {} bytes more", with - without);
+}
+
+/// The bank and address of a label.
+fn at(b: &Build, name: &str) -> (String, u16) {
+    let line = b.sym.lines().find(|l| l.split_once(' ').is_some_and(|(_, n)| n == name)).unwrap_or_else(|| panic!("no {name}"));
+    let (bank, addr) = line.split_once(' ').unwrap().0.split_once(':').unwrap();
+    (bank.to_owned(), u16::from_str_radix(addr, 16).unwrap())
+}
+
+/// The engine labels that `file`, a bank run at $6000 through MMU3, names: each must be below
+/// $6000 in bank $20 (mapped while it runs), and be one of `calls` if it's called or jumped to,
+/// else one of `others`.
+fn names_outside(b: &Build, file: &str, calls: &[&str], others: &[&str]) -> Vec<String> {
+    let src = gc_studio::engine::SOURCES.iter().find(|(n, _)| *n == file).unwrap().1;
     let own: Vec<&str> = src
         .lines()
         .filter_map(|l| l.split_once(':').or_else(|| l.split_once(" = ")).map(|(n, _)| n.trim()))
         .filter(|n| !n.is_empty() && !n.starts_with(';') && !n.starts_with('.') && !n.contains(' '))
         .collect();
-    let mut calls = vec![];
+    let home = own.iter().filter_map(|n| b.sym.lines().find(|l| l.split_once(' ').is_some_and(|(_, x)| x == *n))).find(|l| !l.starts_with("--")).map(|l| l[..2].to_owned()).unwrap();
+    let mut named = vec![];
     for l in src.lines() {
         let l = l.split(';').next().unwrap();
         let l = l.split_once(':').filter(|(n, _)| !n.contains(' ')).map_or(l, |(_, rest)| rest).trim();
@@ -379,28 +414,90 @@ fn the_link_bank_is_apart_and_reaches_the_engine_only_below_6000() {
             if line.starts_with("--") {
                 continue; // RAM, or a constant
             }
-            let (bank, addr) = at(word);
-            assert!(bank == "20" && addr < 0x6000, "link.s names {word} at {bank}:{addr:04X}, which isn't mapped while it runs");
-            if ["call", "jmp", "br"].contains(&op) {
-                assert_eq!(word, "lk_next", "link.s calls the engine only at lk_next");
-            } else {
-                assert_eq!(word, "uart_irq", "link.s names no engine label but uart_irq");
+            let (bank, addr) = at(b, word);
+            if bank == home && addr >= 0x6000 {
+                continue; // in its own bank: the compiler's tables after it
             }
-            calls.push(word);
+            assert!(bank == "20" && addr < 0x6000, "{file} names {word} at {bank}:{addr:04X}, which isn't mapped while it runs");
+            if ["call", "jmp", "br"].contains(&op) {
+                assert!(calls.contains(&word), "{file} calls the engine only at {calls:?}, not {word}");
+            } else {
+                assert!(others.contains(&word), "{file} names no engine label but {others:?}, not {word}");
+            }
+            named.push(word.to_owned());
         }
     }
-    assert!(calls.contains(&"lk_next") && calls.contains(&"uart_irq"), "the check sees link.s's names: {calls:?}");
-    assert!(label(&b, "lk_ram") >= 0xF600 && label(&b, "lk_end") <= 0xF800, "the link's RAM is in F600-F7FF");
-    for table in ["g_save", "g_pass", "g_obj"] {
-        assert_eq!(at(table).0, at("sv_pw_tick").0, "{table} is in the save bank, which reads it");
+    named
+}
+
+/// A game with particles (a burst), so the build has the particle bank.
+fn particle_game() -> Build {
+    let mut f = common::project(r#"{ "id": "b", "type": "particles.burst", "effect": "fx_dot", "x": 10, "y": 10 }"#);
+    f.0.insert(
+        "particles/dot.json".into(),
+        br#"{ "format": "gcs-particles", "version": 1, "id": "fx_dot", "name": "Dot", "shape": { "frames": [{ "shade": 3, "size": 1 }] } }"#.to_vec(),
+    );
+    common::compiled(&f)
+}
+
+/// Bytes of the particle bank's code (engine/particles.s, run at $6000 through MMU3): a
+/// memory bank of its own (8 KiB), shared with the effects' tables, its code kept to a
+/// third so many effects have room.
+const PARTICLE_BANK_BUDGET: i64 = gc_studio::particles::CODE_BYTES as i64;
+
+/// Bytes particles add to the engine's banks (op_part and the hooks) in a game with them.
+const PARTICLE_ENGINE_EXTRA: i64 = 240;
+
+/// Link play and particles in one game: a bank each, and the drawing and logic they call still
+/// below $6000.
+#[test]
+fn link_play_and_particles_fit_together() {
+    let mut f = common::project(
+        r#"{ "id": "b", "type": "particles.burst", "effect": "fx_dot", "x": 10, "y": 10 },
+           { "id": "v", "type": "var.set", "var": "v_a", "value": { "engine": "link" } }"#,
+    );
+    f.0.insert(
+        "particles/dot.json".into(),
+        br#"{ "format": "gcs-particles", "version": 1, "id": "fx_dot", "name": "Dot", "shape": { "frames": [{ "shade": 3, "size": 1 }] } }"#.to_vec(),
+    );
+    let b = common::compiled(&f);
+    assert_ne!(at(&b, "pa_tick").0, at(&b, "lk_next").0);
+    for name in ["bg_blit", "dma_go", "clip", "under_box", "pt_mark", "add_signed", "pal_fx", "div8", "cell_at", "lk_next", "uart_irq"] {
+        let (bank, addr) = at(&b, name);
+        assert!(bank == "20" && addr < 0x6000, "{name} at {bank}:{addr:04X}");
     }
+}
+
+/// The particle bank runs in place of bank $21 and is entered only through the farcalls of
+/// pa_boot (boot), pa_scene (scene_start), pa_tick (update), pa_forget, pa_restore and
+/// pa_draw (draw_page), pa_op (op_part) and pa_gone (remove_actor). It calls the engine only below $6000, at the
+/// drawing's and the collision grid's routines, and names no other label of the engine's banks: an actor's middle,
+/// which needs the sprites' table, is found in the engine (op_part). Its RAM is in F400-F57F.
+/// A game without particles has none of it.
+#[test]
+fn the_particle_bank_is_apart_and_reaches_the_engine_only_below_6000() {
+    let b = particle_game();
+    let bank = at(&b, "pa_tick").0;
+    assert!(at(&b, "pa_tick").1 >= 0x6000 && bank != at(&b, "mo_move_actor").0 && bank != at(&b, "show_text").0, "a bank of its own, at 6000");
+    let size = label(&b, "particles_end") - 0x6000;
+    assert!(size <= PARTICLE_BANK_BUDGET, "the particle bank's code takes {size} bytes, over its budget of {PARTICLE_BANK_BUDGET}");
+    assert_eq!(at(&b, "pa_fx").0, bank, "the effects are in the particle bank, which reads them");
+    for name in ["op_part", "update", "draw_page", "scene_start", "start", "bg_blit", "dma_go", "clip", "under_box", "pt_mark", "add_signed", "pal_fx", "div8", "cell_at", "remove_actor"] {
+        let (bank, addr) = at(&b, name);
+        assert!(bank == "20" && addr < 0x6000, "{name} at {bank}:{addr:04X} is below $6000");
+    }
+    let called = names_outside(&b, "particles.s", &["add_signed", "clip", "under_box", "pt_mark", "bg_blit", "dma_go", "pal_fx", "div8", "cell_at"], &[]);
+    assert!(called.contains(&"bg_blit".to_owned()) && called.contains(&"clip".to_owned()), "the check sees particles.s's names: {called:?}");
+    assert!(label(&b, "pa_ram") >= 0xF400 && label(&b, "pa_end") <= 0xF580, "the particles' RAM is in F400-F57F");
+    assert_eq!(label(&b, "pa_pool"), gc_studio::particles::POOL as i64, "the pool where gc_studio::particles reads it");
+    assert_eq!(label(&b, "pa_frames") - label(&b, "pa_fx"), constant(&b, "PE_SIZE"), "an effect's entry, as tables() writes it");
     let end = |b: &Build| {
         let line = b.sym.lines().find(|l| l.ends_with(" engine_end")).unwrap();
         let bank = i64::from_str_radix(&line[0..2], 16).unwrap();
         (bank - 0x20) * 0x2000 + (i64::from_str_radix(&line[3..7], 16).unwrap() & 0x1FFF) - 0x20
     };
     let (with, without) = (end(&b), end(&engine()));
-    assert!(with - without <= LINK_ENGINE_EXTRA, "link play adds {} bytes to the engine, over its {LINK_ENGINE_EXTRA}", with - without);
-    assert!(b.label("uart_irq").is_some() && engine().label("uart_irq").is_none(), "only a game with link play has the handler");
-    println!("link bank: {size} of {LINK_BANK_BUDGET} bytes budgeted; the engine {} bytes more", with - without);
+    assert!(with - without <= PARTICLE_ENGINE_EXTRA, "particles add {} bytes to the engine, over its {PARTICLE_ENGINE_EXTRA}", with - without);
+    assert!(engine().label("pa_tick").is_none() && engine().constant("PARTICLES") == Some(0), "a game without particles has none of it");
+    println!("particle bank: {size} of {PARTICLE_BANK_BUDGET} bytes budgeted; the engine {} bytes more", with - without);
 }

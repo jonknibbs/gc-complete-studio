@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "particles/snow",
+  "name": "Snow",
+  "kind": "particles",
+  "tags": [
+    "weather",
+    "top-down",
+    "platformer"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "snow.png": "particles/snow.png",
+    "snow.json": "particles/snow.json"
+  }
+}

@@ -86,7 +86,7 @@ impl App {
         let Some(m) = &self.my_library else { return vec![] };
         crate::shelf::items(self.project())
             .into_iter()
-            .filter(|i| matches!(i.folder, "sprites" | "backgrounds" | "music" | "sounds") && !m.base.contains(&i.id))
+            .filter(|i| matches!(i.folder, "sprites" | "backgrounds" | "particles" | "music" | "sounds") && !m.base.contains(&i.id))
             .filter(|i| self.project().read_json(&i.path).is_some_and(|v| !crate::areas::is_area(&v)))
             .map(|i| i.id)
             .collect()

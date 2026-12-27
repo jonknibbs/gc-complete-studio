@@ -151,9 +151,12 @@ impl Scope {
         self.vars.iter().filter(|v| v.kind == VarKind::Flag)
     }
 
-    /// How an actorRef reads: "this actor", "the player", or the actor's name.
+    /// How an actorRef reads: "this actor", "the player", or the actor's name. $self isn't
+    /// among the actors to pick from in a collectable's or a custom script, but it means the
+    /// one the script runs for there too.
     pub fn actor_label(&self, r: &str) -> String {
-        self.actors.iter().find(|a| a.1 == r).map_or_else(|| format!("? {r}"), |a| a.2.clone())
+        let unknown = || if r == "$self" { "this actor".into() } else { format!("? {r}") };
+        self.actors.iter().find(|a| a.1 == r).map_or_else(unknown, |a| a.2.clone())
     }
 
     fn actor_ident(&self, r: &str) -> String {

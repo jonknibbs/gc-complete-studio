@@ -146,9 +146,11 @@ impl App {
         let named = before.and_then(|p| match was {
             View::Scene(id) => model::scene_by_id(p, id).map(|s| ("scene", s.name().to_owned())),
             View::Script(id) => model::custom_scripts(p).into_iter().find(|s| s.id() == id).map(|s| ("script", s.name().to_owned())),
+            View::Particles(id) => crate::particles::find(p, id).map(|a| ("particle effect", a.name().to_owned())),
             View::Sprite(id) => assets::find(p, Kind::Sprite, id).map(|a| ("sprite", a.name().to_owned())),
             View::Background(id) => assets::find(p, Kind::Background, id).map(|a| ("background", a.name().to_owned())),
             View::Music(id) => music::find(p, id).map(|s| (if s.is_music() { "music" } else { "sound" }, s.name().to_owned())),
+            View::Code(path) => Some(("code file", gc_project::code::stem(path).to_owned())),
             _ => None,
         });
         let text = match named {

@@ -162,6 +162,16 @@ pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Ba
                 {
                     st.paint.wall_tool = if on { None } else { Some(crate::walls::WallTool::default()) };
                 }
+                if ui
+                    .button("Guess the walls")
+                    .on_hover_text("Work out the scene's walls from the picture, to look at and fix before they're painted")
+                    .clicked()
+                {
+                    let mut t = st.paint.wall_tool.take().unwrap_or_default();
+                    t.start_guess();
+                    st.paint.wall_tool = Some(t);
+                }
+                kept_walls(ui, h, &p, &st.id, &sid);
                 ui.horizontal(|ui| {
                     let l = ui.label("Where it's").id;
                     ComboBox::from_id_salt(("wall-shade", &st.id))
@@ -246,6 +256,25 @@ pub fn background(ui: &mut Ui, h: &mut History, images: &mut Images, st: &mut Ba
         }
     }
     None
+}
+
+/// The walls kept with the background, for the scenes that use it next: the scene shown's
+/// kept, or forgotten.
+fn kept_walls(ui: &mut Ui, h: &mut History, p: &Project, bg: &str, sid: &str) {
+    let Some(s) = crate::model::scene_by_id(p, sid) else { return };
+    let (w, hh) = crate::model::background_size(p, bg);
+    let now = crate::walls::Cells::of_scene(&s.scene, w / 8, hh / 8);
+    let kept = crate::guess::kept(p, bg);
+    ui.horizontal_wrapped(|ui| {
+        let same = kept.as_ref() == Some(&now);
+        let r = ui.add_enabled(!same, egui::Button::new("Keep these walls with the picture"));
+        if r.on_hover_text("Scenes given this background from now on begin with the walls shown").on_disabled_hover_text("These walls are the ones kept").clicked() {
+            h.apply(crate::guess::keep(p, bg, Some(&now)), None);
+        }
+        if kept.is_some() && ui.button("Forget them").on_hover_text("New scenes on this background begin with no walls; scenes there now keep theirs").clicked() {
+            h.apply(crate::guess::keep(p, bg, None), None);
+        }
+    });
 }
 
 /// The background's layers in its inspector, top first: each shown or hidden, locked or not,
@@ -368,6 +397,29 @@ fn layers_section(ui: &mut Ui, h: &mut History, p: &Project, v: &Value, st: &mut
                         ] {
                             if ui.selectable_label(l.front == f, name(f)).on_hover_text(tip).clicked() && l.front != f {
                                 apply(h, st, crate::front::set_layer_front(p, &id, &l.id, f), None);
+                            }
+                        }
+                    })
+                    .response
+            });
+            // What it says when the walls are guessed (phase 31).
+            use crate::layers::Walls;
+            let name = |w: Walls| match w {
+                Walls::Guess => "Guess from the picture",
+                Walls::Solid => "Walls",
+                Walls::Open => "Not walls",
+            };
+            crate::theme::row(ui, "Guessing walls", |ui| {
+                egui::ComboBox::from_id_salt(("layer-walls", &l.id))
+                    .selected_text(name(l.walls))
+                    .show_ui(ui, |ui| {
+                        for (w, tip) in [
+                            (Walls::Guess, "Guess the walls looks at its pixels, and uses the walls of the stamps on it"),
+                            (Walls::Solid, "Everything drawn on it is solid: rock, houses, water"),
+                            (Walls::Open, "Everything drawn on it is walked over: grass, paths, floors, sky"),
+                        ] {
+                            if ui.selectable_label(l.walls == w, name(w)).on_hover_text(tip).clicked() && l.walls != w {
+                                apply(h, st, layers::update(p, &id, &l.id, |l| l.walls = w), None);
                             }
                         }
                     })

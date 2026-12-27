@@ -296,3 +296,65 @@ fn the_actors_heading_lists_the_scene_s_actors() {
     assert_eq!(h.state().scene_ui().unwrap().sel, Some(gc_editor::scene::Sel::Actor("a_old_man".into())), "selected");
     shot(&mut h, "actors-list");
 }
+
+/// The library has music: the Library view lists the tunes under Music, and New music's
+/// dialog offers them; one clicked is added to the game and opened on the score, its drums on
+/// the noise stave.
+#[test]
+fn new_music_offers_the_librarys_tunes() {
+    let mut h = harness();
+    open_library(&mut h);
+    card(&mut h, "Music");
+    h.run();
+    for name in ["Sunny Meadow", "Deep Dungeon", "Boss Battle", "Victory"] {
+        assert!(h.query_by_label_contains(name).is_some(), "{name} is listed");
+    }
+    shot(&mut h, "music");
+    let names = |h: &Harness<App>| gc_editor::music::all(h.state().project(), true).iter().map(|m| m.name().to_owned()).collect::<Vec<_>>();
+    assert!(names(&h).is_empty());
+    h.get_by_label("New music").click();
+    h.run();
+    assert!(h.query_by_label_contains("Click one to add a copy").is_some());
+    // The cards lie side by side, none over another.
+    let cards: Vec<egui::Rect> = ["Sunny Meadow", "Title Theme", "Victory"].iter().map(|n| h.get_all_by_role_and_label(egui::accesskit::Role::Button, &format!("{n}, in the library")).last().unwrap().rect()).collect();
+    assert!(!cards[0].intersects(cards[1]) && !cards[1].intersects(cards[2]), "{cards:?}");
+    last_button(&mut h, "Sunny Meadow, in the library");
+    assert_eq!(names(&h), ["Sunny Meadow"]);
+    assert!(h.state().view().starts_with("music"), "opened: {}", h.state().view());
+    h.run();
+    {
+        let st = h.state().music_ui().unwrap();
+        assert_eq!(st.score_drawn.len(), 3, "three staves");
+        assert!(st.score_drawn.iter().all(|n| *n > 0), "notes on each: {:?}", st.score_drawn);
+    }
+    shot(&mut h, "music-added");
+    // A tune being heard from the dialog stops when the dialog closes.
+    h.get_by_label("New music").click();
+    h.run();
+    h.get_all_by_role_and_label(egui::accesskit::Role::Button, "Play Victory").last().unwrap().click();
+    h.step();
+    assert_eq!(h.state().preview().map(|pv| pv.id.as_str()), Some("music/victory"), "heard");
+    h.get_by_label("Cancel").click();
+    h.step();
+    assert!(h.state().preview().is_none(), "closing the dialog stops it");
+}
+
+/// The library has sound effects: under their own heading in the Library view, and in New
+/// sound's dialog, where one clicked is added to the game and opened.
+#[test]
+fn new_sound_offers_the_librarys_effects() {
+    let mut h = harness();
+    open_library(&mut h);
+    card(&mut h, "Sound effects");
+    h.run();
+    for name in ["Jump", "Coin", "Explosion", "Menu Select"] {
+        assert!(h.query_all_by_label_contains(name).count() > 0, "{name} is listed");
+    }
+    shot(&mut h, "sounds");
+    h.get_by_label("New sound").click();
+    h.run();
+    last_button(&mut h, "Coin, in the library");
+    let names: Vec<String> = gc_editor::music::all(h.state().project(), false).iter().map(|m| m.name().to_owned()).collect();
+    assert_eq!(names, ["Coin"]);
+    assert!(h.state().view().starts_with("music") || h.state().view().starts_with("sound"), "opened: {}", h.state().view());
+}

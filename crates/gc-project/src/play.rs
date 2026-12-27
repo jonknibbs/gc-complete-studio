@@ -188,6 +188,7 @@ pub struct Console {
     pub playing: Option<Playing>,
     /// The script trace, when the build's map has what it needs.
     pub trace: Option<Trace>,
+    pub code: Code,
     bios: BiosChoice,
     rom: Vec<u8>,
     /// The engine's tick counter, when the cart counts as running once it moves.
@@ -196,6 +197,37 @@ pub struct Console {
     pub paused: bool,
     /// The speaker's filter, for `sound`.
     stage: gc_host::audio_output::OutputStage,
+}
+
+/// The game's own assembly in a console (phase 15): where its lines are, the lines to stop
+/// at, and the line it's stopped at.
+#[derive(Clone, Debug, Default)]
+pub struct Code {
+    /// The lines with instructions, by file (`asm/x.s`).
+    pub lines: Vec<gc_asm::LineAt>,
+    /// Breakpoints, by file and line.
+    breaks: Vec<(String, usize)>,
+    /// Stopped before this line runs (`Console::paused` then too).
+    pub stopped: Option<(String, usize)>,
+    /// A line has been stopped at: the cart runs, whatever the frame count says.
+    ran: bool,
+}
+
+impl Code {
+    /// The game's own lines of a build.
+    pub fn of(b: &gc_studio::Build) -> Code {
+        Code { lines: b.lines.iter().filter(|l| l.file.starts_with(gc_studio::asm::DIR) && l.code).cloned().collect(), ..Code::default() }
+    }
+
+    /// The first instruction on a line, if it has one.
+    fn at(&self, file: &str, line: usize) -> Option<&gc_asm::LineAt> {
+        self.lines.iter().find(|l| &*l.file == file && l.line as usize == line)
+    }
+
+    /// The line whose first byte is at `addr` of `bank`.
+    fn line(&self, bank: u8, addr: u16) -> Option<(String, usize)> {
+        self.lines.iter().find(|l| l.bank == bank && l.addr == addr).map(|l| (l.file.to_string(), l.line as usize))
+    }
 }
 
 struct Ticking {
@@ -266,6 +298,7 @@ impl Console {
             watch: vec![],
             playing: None,
             trace: None,
+            code: Code::default(),
             bios: bios.clone(),
             rom: rom.to_vec(),
             ticking: None,
@@ -348,7 +381,7 @@ impl Console {
     }
 
     pub fn launched(&self) -> bool {
-        self.frames >= self.launch_frames() || self.ticking.as_ref().is_some_and(|t| t.moves >= 3)
+        self.frames >= self.launch_frames() || self.ticking.as_ref().is_some_and(|t| t.moves >= 3) || self.code.ran
     }
 
     /// Count the cart as running once the engine's tick counter (at `addr`, from the build's
@@ -374,13 +407,26 @@ impl Console {
     }
 
     pub fn frame(&mut self) {
-        let on = self.trace.as_ref().filter(|t| t.on).map(|t| t.next);
-        if on.is_some() != !self.sys.breakpoints().is_empty() {
-            self.sys.set_breakpoints(on.into_iter().collect());
+        self.code.stopped = None;
+        let trace = self.trace.as_ref().filter(|t| t.on).map(|t| t.next);
+        let stops: Vec<u16> = trace.into_iter().chain(self.code.breaks.iter().filter_map(|(f, l)| self.code.at(f, *l)).map(|l| l.addr)).collect();
+        // (Kept in the order set, sorted or not by the emulator.)
+        if stops.len() != self.sys.breakpoints().len() || !stops.iter().all(|a| self.sys.breakpoints().contains(a)) {
+            self.sys.set_breakpoints(stops);
         }
         // A breakpoint stops the frame part way; going on runs to the same vblank.
-        while let gc_core::StopReason::Breakpoint(_) = self.sys.run_frame() {
-            self.traced();
+        while let gc_core::StopReason::Breakpoint(at) = self.sys.run_frame() {
+            if Some(at) == trace {
+                self.traced();
+            }
+            if let Some(l) = self.own_line()
+                && self.code.breaks.contains(&l)
+            {
+                self.code.stopped = Some(l);
+                self.code.ran = true;
+                self.paused = true;
+                return;
+            }
         }
         self.frames += 1;
         let tapped = self.frames > if self.bios == BiosChoice::Open { OPEN_START } else { MENU_FRAMES + TAP_FRAMES };
@@ -391,6 +437,38 @@ impl Console {
             t.moves = if (1..=2).contains(&now.wrapping_sub(t.last)) { t.moves + 1 } else { 0 };
             t.last = now;
         }
+    }
+
+    /// The line of the game's own assembly about to run, if it is one's first byte.
+    fn own_line(&self) -> Option<(String, usize)> {
+        self.code.line(self.sys.peek(gc_core::regs::MMU3), self.sys.cpu().pc)
+    }
+
+    /// Stop before each of these lines (by file and line; those with no instruction don't stop).
+    pub fn set_breaks(&mut self, breaks: impl IntoIterator<Item = (String, usize)>) {
+        self.code.breaks = breaks.into_iter().collect();
+    }
+
+    /// Stopped at a line: run to the next line of the game's own assembly, through what it
+    /// calls in the engine. False, and the game goes on, if none came for a while (the
+    /// routine returned and isn't called every tick).
+    pub fn step_line(&mut self) -> bool {
+        // A few frames: a hook called every tick comes round again.
+        const FRAMES: u64 = 4;
+        let until = self.sys.cycles() + FRAMES * gc_studio::engine::FRAME_CYCLES as u64;
+        self.code.stopped = None;
+        let start = self.sys.cpu().pc;
+        while self.sys.cycles() < until {
+            self.sys.step();
+            // (A step can pass with the CPU held, by DMA say, and nothing run.)
+            let ran = self.sys.cpu().pc != start || self.sys.cpu().last_pc == start;
+            if ran && let Some(l) = self.own_line() {
+                self.code.stopped = Some(l);
+                return true;
+            }
+        }
+        self.paused = false;
+        false
     }
 
     /// One frame with `buttons` held (Play's Step a frame, while paused).
@@ -427,6 +505,10 @@ impl Console {
         self.sys.input_mut().buttons = buttons;
         while self.behind >= 1.0 {
             self.frame();
+            if self.code.stopped.is_some() {
+                self.behind = 0.0;
+                return;
+            }
             self.behind -= 1.0;
             each(self);
         }
@@ -680,4 +762,50 @@ mod tests {
         assert_eq!((read(&c, "gold"), read(&c, "visits"), read(&c, "anger"), read(&c, "steps")), (5, 2, 7, 0), "where the engine keeps them");
     }
 
+    /// A breakpoint on a line of the game's own assembly stops the game there, each time it
+    /// comes, from the first scene's start; a step goes to the next line, through the engine.
+    #[test]
+    fn a_breakpoint_stops_at_a_line_and_steps() {
+        let asm = "; own
+count:  .data
+n:      .ds 2
+        .program
+begin:  ret
+every:  movw rr0, n
+        incw rr0
+        call api_random
+        movw n, rr0
+        ret
+";
+        let p = crate::template::blank_project("T").with_file("asm/own.s", Some(asm.into()));
+        let p = crate::code::set_hook(&crate::code::set_hook(&p, None, "tick", Some("every")), Some("sc_start"), "sceneStart", Some("begin"));
+        let b = gc_studio::build(&p).unwrap_or_else(|f| panic!("{:?}", f.errors));
+        let mut c = Console::new(&BiosChoice::Open, &b.rom).unwrap();
+        c.code = Code::of(&b);
+        let at = |n: usize| Some(("asm/own.s".to_owned(), n));
+        c.set_breaks([at(5).unwrap(), at(7).unwrap(), at(1).unwrap()]);
+        let go = |c: &mut Console| {
+            c.paused = false;
+            (0..400).find(|_| {
+                c.advance(1.0 / FPS, 0);
+                c.paused
+            });
+            c.code.stopped.clone()
+        };
+        assert_eq!(go(&mut c), at(5), "as the first scene starts");
+        assert!(c.launched());
+        assert_eq!(go(&mut c), at(7));
+        let frame = c.sys.frame();
+        // Through the engine's routine, back to the next line; then round to the next tick.
+        let steps: Vec<_> = (0..4).map(|_| c.step_line().then(|| c.code.stopped.clone().unwrap().1)).collect();
+        assert_eq!(steps, [Some(8), Some(9), Some(10), Some(6)]);
+        assert!(c.sys.frame() - frame <= 2 && c.paused);
+        assert_eq!(go(&mut c), at(7));
+        c.set_breaks([]);
+        assert_eq!(go(&mut c), None);
+        assert!(!c.paused, "it plays on");
+        // Nothing of the game's own left to run: a step lets it play on.
+        c.code.lines.clear();
+        assert!(!c.step_line());
+    }
 }

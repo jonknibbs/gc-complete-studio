@@ -264,7 +264,7 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
         if theme::primary_icon(ui, icons::PLUS, "Add to game").on_hover_text("Copy it into the game (Undo takes it out)").clicked() {
             act = Some(Action::Add(a.id.clone()));
         }
-        if a.mine && matches!(a.kind.as_str(), "sprite" | "background" | "music" | "sound") {
+        if a.mine && matches!(a.kind.as_str(), "sprite" | "background" | "particles" | "music" | "sound") {
             let tip = "Change My library's own copy, in a window of its own: games with older copies can update them";
             if theme::icon_text(ui, icons::PENCIL, "Edit in My library").on_hover_text(tip).clicked() {
                 act = Some(Action::Edit(a.id.clone()));
@@ -405,6 +405,16 @@ fn detail(ui: &mut Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, place
                 ]);
             }
         }
+        "particles" => {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
+            let z = (ui.available_width() / 96.0).floor().clamp(1.0, 4.0);
+            let (r, _) = ui.allocate_exact_size(vec2(96.0 * z, 80.0 * z), Sense::hover());
+            ui.painter().rect_filled(r, 2.0, images::shade(0));
+            paint_effect(ui, images, a, &v, r, tick, (96, 80));
+            let n = v["burst"].as_u64().unwrap_or(1);
+            let how = if crate::particles::falls(&v) { "Weather: choose it in a scene's settings, under Weather.".to_owned() } else { format!("Started by a script (+ Event, Particles): {} a burst.", count(n as usize, "particle")) };
+            facts(ui, &[how, "A game has room for 16 particles at once. Every one is a setting you can change once it's added.".into()]);
+        }
         "stamps" => {
             let paths = library::pictures(a);
             facts(ui, &[
@@ -456,6 +466,7 @@ fn kind_word(kind: &str) -> &str {
         "actor" => "Actor",
         "scene" => "Scene",
         "stamps" => "Stamp set",
+        "particles" => "Particle effect",
         k => k,
     }
 }
@@ -472,6 +483,7 @@ fn one(heading: &str) -> &str {
         "Backgrounds" => "Background",
         "Stamps" => "Stamp set",
         "Scene templates" => "Scene template",
+        "Particles" => "Particle effect",
         "Actors" => "Actor",
         h => h,
     }
@@ -567,6 +579,17 @@ fn draw(ui: &Ui, images: &mut Images, st: &mut LibraryUi, a: &Asset, rect: Rect,
     paint_asset(ui, images, &mut |x| st.json(x), a, rect, tick, most);
 }
 
+/// A particle effect playing in `rect`, `tick` ticks in, on a picture `w` x `h`: the
+/// engine's own particles (`particles::thumbnail`).
+fn paint_effect(ui: &Ui, images: &mut Images, a: &Asset, v: &Value, rect: Rect, tick: u64, (w, h): (usize, usize)) {
+    let files = library::placed(a);
+    let Ok(e) = crate::particles::of("", v) else { return };
+    let Ok(pics) = crate::particles::pictures(&files, &e) else { return };
+    let pens = crate::particles::thumbnail(&e, &pics, w, h, tick);
+    let t = images.texture(ui.ctx(), &format!("effect:{}:{w}", a.id), images::hash_pens(&pens), || images::color_image(&pens, (0, 0, w, h), false, false));
+    paint_fit(ui, &t, [w, h], rect, 8.0);
+}
+
 /// What an asset needs of a kind: the one whose file has id `id` if it says, else the first.
 pub(crate) fn need_of(a: &Asset, kind: &str, id: Option<&str>, json: &mut dyn FnMut(&Asset) -> Option<Value>) -> Option<Asset> {
     let all: Vec<Asset> = a.needs.iter().filter_map(|n| library::asset(n)).filter(|n| n.kind == kind).collect();
@@ -626,6 +649,12 @@ pub(crate) fn paint_asset(ui: &Ui, images: &mut Images, json: &mut dyn FnMut(&As
                     ui.painter().image(t.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                 }
             }
+        }
+        "particles" => {
+            let Some(v) = json(a) else { return };
+            // Still: a moment in, when most of it shows.
+            let still = if crate::particles::falls(&v) { 60 } else { 7 };
+            paint_effect(ui, images, a, &v, rect, tick.unwrap_or(still), (48, 48));
         }
         "stamps" => {
             let paths = library::pictures(a);

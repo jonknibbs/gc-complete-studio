@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_power_up",
+  "name": "Power Up",
+  "ticksPerRow": 3,
+  "channel": 1,
+  "instruments": {
+    "up": {
+      "wave": [7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8],
+      "volume": [26, 22, 18, 14]
+    }
+  },
+  "rows": ["C5 up", "E5", "G5", "C6", "E6", "G6", "-", "off"]
+}

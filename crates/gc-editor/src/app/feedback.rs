@@ -289,8 +289,14 @@ impl App {
     /// A build's result, for the status bar, the meters and the problems panel.
     pub(super) fn took_build(&mut self, b: Result<gc_studio::Build, gc_studio::Failed>, p: &Project) {
         if let Ok(b) = &b {
-            self.usage = Some(b.usage);
+            self.usage = Some(b.usage.clone());
         }
+        let (errors, warnings): (&[_], &[_]) = match &b {
+            Ok(b) => (&[], &b.warnings),
+            Err(f) => (&f.errors, &f.warnings),
+        };
+        let names = crate::problems::names(p);
+        self.problems = errors.iter().chain(warnings).map(|d| crate::problems::explain(p, &names, d)).collect();
         self.build = Some(b);
         self.built = Some(p.clone());
     }
@@ -378,9 +384,12 @@ impl App {
             let hint = self.hint.clone();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some(u) = &self.usage {
-                    // Their percentages too when there's room, so the hint isn't squeezed out.
-                    let numbers = ui.available_width() >= 900.0;
-                    meters(ui, u, matches!(self.build, Some(Err(_))), numbers);
+                    let open = match self.views.last() {
+                        Some(View::Scene(id)) => Some(id.as_str()),
+                        _ => None,
+                    };
+                    let notice = self.notices.iter().any(|n| matches!(n.tone, Tone::Info | Tone::Done));
+                    meters(ui, u, open, matches!(self.build, Some(Err(_))), notice);
                 }
                 // A passing notice, or else the hint.
                 if self.status_notice(ui) {
@@ -405,6 +414,7 @@ impl App {
     pub(super) fn problems_panel(&mut self, ui: &mut Ui) {
         let p = theme::palette(ui);
         let mut go = None;
+        let mut line = None;
         let mut add = None;
         ui.horizontal(|ui| {
             ui.label(RichText::new("Problems").family(egui::FontFamily::Name(theme::SEMIBOLD.into())));
@@ -420,35 +430,21 @@ impl App {
                     if b.warnings.is_empty() {
                         theme::message(ui, Tone::Done, "No problems.");
                     }
-                    for w in &b.warnings {
-                        theme::message(ui, Tone::Warning, w.to_string());
+                    for (w, l) in b.warnings.iter().zip(&self.problems) {
+                        if !code_problem(ui, w, Tone::Warning, &mut line) && problem(ui, l, Tone::Warning) {
+                            go = Some(l.clone());
+                        }
                     }
                     ui.label(RichText::new(&b.summary).color(p.weak));
                 }
                 Some(Err(f)) => {
                     ui.label(RichText::new(format!("{} the build:", model::count(f.errors.len(), "problem stops", "problems stop"))).color(p.danger));
-                    for e in &f.errors {
-                        // Where it is, for people, with a link there; else the file and message.
-                        match crate::events::locate(self.project(), &e.file, &e.message) {
-                            Some(l) => {
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 0.0;
-                                    ui.label(theme::icon(icons::ERROR).color(p.danger));
-                                    ui.add_space(theme::space::XS);
-                                    if ui.link(&l.place).on_hover_text("Go there").clicked() {
-                                        go = Some(l.clone());
-                                    }
-                                    ui.colored_label(p.danger, format!(": {}", l.message));
-                                });
-                            }
-                            None => {
-                                // A shelved asset is named for people, not by its id.
-                                let text = match crate::shelf::named_by(&e.message).and_then(|id| crate::shelf::item(self.project(), id)) {
-                                    Some(i) => format!("{}: {} is on the shelf", e.file, i.name),
-                                    None => e.to_string(),
-                                };
-                                theme::message(ui, Tone::Error, text);
-                            }
+                    for (e, l) in f.errors.iter().zip(&self.problems) {
+                        if code_problem(ui, e, Tone::Error, &mut line) {
+                            continue;
+                        }
+                        if problem(ui, l, Tone::Error) {
+                            go = Some(l.clone());
                         }
                         // Something on the shelf in use: its fix adds it to the game.
                         if let Some(id) = crate::shelf::named_by(&e.message) {
@@ -458,8 +454,10 @@ impl App {
                             }
                         }
                     }
-                    for w in &f.warnings {
-                        theme::message(ui, Tone::Warning, w.to_string());
+                    for (w, l) in f.warnings.iter().zip(&self.problems[f.errors.len()..]) {
+                        if !code_problem(ui, w, Tone::Warning, &mut line) && problem(ui, l, Tone::Warning) {
+                            go = Some(l.clone());
+                        }
                     }
                 }
                 None => {
@@ -470,15 +468,60 @@ impl App {
         if let Some(l) = go {
             self.go_to_problem(l);
         }
+        if let Some((file, n)) = line {
+            self.go_to_line(&file, n);
+        }
         if let Some(id) = add {
             self.add_to_game(&id);
         }
     }
 }
 
+/// A problem: where it is, a link there, and what is wrong. True when the link is clicked.
+fn problem(ui: &mut Ui, l: &crate::events::Located, tone: Tone) -> bool {
+    let p = theme::palette(ui);
+    let (glyph, colour) = if tone == Tone::Error { (icons::ERROR, p.danger) } else { (icons::WARNING, p.warning) };
+    let mut clicked = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.label(theme::icon(glyph).color(colour));
+        ui.add_space(theme::space::XS);
+        // One of the whole cart has no place of its own (but may name something to show).
+        let to = if l.place.is_empty() && l.scene.is_some() { "Show it" } else { &l.place };
+        if !to.is_empty() {
+            // (A picture's file, say, has no view to go to.)
+            if l.scene.is_some() || l.file.ends_with(".json") {
+                clicked = ui.link(to).on_hover_text("Go there").clicked();
+            } else {
+                ui.colored_label(colour, to);
+            }
+            ui.colored_label(colour, ": ");
+        }
+        ui.colored_label(colour, &l.message);
+    });
+    clicked
+}
+
+/// A problem in the game's own assembly, linked to its line; false when it's elsewhere.
+fn code_problem(ui: &mut Ui, d: &gc_studio::Diag, tone: Tone, go: &mut Option<(String, usize)>) -> bool {
+    let Some((n, what)) = crate::code_ui::line_of(&d.message).filter(|_| d.file.starts_with("asm/")) else { return false };
+    let p = theme::palette(ui);
+    let (glyph, colour) = if tone == Tone::Error { (icons::ERROR, p.danger) } else { (icons::WARNING, p.warning) };
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.label(theme::icon(glyph).color(colour));
+        ui.add_space(theme::space::XS);
+        if ui.link(format!("{}, line {n}", d.file)).on_hover_text("Go there").clicked() {
+            *go = Some((d.file.clone(), n));
+        }
+        ui.colored_label(colour, format!(": {what}"));
+    });
+    true
+}
+
 /// How full each of the cart's limited spaces is, from the last build that worked: small
 /// bars, each with its figures and what it counts in its tooltip.
-fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
+fn meters(ui: &mut Ui, u: &gc_studio::Usage, open: Option<&str>, stale: bool, notice: bool) {
     let p = theme::palette(ui);
     let kib = |b: usize| format!("{:.1}", b as f64 / 1024.0);
     // The engine is most of Code in every game: the colour warns by the game's own share.
@@ -514,6 +557,23 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
             "The variables ticked \"saved\": a flag takes 1 bit, a number 16, or fewer with a range.".to_owned(),
         ),
     ];
+    // How busy a scene keeps the CPU (phase 34): the one open, or the busiest of the game.
+    if let Some(c) = u.scenes.iter().find(|c| Some(c.scene.as_str()) == open).or(u.scenes.iter().max_by_key(|c| c.cycles)) {
+        let most: Vec<String> = c.parts.iter().take(5).map(|p| format!("{}%  {}", gc_studio::cpu::percent(p.cycles), p.what)).collect();
+        meters.push((
+            "CPU",
+            (c.percent() as f32 / 100.0).min(1.0),
+            // Red from the limit, where the build warns too.
+            if c.percent() > u.cpu_limit { 1.0 } else { c.percent() as f32 / u.cpu_limit.max(1) as f32 * 0.89 },
+            format!("about {}% of each frame in {}", c.percent(), c.name),
+            format!(
+                "How long the console takes over each frame in {}, about, with the player walking and everything on the screen moving. Past about {}% the game may slow down. The most goes on:\n{}",
+                if Some(c.scene.as_str()) == open { "this scene" } else { "the game's busiest scene" },
+                u.cpu_limit,
+                most.join("\n")
+            ),
+        ));
+    }
     // The HUD's room in the engine, shown when the game has one: the fuller of its elements
     // and its bytes, in the HUD that takes the most.
     if u.hud_elements > 0 {
@@ -547,6 +607,37 @@ fn meters(ui: &mut Ui, u: &gc_studio::Usage, stale: bool, numbers: bool) {
             ),
         ));
     }
+    // Particles (phase 24), shown when the game has some: the most a scene asks for against
+    // the pool. What they take of a frame is in the CPU meter.
+    if u.particle_limit > 0 {
+        let full = share(u.particles, u.particle_limit);
+        meters.push((
+            "Particles",
+            full.min(1.0),
+            full,
+            format!("{} / {}, {} / {} emitters", u.particles, u.particle_limit, u.emitters, u.emitter_limit),
+            format!(
+                "The scene with the most particles at once: what its emitters and weather keep alive, and its biggest burst. More than {} and some don't appear. The CPU meter counts the time they take.",
+                u.particle_limit,
+            ),
+        ));
+    }
+    // The game's own assembly (phase 15), shown when it has some: its bank or its RAM,
+    // whichever is fuller.
+    if u.asm > 0 {
+        let full = share(u.asm, u.asm_limit).max(share(u.asm_ram, u.asm_ram_limit));
+        meters.push((
+            "Assembly",
+            full,
+            full,
+            format!("{} / {} bytes, {} / {} bytes of RAM", u.asm, u.asm_limit, u.asm_ram, u.asm_ram_limit),
+            "Your own assembly: its files share one 8 KiB bank, and what they keep in .data has a piece of RAM of its own.".to_owned(),
+        ));
+    }
+    // Their percentages too when there's room, so neither the hint nor the build's state is
+    // squeezed out (a game with a HUD, scenery in front, particles and assembly has ten meters), and not
+    // beside a notice, whose button they would move.
+    let numbers = !notice && ui.available_width() >= 150.0 * meters.len() as f32;
     // Right to left: the last meter first.
     for (name, full, warn, text, about) in meters.into_iter().rev() {
         let colour = if warn >= 0.9 {

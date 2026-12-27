@@ -8,7 +8,8 @@
     {
       "id": "ly_cave",
       "name": "Cave",
-      "picture": "backgrounds/cave.layers/ly_cave.png"
+      "picture": "backgrounds/cave.layers/ly_cave.png",
+      "walls": "open"
     },
     {
       "id": "ly_rock_and_ledges",

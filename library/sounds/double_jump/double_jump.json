@@ -1,0 +1,20 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_double_jump",
+  "name": "Double Jump",
+  "ticksPerRow": 1,
+  "channel": 1,
+  "instruments": {
+    "jump": {
+      "wave": [7, 7, 7, 7, 7, 7, 7, 7, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8],
+      "volume": [24]
+    },
+    "soft": {
+      "wave": [7, 7, 7, 7, 7, 7, 7, 7, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8],
+      "volume": [14]
+    }
+  },
+  "rows": ["G4 jump", "A4", "B4", "C#5", "D#5", "F5", "G5 soft", "G#5", "A5", "A#5", "B5", "C6", "off"]
+}

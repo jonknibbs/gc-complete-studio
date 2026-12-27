@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "music/sunny_meadow",
+  "name": "Sunny Meadow",
+  "about": "A bright walking tune for an overworld or a first level.",
+  "kind": "music",
+  "tags": [
+    "overworld",
+    "cheerful",
+    "loop"
+  ],
+  "credit": "Composed for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "sunny_meadow.json": "music/sunny_meadow.json"
+  }
+}

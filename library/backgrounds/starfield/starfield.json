@@ -8,7 +8,8 @@
     {
       "id": "ly_stars",
       "name": "Stars",
-      "picture": "backgrounds/starfield.layers/ly_stars.png"
+      "picture": "backgrounds/starfield.layers/ly_stars.png",
+      "walls": "open"
     },
     {
       "id": "ly_planet_and_moon",

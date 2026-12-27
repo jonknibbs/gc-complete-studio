@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sounds/hit",
+  "name": "Hit",
+  "about": "A thump that drops.",
+  "kind": "sound",
+  "tags": [
+    "weapon",
+    "enemy"
+  ],
+  "credit": "Made for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "hit.json": "sounds/hit.json"
+  }
+}

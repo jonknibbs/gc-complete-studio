@@ -1,0 +1,45 @@
+{
+  "format": "gcs-particles",
+  "version": 1,
+  "id": "fx_dust",
+  "name": "Dust",
+  "shape": {
+    "frames": [
+      {
+        "shade": 2,
+        "size": 3
+      },
+      {
+        "shade": 2,
+        "size": 2
+      },
+      {
+        "shade": 1,
+        "size": 2
+      },
+      {
+        "shade": 1,
+        "size": 1
+      }
+    ],
+    "ticks": 4
+  },
+  "burst": 5,
+  "start": {
+    "kind": "box",
+    "w": 12,
+    "h": 2,
+    "dy": -2
+  },
+  "direction": 0,
+  "spread": 8,
+  "speed": [
+    0.2,
+    0.8
+  ],
+  "drag": 4,
+  "life": [
+    10,
+    16
+  ]
+}

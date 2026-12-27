@@ -339,6 +339,7 @@ s_mv = s_mv0 - 1
 s_give = s_give0 - 1
 s_time = s_time0 - 1
 s_scr = s_scr0 - 2
+trig_msk:   .ds 2               ; trig_mask's last answer (trig_box, below)
 fr_end:
         .org $E4FE
 cur_level:  .ds 2               ; the level playing (ENGINE_LEVEL): just below vars, so a save
@@ -381,6 +382,8 @@ mn_pan:     .ds 3               ; the open menu's panel (menu.s, MN_BOX): its le
 fr_vis:     .ds FR_VIS * FR_SIZE ; the pieces the screen shows: x0, x1, y0, y1 (on the screen,
                                 ;   ends excluded), the source line and row less x0 and y0,
                                 ;   image bank, pen map, key (word)
+trig_box:   .ds 6               ; the box (box_x to box_h) trig_msk is the answer for (x $8000:
+                                ;   none in this scene yet)
 ram_end:
         .org $E100 + A_EXT
 actor_ext:  .ds ACTOR_SIZE * MAX_ACTORS ; the A_EXT fields (cleared by scene_start)
@@ -616,4 +619,79 @@ lk_out:     .ds LK_PK           ; the packet being queued
 lk_rx:      .ds LK_BUF
 lk_tx:      .ds LK_BUF
 lk_end:
+        .endif
+
+; Particles (phase 24, particles.s; docs/engine.md, Particles): in a game built with
+; PARTICLES only, in the first 384 bytes of the RAM left to the game (F400-F57F), cleared at
+; boot and at each scene's start. A record (P_SIZE bytes) a particle; P_LIFE 0 is a free one,
+; whose rectangles may still wait to be restored.
+PA_MAX = 16                     ; particles at once
+P_LIFE = 0                      ; ticks left (0: free)
+P_FX = 1                        ; its effect
+P_XH = 2                        ; world x: pixel (word), then its fraction
+P_XL = 3
+P_XF = 4
+P_YH = 5                        ; world y, the same
+P_YL = 6
+P_YF = 7
+P_VX = 8                        ; speed across, 8.8 pixels a tick, signed (word)
+P_VY = 10                       ; speed down
+P_FRAME = 12                    ; the effect's frame showing
+P_FT = 13                       ; ticks left on it
+P_R0 = 14                       ; the rectangle drawn on page 0: x, y, then w << 4 | h (0: none)
+P_R1 = 17                       ; on page 1
+P_SIZE = 20
+PA_SEED = $ACE1                 ; pa_rng at each scene's start
+; An emitter (EM_SIZE bytes), started by a script or a scene's weather: a burst of its effect
+; every PE_EVERY ticks, until its bursts run out, a script stops it or its actor is gone.
+EM_MAX = 4                      ; emitters at once
+LAND_AIR = 8                    ; ticks in the air that make coming down a landing (pa_lands)
+EM_FX = 0                       ; its effect + 1 (0: free)
+EM_ACT = 1                      ; the actor it follows (its address, a word; 0: none)
+EM_X = 3                        ; where it is in the world, or from its actor's place (word)
+EM_Y = 5
+EM_T = 7                        ; ticks to its next burst
+EM_LEFT = 8                     ; bursts left (word, 0: for ever)
+EM_SIZE = 10
+        .if PARTICLES
+        .org $F400
+pa_ram:
+pa_pool:    .ds P_SIZE * PA_MAX
+pa_rng:     .ds 2               ; the particles' own random generator (as rng; not the game's)
+pa_alive:   .ds 1               ; particles alive (engine.particles)
+pa_drop:    .ds 2               ; particles dropped with the pool full, since power-on
+pa_x:       .ds 2               ; pa_burst: where, in the world
+pa_y:       .ds 2
+pa_n:       .ds 1               ;   particles left to make
+pa_fxn:     .ds 1               ;   the effect
+pa_t:       .ds 1               ; pa_burst: a value being made
+pa_dr:      .ds 6               ; pa_draw: x, y, w, h on the screen, the source's x and y;
+                                ;   pa_emit: the actor to follow (word)
+pa_held:    .ds 1               ; pa_tick: not 0 while the game is paused or the text box open
+pa_em:      .ds EM_SIZE * EM_MAX
+pa_land:    .ds 1               ; a platformer scene's landing: the effect + 1 (0: none)
+pa_air:     .ds 1               ;   ticks the player has been in the air (255 at most)
+pa_end:
+        .endif
+
+; The game's own assembly (phase 15, user.s): in a game built with ASM only, what is left of
+; the RAM the engine leaves alone (F400-F7FF): its own few bytes, then the game's, cleared by
+; ua_boot. Particles have F400-F57F, link play F600-F7FF.
+        .if LINK
+UA_TOP = $F600
+        .else
+UA_TOP = $F800
+        .endif
+        .if ASM
+        .if PARTICLES
+        .org $F580
+        .else
+        .org $F400
+        .endif
+ua_ram:
+ua_fn:      .ds 2               ; op_asm: the routine to call
+ua_n:       .ds 1               ;   and the arguments still to pop
+            .ds 1
+ua_args:    .ds 16              ; its arguments (words; ARG0-ARG7 in user.s)
+ua_game:                        ; from here, the game's
         .endif

@@ -119,7 +119,20 @@ impl Laid {
     }
 }
 
-fn lay(ch: usize, staff: Staff, m: &Meter, key: i32) -> Laid {
+/// A drum's place on the noise line, in half-spaces above the stave's bottom (the line is 4):
+/// drum `k` of `n`, the lowest first, spread evenly about the line however many there are.
+pub fn drum_place(k: usize, n: usize) -> i32 {
+    match n {
+        0 | 1 => 4,
+        2 => [2, 6][k.min(1)],
+        4 => [0, 2, 4, 6][k.min(3)],
+        _ => 4 + 2 * k as i32 - (n as i32 - 1),
+    }
+}
+
+/// `extra`: on the noise line, an instrument given a place though no note plays it yet (the
+/// drum chosen, to click in), and the note it would play.
+fn lay(ch: usize, staff: Staff, m: &Meter, key: i32, extra: Option<(String, u8)>) -> Laid {
     let mut accidentals = vec![None; staff.syms.len()];
     // What each white-key step was last written as in the bar (at first, the key's).
     let mut in_bar: std::collections::HashMap<i32, i32> = Default::default();
@@ -172,21 +185,21 @@ fn lay(ch: usize, staff: Staff, m: &Meter, key: i32) -> Laid {
             drums.push((n.inst.clone(), of.iter().sum::<f32>() / of.len() as f32));
         }
     }
+    if let Some((i, note)) = extra.filter(|_| staff.clef == Clef::Percussion)
+        && !drums.iter().any(|d| d.0.as_deref() == Some(i.as_str()))
+    {
+        drums.push((Some(i), note as f32));
+    }
     drums.sort_by(|a, b| a.1.total_cmp(&b.1));
-    let at: &[i32] = match drums.len() {
-        1 => &[4],
-        2 => &[2, 6],
-        3 => &[2, 4, 6],
-        _ => &[0, 2, 4, 6, 8],
-    };
-    let drums = drums.into_iter().enumerate().map(|(k, (i, mean))| (i, at[k % at.len()], mean.round() as u8)).collect();
+    let n = drums.len();
+    let drums = drums.into_iter().enumerate().map(|(k, (i, mean))| (i, drum_place(k, n), mean.round() as u8)).collect();
     Laid { ch, staff, accidentals, beams, drums, key }
 }
 
 /// The colour for each instrument of the file, in name order.
 fn instrument_colour(v: &Value, inst: Option<&str>) -> Color32 {
-    let mut names: Vec<&String> = v["instruments"].as_object().map(|o| o.keys().collect()).unwrap_or_default();
-    names.sort();
+    // In the file's order, so adding an instrument doesn't recolour the others.
+    let names: Vec<&String> = v["instruments"].as_object().map(|o| o.keys().collect()).unwrap_or_default();
     let k = inst.and_then(|i| names.iter().position(|n| n.as_str() == i)).unwrap_or(0);
     INSTRUMENT_COLOURS[k % INSTRUMENT_COLOURS.len()]
 }
@@ -372,6 +385,11 @@ fn apply(act: Act, h: &mut History, st: &mut MusicUi, id: &str, v: &Value, laid:
         }
     };
     match act {
+        // On Noise a letter writes the drum chosen (a note there is a sound, not a pitch).
+        Act::Letter(_) if l.staff.clef == Clef::Percussion => {
+            let midi = l.drums.iter().find(|d| d.0 == inst).map(|d| d.2).or(inst.as_deref().and_then(music::drum).map(|d| d.note)).unwrap_or(60);
+            write(h, st, midi, inst, true);
+        }
         Act::Letter(c) => {
             // The octave nearest the note before, or the middle of the stave.
             let near = l.staff.notes.iter().rev().find(|n| n.start < row).map_or(
@@ -600,7 +618,12 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
         st.value.dotted = false;
     }
     // How to use it: in the status bar while the pointer is on the score; a short line here.
-    ui.weak(if st.writing { "Writing at the cursor: Esc stops." } else { "Click the score, then N to write notes." });
+    let on_noise = is_music && st.cursor.0 == 2;
+    ui.weak(if st.writing && on_noise {
+        "Writing drums: click at a drum's height, or press a letter for the drum chosen in Instruments. Esc stops."
+    } else if st.writing {
+        "Writing at the cursor: Esc stops."
+    } else { "Write notes (N) to write here; click a note to select it." });
     let help = if st.writing && st.kb_piano {
         "Writing: the keyboard plays the piano, and each key is written at the cursor (A is C; Z and X an octave). 1-5 the length, . dotted, 0 a rest, Up and Down a semitone (Ctrl an octave), Alt+Up and Alt+Down the stave above or below, Ctrl+D the bar twice. Esc stops."
     } else if st.writing {
@@ -617,7 +640,14 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
         .enumerate()
         .map(|(c, rows)| {
             let ch = if is_music { c } else { effect_ch.min(2) };
-            lay(ch, score::staff(rows, &m, ch == 2), &m, key_sig)
+            let staff = score::staff(rows, &m, ch == 2);
+            // On Noise, the instrument chosen has a place to click if it's a drum preset, or
+            // if nothing is written there yet.
+            let extra = st.inst.clone().filter(|i| ch == 2 && (music::drum(i).is_some() || staff.notes.is_empty())).map(|i| {
+                let note = music::drum(&i).map_or(60, |d| d.note);
+                (i, note)
+            });
+            lay(ch, staff, &m, key_sig, extra)
         })
         .collect();
     if laid.is_empty() {
@@ -718,6 +748,7 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
         };
 
         // The keyboard, while the score has it; writing, it keeps it unless a field is typed in.
+        st.score_id = Some(resp.id);
         let typing = ui.ctx().egui_wants_keyboard_input() && !resp.has_focus();
         if std::mem::take(&mut st.focus_score) || resp.clicked() || (st.writing && !typing && !resp.has_focus()) {
             resp.request_focus();
@@ -966,8 +997,9 @@ pub fn view(ui: &mut Ui, h: &mut History, st: &mut MusicUi, id: &str, v: &Value,
             let mut seen: Vec<&str> = vec![];
             let mut named: Vec<&str> = l.staff.notes.iter().filter_map(|n| n.inst.as_deref()).collect();
             if perc {
-                // Drums from the top of the line down, as they sit on it.
-                named.sort_by_key(|i| -l.drums.iter().find(|d| d.0.as_deref() == Some(*i)).map_or(4, |d| d.1));
+                // Drums from the top of the line down, as they sit on it (the one chosen too,
+                // before it has a note).
+                named = l.drums.iter().rev().filter_map(|d| d.0.as_deref()).collect();
             }
             for i in named {
                 if !seen.contains(&i) {

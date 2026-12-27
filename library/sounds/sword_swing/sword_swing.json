@@ -1,0 +1,24 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_sword_swing",
+  "name": "Sword Swing",
+  "ticksPerRow": 1,
+  "channel": 2,
+  "instruments": {
+    "soft": {
+      "volume": [10]
+    },
+    "mid": {
+      "volume": [18]
+    },
+    "loud": {
+      "volume": [24]
+    },
+    "tail": {
+      "volume": [14, 8, 3, 0]
+    }
+  },
+  "rows": ["C4 soft", "D#4", "F#4", "A4", "C5 mid", "D#5", "F#5", "A5 loud", "C6", "C6 tail", "-", "-", "off"]
+}

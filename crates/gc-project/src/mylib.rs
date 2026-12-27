@@ -23,6 +23,7 @@ fn kind_of(folder: &str) -> Option<&'static str> {
     match folder {
         "sprites" => Some("sprite"),
         "backgrounds" => Some("background"),
+        "particles" => Some("particles"),
         "music" => Some("music"),
         "sounds" => Some("sound"),
         "scripts" => Some("script"),
@@ -195,7 +196,7 @@ impl Saving {
     /// Whether a picture's or sound's copy `v` is as My library's `local` (file `lib`) has
     /// it, its id, name and paths aside.
     fn unchanged(&self, v: &Value, local: &str, lib: &Value) -> bool {
-        if !v["animations"].is_object() && v["source"].is_null() && v["sample"].is_null() && v["format"] != "gcs-music" && v["format"] != "gcs-sound" {
+        if !v["animations"].is_object() && v["source"].is_null() && v["sample"].is_null() && v["format"] != "gcs-music" && v["format"] != "gcs-sound" && v["format"] != "gcs-particles" {
             return false; // scripts are saved again
         }
         let strip = |x: &Value| {
@@ -227,7 +228,7 @@ impl Saving {
     fn save(&mut self, id: &str) -> Result<String, String> {
         let p = self.p.clone();
         let item = shelf::item(&p, id).ok_or("It isn't in the game's files.")?;
-        let kind = kind_of(item.folder).ok_or("Only sprites, backgrounds, music, sound effects, scripts and scenes are saved to My library.")?;
+        let kind = kind_of(item.folder).ok_or("Only sprites, backgrounds, particle effects, music, sound effects, scripts and scenes are saved to My library.")?;
         let v = p.read_json(&item.path).ok_or("Its file can't be read.")?;
         if crate::areas::is_area(&v) {
             return Err("An animated area is saved with its background.".into());

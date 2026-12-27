@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sounds/jump",
+  "name": "Jump",
+  "about": "A quick slide up.",
+  "kind": "sound",
+  "tags": [
+    "player",
+    "platformer"
+  ],
+  "credit": "Made for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "jump.json": "sounds/jump.json"
+  }
+}

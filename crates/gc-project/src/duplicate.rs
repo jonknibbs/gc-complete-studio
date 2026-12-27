@@ -136,6 +136,21 @@ pub fn prop_ids(v: &Value) -> Vec<String> {
     v["props"].as_array().into_iter().flatten().filter_map(|x| x["id"].as_str().map(str::to_owned)).collect()
 }
 
+/// A copy of particle effect `id`, with a sheet of its own if it has one.
+pub fn effect(p: &Project, id: &str) -> Result<(Project, String), String> {
+    let a = crate::particles::find(p, id).ok_or("It's gone.")?;
+    let taken: Vec<String> = crate::particles::all(p).iter().map(|a| a.name().to_owned()).collect();
+    let name = copy_name(a.name(), &taken);
+    if a.v["source"].is_string() {
+        return copy_picture(p, Kind::Particles, &a, &name, |_| {});
+    }
+    let new = Fresh::new(p).like(id);
+    let mut v = a.v.clone();
+    v["id"] = new.clone().into();
+    v["name"] = name.clone().into();
+    Ok((p.with_json(&crate::music::file_for(p, "particles", &name), &v), new))
+}
+
 /// A copy of scene `id`, right of the others in the world view. Returns the copy's id.
 pub fn scene(p: &Project, id: &str) -> Result<(Project, String), String> {
     let s = model::scene_by_id(p, id).ok_or("It's gone.")?;
@@ -268,7 +283,7 @@ pub fn picture(p: &Project, kind: Kind, id: &str) -> Result<(Project, String), S
 fn copy_picture(p: &Project, kind: Kind, a: &assets::Asset, name: &str, f: impl FnOnce(&mut Value)) -> Result<(Project, String), String> {
     let new = Fresh::new(p).like(a.id());
     let data = p.files.get(a.source()).ok_or("Its picture is missing.")?.to_vec();
-    let dir = a.source().rsplit_once('/').map_or(if kind == Kind::Sprite { "sprites" } else { "backgrounds" }, |(d, _)| d);
+    let dir = a.source().rsplit_once('/').map_or(match kind { Kind::Sprite => "sprites", Kind::Background => "backgrounds", Kind::Particles => "particles" }, |(d, _)| d);
     let (src, path) = assets::free_paths(p, dir, &assets::stem_of(name), &assets::extension(a.source()));
     let mut copy = a.v.clone();
     copy["id"] = new.clone().into();

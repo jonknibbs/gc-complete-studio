@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_alarm",
+  "name": "Alarm",
+  "ticksPerRow": 6,
+  "channel": 1,
+  "instruments": {
+    "alarm": {
+      "wave": [7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8],
+      "volume": [24, 24, 24, 24, 22, 20]
+    }
+  },
+  "rows": ["A5 alarm", "E5", "A5", "E5", "A5", "E5", "off"]
+}

@@ -93,6 +93,8 @@ pub const EYE_SLASH: &str = "\u{E224}";
 pub const STACK: &str = "\u{E466}"; // Show depth
 pub const LOCK_OPEN: &str = "\u{E306}";
 pub const BOUNDING_BOX: &str = "\u{E6CE}";
+/// Particle effects.
+pub const PARTICLES: &str = SPARKLE;
 pub const SPARKLE: &str = "\u{E6A2}";
 pub const GRIP: &str = "\u{EAE2}"; // dots six vertical: drag to reorder
 pub const DOTS_VERTICAL: &str = "\u{E208}";
