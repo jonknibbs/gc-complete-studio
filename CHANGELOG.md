@@ -3,6 +3,62 @@
 The editor's Help, What's new shows the section for its version, once after an update. Each
 version is a `## VERSION (date)` heading; keep the newest first.
 
+## Unreleased
+
+### Particles
+- Sparks, smoke, dust and weather, drawn by the console without using up actors: a burst, an
+  emitter that keeps going (and follows an actor), and weather over a whole scene.
+- Twelve effects in the library: Spark, Hit, Explosion, Dust, Smoke, Fire, Sparkle, Splash,
+  Confetti, Rain, Snow and Falling leaves.
+- The Particles editor shows an effect as the console will draw it, over a scene of yours,
+  while you change it. Its frames are drawn in the pixel editor or imported.
+- Coins sparkle, beaten enemies leave a puff of dust, and a platformer's hero can land in one.
+- The Particles meter and the build say when a scene has more than the console can show, and
+  the CPU meter counts the time they take.
+- A tutorial, "Sparks and smoke".
+
+### Guessing the walls
+- Guess the walls, in the Walls tool, works out a scene's walls from its picture and shows
+  them over it. Click the cells it got wrong, then Apply. It finds thin platforms and ladders
+  in platformers, and leaves doors open.
+- A background's layers can say Walls or Not walls to help it, and walls can be kept with a
+  background, for the next scene that uses it.
+- AI agents can do it too, with `guess-walls`.
+
+### Speed
+- Every game runs lighter: about 3% of each frame less, and a little less for each actor.
+- The CPU meter says how busy a scene keeps the console, and the scene's settings list what
+  takes the time. The build warns when a scene may slow down, and names what to cut.
+
+### Your own assembly
+- A game can have routines of its own in assembly. Code, in the list on the left, has their
+  files, with colours, line numbers, what each line costs, F12 to go to a definition and
+  Shift+F12 to find uses. Files saved in another editor come back.
+- The event Call routine calls one from a script, with up to eight numbers, and keeps what it
+  gives back. Game settings and each scene can name routines the engine calls every tick, as a
+  scene starts and as it ends.
+- Play stops at a line you mark, shows the registers and steps a line at a time.
+- A tutorial, "Your own assembly", and its game, `examples/echo`.
+- `gcs asm` says how full each bank is, an overflow names the bank, and errors give the file
+  and line they are in.
+
+### Music and sound
+- Fifteen tunes and 28 sound effects in the library, to hear and add from the Library view or
+  as you make a new tune or sound.
+- Sixteen ready-made instruments for the tone channels, from piano to accordion, and drum
+  presets for the noise channel.
+- A friendlier Music view: Space plays and stops, the tempo is in beats a minute, the bar and
+  the time show as it plays, and clicking a channel's name chooses it.
+- Record takes the piano's keys held with the mouse, and the computer's keys.
+
+### Problems
+- The problems list calls everything by its name: `actor "Old man" is off the scene`, not
+  "actor 3". That goes for sprites, props, triggers, variables, scripts and settings, and for
+  warnings as well as errors.
+- Each problem and warning links to where it is: the thing itself selected in its scene, or
+  the sprite, sound, script or settings it's about.
+- Opening a sprite with a frame outside its picture no longer stops the editor.
+
 ## 0.5.0 (2026-12-24)
 
 Games for two players, characters that notice the player, sword fights, a much bigger

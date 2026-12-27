@@ -25,6 +25,13 @@
       "minItems": 1,
       "maxItems": 32,
       "items": { "$ref": "#/$defs/layer" }
+    },
+    "walls": {
+      "description": "Walls kept with the background (phase 31), a row of cells per 8 pixels as a scene's `collision` writes them, as many as the picture has: a scene that starts using the background and has no walls yet begins with these. One-way and ladder cells only go to platformers. Only the editor reads it: a scene has its own walls.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 255,
+      "items": { "type": "string", "pattern": "^[.#H-]+$", "maxLength": 255 }
     }
   },
   "required": ["format", "version", "id", "name", "source"],
@@ -41,6 +48,10 @@
         "front": {
           "description": "Stands in front of characters (phase 30): in a top-down or point-and-click scene each part of it (each patch of pixels touching, or each stamp) is drawn over the actors whose feet are above its bottom, as a tree is over someone walking behind it; in other scenes over every actor. `always`: over every actor in any scene (a ceiling, a frame). Its pixels stay in the flattened picture.",
           "oneOf": [{ "type": "boolean" }, { "const": "always" }]
+        },
+        "walls": {
+          "description": "What the layer says when a scene's walls are guessed from the picture (phase 31): what's drawn on it is `solid`, or `open` (walked over). Without it its pixels are looked at like the rest of the picture. Only the editor reads it.",
+          "enum": ["solid", "open"]
         },
         "pieces": {
           "description": "With `front`, on a picture layer: its parts' own foot lines (the scene's y where each meets the ground), each part named by its top-left. A part not listed has its bottom.",

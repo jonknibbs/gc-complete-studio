@@ -99,6 +99,9 @@ fn platformer(p: &Project) -> Project {
         s["actors"][&slime]["stompable"] = true.into();
         s["actors"][&slime]["scripts"]["stomped"] = stomped;
     });
+    // Dust as the hero lands.
+    let (q, dust) = crate::particles::library_effect(&q, template::LANDING).unwrap_or_else(|e| panic!("{e}"));
+    let q = crate::particles::set_of_scene(&q, &sc, "landing", Some(&dust));
     template::add_coin(&q, &sc, 56, 50)
 }
 

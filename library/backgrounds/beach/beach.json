@@ -8,7 +8,8 @@
     {
       "id": "ly_sand",
       "name": "Sand",
-      "picture": "backgrounds/beach.layers/ly_sand.png"
+      "picture": "backgrounds/beach.layers/ly_sand.png",
+      "walls": "open"
     },
     {
       "id": "ly_sea_and_pier",

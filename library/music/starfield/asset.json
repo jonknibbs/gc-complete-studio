@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "music/starfield",
+  "name": "Starfield",
+  "about": "Rolling arpeggios for a space shooter or a night sky.",
+  "kind": "music",
+  "tags": [
+    "space",
+    "shooter",
+    "loop"
+  ],
+  "credit": "Composed for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "starfield.json": "music/starfield.json"
+  }
+}

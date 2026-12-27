@@ -148,6 +148,16 @@ they link: in Play two, it's the one that starts waiting first. The tutorial
 Sample effects are silent while the link is open: the link port's clock is the one samples
 use. Music plays.
 
+## Particles
+
+Sparks, smoke, dust and weather: see [Particles](particles.md).
+
+| Event | What it does |
+|---|---|
+| Particles burst | One burst of an effect: **on an actor** (at its middle), **at a place** (an x and y), or **where the stylus touches**. The script goes on at once |
+| Start emitter | Keeps bursting an effect at a place, or on an actor, following it, until Stop emitter, until the actor is removed, or until its bursts are done. 4 can run at once, the scene's weather among them |
+| Stop emitter | Stops the emitters of one effect, or of every effect; with **Only those on an actor**, just that actor's. Particles already out finish |
+
 ## Sound
 
 | Event | What it does |
@@ -176,4 +186,5 @@ See [Saving and passwords](saving.md).
 | Event | What it does |
 |---|---|
 | Comment | A note to yourself. It does nothing in the game |
+| Call routine | Calls a routine of the game's own assembly, passes it up to eight numbers, and can keep the one it gives back. See [Your own assembly](../programmers/your-own-assembly.md) |
 | VM bytecode | Bytes put into the script as they are, for engine work. See [Under the hood](../programmers/under-the-hood.md) |

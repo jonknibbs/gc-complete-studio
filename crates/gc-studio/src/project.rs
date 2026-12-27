@@ -307,6 +307,12 @@ pub struct Project {
     pub shelf: Vec<String>,
     /// The game's HUD (`hud`), which every scene of its types shows unless it has its own.
     pub hud: Option<crate::hud::Hud>,
+    /// The particle effects (`particles/`), in the engine's order.
+    pub particles: Vec<crate::particles::Effect>,
+    /// The percentage of a frame past which a scene is warned about (`cpuLimit`; cpu.rs).
+    pub cpu_limit: usize,
+    /// The game's own routines the engine calls in every scene (`assembly`; asm.rs).
+    pub assembly: crate::asm::Hooks,
 }
 
 pub struct Scene {
@@ -327,6 +333,10 @@ pub struct Scene {
     pub init: Option<Script>,
     /// `showName`: printing the scene's name as it starts, before `init` (a text.print).
     pub show_name: Option<Script>,
+    /// `weather`: the particle effect an emitter makes from the scene's start.
+    pub weather: Option<String>,
+    /// `landing`: the particle effect a platformer's player makes at their feet on landing.
+    pub landing: Option<String>,
     pub update: Option<Script>,
     pub kind: SceneKind,
     pub touch_regions: Vec<TouchRegion>,
@@ -345,6 +355,23 @@ pub struct Scene {
     pub collectables: Vec<Placed>,
     /// Its `hud`: the game's, none or its own.
     pub hud: crate::hud::SceneHud,
+    /// The game's own routines the engine calls in this scene (`assembly`; asm.rs).
+    pub assembly: crate::asm::Hooks,
+}
+
+impl Scene {
+    /// Its scripts: its own, its actors', triggers' and touch regions'.
+    pub fn scripts(&self) -> Vec<&Script> {
+        let mut v: Vec<&Script> = self.init.iter().chain(&self.update).chain(&self.touch).chain(&self.release).chain(&self.player_hit).collect();
+        for a in &self.actors {
+            v.extend(a.init.iter().chain(&a.interact).chain(&a.update).chain(&a.anim_end).chain(&a.hit).chain(&a.stomped).chain(&a.on_notice));
+        }
+        for t in &self.triggers {
+            v.extend(t.enter.iter().chain(&t.leave));
+        }
+        v.extend(self.touch_regions.iter().flat_map(|t| t.tap.iter().chain(&t.release)));
+        v
+    }
 }
 
 /// Collision groups (engine/ram.s, GROUP_*): bits of an actor's group and hit-by mask.
@@ -1106,7 +1133,7 @@ pub fn import(n: &N) -> Result<Import, String> {
     Ok(out)
 }
 
-fn rect(n: &N) -> Result<(i32, i32, i32, i32), String> {
+pub(crate) fn rect(n: &N) -> Result<(i32, i32, i32, i32), String> {
     Ok((
         n.req("x")?.int_in(-32768, 32767)? as i32,
         n.req("y")?.int_in(-32768, 32767)? as i32,
@@ -1247,6 +1274,16 @@ pub fn load(files: &dyn Files, r: &mut Report) -> Option<Project> {
                 Ok(s) => project.sounds.push(s),
                 Err(e) => r.error(&path, e),
             }
+        }
+    }
+    for path in json_files(files, "particles") {
+        let Some(v) = read_json(files, &path, r) else { continue };
+        if on_shelf(&project.shelf, &v) {
+            continue;
+        }
+        match crate::particles::load(&path, &N::root(&v)) {
+            Ok(e) => project.particles.push(e),
+            Err(e) => r.error(&path, e),
         }
     }
     for path in json_files(files, "sprites") {
@@ -1577,6 +1614,9 @@ fn load_project(n: &N) -> Result<Project, String> {
             None => vec![],
         },
         hud: n.get("hud").map(|h| crate::hud::parse(&h, true)).transpose()?,
+        particles: vec![],
+        cpu_limit: n.opt_int_in("cpuLimit", 20, 200)?.map_or(crate::cpu::LIMIT_PERCENT, |v| v as usize),
+        assembly: hooks(n)?,
     })
 }
 
@@ -1792,6 +1832,8 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
         areas,
         init: slot("init"),
         show_name,
+        weather: n.opt_str("weather")?.map(str::to_owned),
+        landing: n.opt_str("landing")?.map(str::to_owned),
         update: slot("update"),
         kind,
         touch_regions,
@@ -1811,7 +1853,21 @@ fn load_scene(file: &str, n: &N, r: &mut Report) -> Result<Scene, String> {
                 .collect::<Result<_, String>>()?,
         },
         hud: crate::hud::scene(n)?,
+        assembly: hooks(n)?,
     })
+}
+
+/// `assembly`: the routines of the game's own the engine calls (asm.rs, HOOKS).
+fn hooks(n: &N) -> Result<crate::asm::Hooks, String> {
+    let mut out = crate::asm::Hooks::default();
+    let Some(a) = n.get("assembly") else { return Ok(out) };
+    for (k, v) in a.obj()? {
+        match crate::asm::HOOKS.iter().position(|(h, _)| *h == k) {
+            Some(i) => out[i] = Some(v.str()?.to_owned()).filter(|s| !s.is_empty()),
+            None => return Err(v.err(format!("unknown hook \"{k}\""))),
+        }
+    }
+    Ok(out)
 }
 
 fn load_sprite(file: &str, n: &N) -> Result<Sprite, String> {

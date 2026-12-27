@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "particles/hit",
+  "name": "Hit",
+  "kind": "particles",
+  "tags": [
+    "top-down",
+    "platformer",
+    "shmup"
+  ],
+  "credit": "Drawn for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "hit.json": "particles/hit.json"
+  }
+}

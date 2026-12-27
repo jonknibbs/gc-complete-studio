@@ -8,7 +8,8 @@
     {
       "id": "ly_sand",
       "name": "Sand",
-      "picture": "backgrounds/desert_oasis.layers/ly_sand.png"
+      "picture": "backgrounds/desert_oasis.layers/ly_sand.png",
+      "walls": "open"
     },
     {
       "id": "ly_pool_and_path",

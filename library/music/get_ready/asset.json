@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "music/get_ready",
+  "name": "Get Ready",
+  "about": "A short bright call for the start of a level or a round. Plays once.",
+  "kind": "music",
+  "tags": [
+    "jingle",
+    "start"
+  ],
+  "credit": "Composed for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "get_ready.json": "music/get_ready.json"
+  }
+}

@@ -293,13 +293,14 @@ as two reloads if the thread looks between them.
 
 ## As built: the commands (milestone 2, 2026-12-23)
 
-The operations are `gc_project::ops`, a table of 25: `add-scene` (bare, on a background, or
+The operations are `gc_project::ops`, a table of 26: `add-scene` (bare, on a background, or
 from a library scene template), `set-scene`, `remove-scene`, `add-actor`, `set-actor`,
 `remove-actor`, `add-trigger`, `remove-trigger`, `add-door` (over a free opening in a wall,
 with a door back, each arrival worked out beside the other door), `add-kit` (the editor's
 kits, refused where the editor greys them), `set-script`, `add-event`, `add-script`,
 `add-variable`, `add-from-library`, `add-to-game`, `take-out-of-game`, `add-hud-element`,
-`paint-walls`, `set-walls`, `import-sprite`, `import-background`, `add-prop`, `set-start` and
+`paint-walls`, `set-walls`, `guess-walls` (phase 31; it answers with the rows, to check and
+fix), `import-sprite`, `import-background`, `add-prop`, `set-start` and
 `set-player`. `gcs project ops` prints each one with its arguments' JSON schema, the one
 MCP's tool list will give. Each operation runs through `History::apply`, as an editor step
 does.

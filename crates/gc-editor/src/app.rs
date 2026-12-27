@@ -37,7 +37,7 @@ mod sidebar;
 mod updates;
 pub use shell::ICON_PNG;
 mod work;
-use panels::live_watch;
+use panels::{live_watch, stopped_at};
 
 #[derive(Clone, PartialEq, Eq)]
 enum View {
@@ -48,6 +48,8 @@ enum View {
     Library,
     /// The game's HUD (None), or a scene's own (phase 27).
     Hud(Option<String>),
+    /// A particle effect (`particles_ui.rs`).
+    Particles(String),
     Scene(String),
     /// A custom script, by id.
     Script(String),
@@ -55,6 +57,8 @@ enum View {
     Background(String),
     /// Music or a sound effect, by id.
     Music(String),
+    /// A file of the game's own assembly, by path (phase 15).
+    Code(String),
 }
 
 /// The New sprite dialog's choices.
@@ -81,8 +85,12 @@ enum Dialog {
     /// Its name, picture, what it starts as, and (a title card) whether the game starts there.
     NewScene(String, Option<String>, template::Card, bool),
     NewScript(String),
+    /// A file of the game's own assembly.
+    NewCode(String),
     /// New music (true) or a new sound effect (false), its name, and (an effect) the preset.
     NewSound(bool, String, usize),
+    /// A new particle effect: its name.
+    NewEffect(String),
     /// Importing a MIDI file: the tracks for each channel, and what changes.
     ImportMidi(Box<MidiImport>),
     /// A new background: its name, its size in screens across and down, and its shade.
@@ -204,10 +212,14 @@ pub struct App {
     scene_ui: Option<SceneUi>,
     sprite_ui: Option<SpriteUi>,
     hud_ui: Option<crate::hud_ui::HudUi>,
+    particles_ui: Option<crate::particles_ui::ParticlesUi>,
     background_ui: Option<BackgroundUi>,
     music_ui: Option<MusicUi>,
     world_ui: WorldUi,
     scripts: ScriptUi,
+    code_ui: Option<crate::code_ui::CodeUi>,
+    /// The lines of the game's own assembly Play stops at (kept while the window is open).
+    breaks: crate::code_ui::Breaks,
     library_ui: crate::library_ui::LibraryUi,
     /// The fonts and styles set up (once, on the first frame).
     styled: bool,
@@ -220,6 +232,8 @@ pub struct App {
     /// The start screen's pictures of recent games (their start scene), made once each.
     thumbs: std::collections::HashMap<PathBuf, Option<egui::TextureHandle>>,
     build: Option<Result<gc_studio::Build, gc_studio::Failed>>,
+    /// Its errors, then its warnings, said for people.
+    problems: Vec<crate::events::Located>,
     /// The project `build` was made from.
     built: Option<Project>,
     /// The last good build's usage, for the budget bar.
@@ -345,10 +359,13 @@ impl App {
             scene_ui: None,
             sprite_ui: None,
             hud_ui: None,
+            particles_ui: None,
             background_ui: None,
             music_ui: None,
             world_ui: WorldUi::default(),
             scripts: ScriptUi::default(),
+            code_ui: None,
+            breaks: Default::default(),
             library_ui: Default::default(),
             styled: false,
             look: (crate::theme::Choice::Dark, 1.0),
@@ -356,6 +373,7 @@ impl App {
             preferences: false,
             thumbs: Default::default(),
             build: None,
+            problems: vec![],
             built: None,
             usage: None,
             seen: None,
@@ -442,12 +460,14 @@ impl App {
             View::Hud(Some(id)) => format!("hud:{id}"),
             View::Scene(id) => format!("scene:{id}"),
             View::Script(id) => format!("script:{id}"),
+            View::Particles(id) => format!("particles:{id}"),
             View::Sprite(id) => format!("sprite:{id}"),
             View::Background(id) => format!("background:{id}"),
             View::Music(id) => match music::find(self.project(), id) {
                 Some(s) if !s.is_music() => format!("sound:{id}"),
                 _ => format!("music:{id}"),
             },
+            View::Code(path) => format!("code:{path}"),
         }
     }
 
@@ -529,6 +549,16 @@ impl App {
         let dt = ui.input(|i| i.stable_dt) as f64;
         self.audition.fill(self.audio.as_ref().and_then(|a| a.as_ref().ok()), dt);
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(10));
+    }
+
+    /// The dialogs; one that closes (cancelled, or a tune picked from it) takes with it the
+    /// library tune being heard from its cards.
+    fn dialogs_and_auditions(&mut self, ui: &mut Ui) {
+        let open = self.dialog.is_some();
+        self.dialogs(ui);
+        if open && self.dialog.is_none() && self.preview.as_ref().is_some_and(|pv| crate::library::asset(&pv.id).is_some()) {
+            self.stop_preview();
+        }
     }
 
     pub fn stop_preview(&mut self) {
@@ -656,6 +686,7 @@ impl App {
                     self.go(match kind {
                         Kind::Sprite => View::Sprite(id),
                         Kind::Background => View::Background(id),
+                        Kind::Particles => View::Particles(id),
                     });
                 }
             }
@@ -687,6 +718,7 @@ impl App {
                 self.go(match kind {
                     Kind::Sprite => View::Sprite(id),
                     Kind::Background => View::Background(id),
+                    Kind::Particles => View::Particles(id),
                 });
             }
             Err(e) => self.say_error(format!("Couldn't import {file}: {e}")),
@@ -695,7 +727,8 @@ impl App {
 
     fn pick_import(&mut self, kind: Kind) {
         let (title, exts): (&str, &[&str]) = match kind {
-            Kind::Sprite => ("Import a sprite (PNG or Aseprite)", &["png", "aseprite", "ase"]),
+            // (A particle effect takes its sheet in its own view.)
+            Kind::Sprite | Kind::Particles => ("Import a sprite (PNG or Aseprite)", &["png", "aseprite", "ase"]),
             Kind::Background => ("Import a background (a PNG or JPEG)", &["png", "jpg", "jpeg"]),
         };
         match assets_ui::pick_file(title, exts) {
@@ -706,6 +739,10 @@ impl App {
     }
 
     /// The HUD view's state (tests).
+    pub fn particles_ui(&self) -> Option<&crate::particles_ui::ParticlesUi> {
+        self.particles_ui.as_ref()
+    }
+
     pub fn hud_ui(&self) -> Option<&crate::hud_ui::HudUi> {
         self.hud_ui.as_ref()
     }
@@ -791,6 +828,7 @@ impl App {
         self.console = None;
         self.stop_preview();
         self.build = None;
+        self.problems.clear();
         self.built = None;
         self.usage = None;
         self.building = None;
@@ -1167,6 +1205,8 @@ impl App {
                     c.watch = watch_list(&b.map, p);
                     c.playing = crate::play::playing(&b.map);
                     c.trace = crate::play::trace(&b.map);
+                    c.code = crate::play::Code::of(b);
+                    c.set_breaks(self.breaks.iter().cloned());
                 }
                 self.console = Some(c);
             }
@@ -1282,10 +1322,25 @@ impl App {
         {
             self.sprite_ui = Some(SpriteUi::new(id));
         }
+        if let View::Particles(id) = &v
+            && self.particles_ui.as_ref().is_none_or(|s| &s.id != id)
+        {
+            let file = crate::particles::find(self.project(), id).map(|a| a.v).unwrap_or_default();
+            // The scene behind stays as chosen.
+            let behind = self.particles_ui.take().and_then(|s| s.behind);
+            let mut st = crate::particles_ui::ParticlesUi::new(id, &file);
+            st.behind = behind;
+            self.particles_ui = Some(st);
+        }
         if let View::Background(id) = &v
             && self.background_ui.as_ref().is_none_or(|s| &s.id != id)
         {
             self.background_ui = Some(BackgroundUi::new(id));
+        }
+        if let View::Code(path) = &v
+            && self.code_ui.as_ref().is_none_or(|s| &s.path != path)
+        {
+            self.code_ui = Some(crate::code_ui::CodeUi::new(path));
         }
         self.note_view(&v);
         self.view = v;
@@ -1300,8 +1355,39 @@ impl App {
             View::Sprite(id) => assets::find(p, Kind::Sprite, id).is_some(),
             View::Background(id) => assets::find(p, Kind::Background, id).is_some(),
             View::Music(id) => music::find(p, id).is_some(),
+            View::Particles(id) => crate::particles::find(p, id).is_some(),
             View::Hud(Some(id)) => model::scene_by_id(p, id).is_some(),
+            View::Code(path) => p.files.contains_key(path),
             View::Settings | View::World | View::Variables | View::Library | View::Hud(None) => true,
+        }
+    }
+
+    /// Open a file of the game's own assembly at a line.
+    pub fn go_to_line(&mut self, path: &str, line: usize) {
+        self.go(View::Code(path.to_owned()));
+        if let Some(st) = &mut self.code_ui {
+            st.go = Some(line);
+        }
+    }
+
+    /// The code view's state (for tests).
+    pub fn code_ui(&self) -> Option<&crate::code_ui::CodeUi> {
+        self.code_ui.as_ref()
+    }
+
+    /// Open a file of the game's own assembly with the program the system opens it with.
+    fn open_code_outside(&mut self, path: &str) {
+        let Some(dir) = self.dir.clone() else {
+            self.say_error("Save the project first: the file opens from its folder.");
+            return;
+        };
+        if self.saved.as_ref().and_then(|s| s.files.get(path)) != self.project().files.get(path) {
+            self.say_error("Save first: the file has changes that aren't saved yet.");
+            return;
+        }
+        match (self.launcher)(&crate::outside::Launch { program: None, file: dir.join(path) }) {
+            Ok(()) => self.say(format!("Opened {path}: it reloads here each time it's saved there.")),
+            Err(e) => self.say_error(format!("Couldn't open {path}: {e}")),
         }
     }
 
@@ -1318,12 +1404,18 @@ impl App {
                     "objects" => scene::Sel::Object(id.clone()),
                     "collectables" => scene::Sel::Collectable(id.clone()),
                     "triggers" => scene::Sel::Trigger(id.clone()),
+                    "props" => scene::Sel::Prop(id.clone()),
+                    "animatedAreas" => scene::Sel::Area(id.clone()),
                     _ => scene::Sel::Touch(id.clone()),
                 });
             }
             if let (Some((owner, slot)), Some(path)) = (&l.slot, model::scene_by_id(self.project(), sc).map(|s| s.path)) {
                 self.scripts.show_slot(&format!("{path}{owner}"), slot);
             }
+        } else if l.file == "project.json" {
+            self.go(View::Settings);
+        } else if let Some(v) = self.project().read_json(&l.file).and_then(|f| self.view_of(f["id"].as_str()?)) {
+            self.go(v);
         }
         self.scripts.open.extend(l.events.iter().filter(|e| !e.is_empty()).cloned());
         self.scripts.reveal = l.events.last().cloned();
@@ -1370,8 +1462,16 @@ impl App {
         // The panel before the frame: it turns the script trace on, so a new Play's first
         // frames are traced too (the open BIOS's start screen goes by in Play's first frame or two).
         let watch = egui::Panel::right("live-watch").resizable(true).default_size(crate::panel_sizes::size(ui, "live-watch", 240.0));
-        let shown = watch.min_size(180.0).max_size(480.0).show(ui, |ui| live_watch(ui, c, &p));
+        let mut open = None;
+        let shown = watch.min_size(180.0).max_size(480.0).show(ui, |ui| {
+            stopped_at(ui, c, &p, &mut open);
+            live_watch(ui, c, &p)
+        });
         crate::panel_sizes::note(ui, "live-watch", 240.0, &shown.response, false);
+        if let Some((file, line)) = open {
+            self.go_to_line(&file, line);
+            return;
+        }
         match &mut self.console2 {
             Some(c2) => crate::play::advance_two(c, c2, &mut self.link, dt, buttons, buttons2),
             None => c.advance(dt, buttons),
@@ -1633,7 +1733,7 @@ impl eframe::App for App {
         self.track_window(ui);
         if self.home {
             egui::CentralPanel::default().show(ui, |ui| self.home_screen(ui));
-            self.dialogs(ui);
+            self.dialogs_and_auditions(ui);
             self.notices_ui(ui);
             self.keep_title(ui);
             self.focus_ring(ui);
@@ -1670,9 +1770,33 @@ impl eframe::App for App {
                         self.go(View::Scene(id));
                     }
                 }
+                View::Particles(id) => {
+                    let file = crate::particles::find(self.project(), &id).map(|a| a.v).unwrap_or_default();
+                    let st = self.particles_ui.get_or_insert_with(|| crate::particles_ui::ParticlesUi::new(&id, &file));
+                    if crate::particles_ui::show(ui, &mut self.history, &mut self.images, st) {
+                        self.deleted(&View::Particles(id));
+                    } else if let Some(path) = st.paint.save_stamp.take() {
+                        self.save_stamp_to_my_library(&path);
+                    }
+                }
                 View::Script(id) => {
                     if variables::custom(ui, &mut self.history, &mut self.scripts, &id) {
                         self.deleted(&View::Script(id));
+                    }
+                }
+                View::Code(path) => {
+                    let st = self.code_ui.get_or_insert_with(|| crate::code_ui::CodeUi::new(&path));
+                    let fresh = self.built.as_ref().is_some_and(|b| b.same(&self.history.present));
+                    let built = crate::code_ui::Built { build: self.build.as_ref(), fresh };
+                    match crate::code_ui::show(ui, &mut self.history, st, &mut self.breaks, built) {
+                        Some(crate::code_ui::Action::Go(file, line)) => self.go_to_line(&file, line),
+                        Some(crate::code_ui::Action::Outside) => self.open_code_outside(&path),
+                        Some(crate::code_ui::Action::Delete) => {
+                            let q = self.project().with_file(&path, None);
+                            self.history.apply(q, None);
+                            self.deleted(&View::Code(path));
+                        }
+                        None => {}
                     }
                 }
                 View::World => match world::show(ui, &mut self.history, &mut self.images, &mut self.world_ui) {
@@ -1735,8 +1859,13 @@ impl eframe::App for App {
                 }
                 View::Scene(id) => {
                     let st = self.scene_ui.get_or_insert_with(|| SceneUi::new(&id));
+                    st.cost = self.usage.as_ref().and_then(|u| Some((u.scenes.iter().find(|c| c.scene == id)?.clone(), u.cpu_limit)));
                     let note = scene::show(ui, &mut self.history, &mut self.images, st, &mut self.scripts);
                     let from = st.play_from.take();
+                    if let Some(fx) = st.open_effect.take() {
+                        self.go(View::Particles(fx));
+                        return;
+                    }
                     if let Some(which) = st.open_hud.take() {
                         self.go(View::Hud(which));
                         return;
@@ -1760,7 +1889,7 @@ impl eframe::App for App {
                 }
             }
         });
-        self.dialogs(ui);
+        self.dialogs_and_auditions(ui);
         self.import_window(ui);
         self.notices_ui(ui);
         self.keep_recovery(ui);

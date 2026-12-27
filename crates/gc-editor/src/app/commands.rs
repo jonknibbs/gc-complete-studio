@@ -242,8 +242,10 @@ impl App {
         let typing = ui.ctx().egui_wants_keyboard_input();
         for b in keys::TABLE {
             for k in b.keys {
-                // A key without Ctrl is the text field's while one is being typed in.
-                if (typing && !k.modifiers.command) || !self.available(b.cmd) {
+                // A key without Ctrl is the text field's while one is being typed in (the code
+                // view's leaves the function keys).
+                let code = matches!(self.view, View::Code(_)) && matches!(k.logical_key, egui::Key::F1 | egui::Key::F5);
+                if (typing && !k.modifiers.command && !code) || !self.available(b.cmd) {
                     continue;
                 }
                 if ui.input_mut(|i| consume_exact(i, k)) {
@@ -297,6 +299,9 @@ impl App {
             for s in model::custom_scripts(p) {
                 out.push(Line { name: s.name().into(), kind: "Script", glyph: icons::SCRIPT, keys: String::new(), goal: Goal::Go(View::Script(s.id().into())) });
             }
+            for r in gc_project::code::files(p) {
+                out.push(Line { name: gc_project::code::stem(&r).into(), kind: "Code", glyph: icons::CPU, keys: String::new(), goal: Goal::Go(View::Code(r)) });
+            }
             for (is_music, kind) in [(true, "Music"), (false, "Sound")] {
                 for s in music::all(p, is_music) {
                     out.push(Line { name: s.name().into(), kind, glyph: icons::MUSIC, keys: String::new(), goal: Goal::Go(View::Music(s.id().into())) });
@@ -304,6 +309,9 @@ impl App {
             }
             for a in assets::all(p, Kind::Sprite).into_iter().filter(|a| !crate::areas::is_area(&a.v)) {
                 out.push(Line { name: a.name().into(), kind: "Sprite", glyph: icons::SPRITE, keys: String::new(), goal: Goal::Go(View::Sprite(a.id().into())) });
+            }
+            for a in crate::particles::all(p) {
+                out.push(Line { name: a.name().into(), kind: "Particles", glyph: icons::PARTICLES, keys: String::new(), goal: Goal::Go(View::Particles(a.id().into())) });
             }
             for a in assets::all(p, Kind::Background) {
                 out.push(Line { name: a.name().into(), kind: "Background", glyph: icons::IMAGE, keys: String::new(), goal: Goal::Go(View::Background(a.id().into())) });

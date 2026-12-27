@@ -1,0 +1,17 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sounds/error",
+  "name": "Error",
+  "about": "A low double buzz.",
+  "kind": "sound",
+  "tags": [
+    "menu"
+  ],
+  "credit": "Made for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "error.json": "sounds/error.json"
+  }
+}

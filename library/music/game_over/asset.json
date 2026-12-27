@@ -1,0 +1,18 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "music/game_over",
+  "name": "Game Over",
+  "about": "A short, sad ending. Plays once.",
+  "kind": "music",
+  "tags": [
+    "jingle",
+    "lose"
+  ],
+  "credit": "Composed for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "game_over.json": "music/game_over.json"
+  }
+}

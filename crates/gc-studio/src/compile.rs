@@ -4,7 +4,7 @@
 //! what the later ones need; a stage that finds errors ends the build.
 
 use super::*;
-use crate::hud;
+use crate::{hud, particles};
 
 pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Build> {
     let sy = symbols(p, r)?;
@@ -14,7 +14,7 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     }
     let img = images(files, p, r)?;
     let names = names(p, r);
-    let Images { sheets, backgrounds, scene_bg, scene_size, scene_grid, icon } = img;
+    let Images { sheets, backgrounds, scene_bg, scene_size, scene_grid, icon, particles: pictures } = img;
     let sv = save_layout(p, &sy.syms, &scene_size, r);
     if !r.errors.is_empty() {
         return None;
@@ -32,7 +32,16 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
         return None;
     }
     let huds = huds(p, &sy, &sheets, &mut spr.t, r);
-    let sc = scripts(p, &sy, &sv, &names, spr.launch_sprites.clone(), &scene_size, &huds, r)?;
+    // The game's own assembly (asm.rs), and the routines the engine is to call.
+    let own = asm::Own::load(files);
+    for (file, hooks) in std::iter::once(("project.json", &p.assembly)).chain(p.scenes.iter().map(|s| (s.file.as_str(), &s.assembly))) {
+        for (h, (key, _)) in hooks.iter().zip(asm::HOOKS) {
+            if let Some(why) = h.as_ref().and_then(|h| own.missing(h)) {
+                r.error(file, format!("assembly.{key}: {why}"));
+            }
+        }
+    }
+    let sc = scripts(p, &sy, &sv, &names, spr.launch_sprites.clone(), &scene_size, &huds, &own, r)?;
     if sc.link {
         // Link play: the last actor slot is player 2's (engine/ram.s LK_P2_SLOT).
         for s in &p.scenes {
@@ -49,11 +58,28 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
             r.warn(&s.file, "a sample, in a game with link play: samples are silent while the link is open (from Wait for player 2 to Back to one player)".into());
         }
     }
+    // The particles' pictures, in a game that uses particles: each frame's image and size.
+    let pictures: Vec<Vec<Option<ParticlePicture>>> = if sc.particles {
+        let mut place = |px: Pens| {
+            let (w, h) = (px.w as u8, px.h as u8);
+            (spr.t.image(px), w, h)
+        };
+        pictures.into_iter().map(|e| e.into_iter().map(|f| f.map(&mut place)).collect()).collect()
+    } else {
+        vec![]
+    };
+    let loads = if sc.particles { particle_loads(p, r) } else { vec![Default::default(); p.scenes.len()] };
     let mut ib = image_banks(files, p, &mut spr.t, backgrounds, icon, sc.panels, r)?;
     let world = World { scene_bg, scene_size, scene_grid, scene_actors: spr.scene_actors, front };
-    let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, &huds, r);
-    let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, sc.link, r)?;
-    let mut b = finish(p, s, &sy, &sv, &spr.t, &ib, data, r)?;
+    let costs: Vec<_> = p.scenes.iter().zip(&world.scene_size).zip(&world.front).zip(&loads).map(|(((s, size), front), load)| cpu::scene(p, s, *size, front.len(), load)).collect();
+    for c in &costs {
+        if let Some(w) = cpu::warning(c, p.cpu_limit) {
+            r.warn(&c.file, w);
+        }
+    }
+    let (s, chunks) = engine_tables(p, &sy, &names, &spr.launch_sprites, &world, &sc, &spr.t, &ib, &huds, !own.is_empty(), r);
+    let (s, data) = banks_and_data(p, s, chunks, &sv, &spr.objects, &mut ib, (sc.link, &own, &var_slots(&sy)), sc.particles.then_some(&pictures[..]), r)?;
+    let mut b = finish(files, p, s, &sy, &sv, &spr.t, &ib, data, &own, r)?;
     b.baked = baked;
     for (_, h, recs) in &huds.tables {
         let u = &mut b.usage;
@@ -66,7 +92,30 @@ pub(crate) fn compile(files: &dyn Files, p: &Project, r: &mut Report) -> Option<
     b.usage.front_pictures = front_most;
     b.usage.front_picture_limit = front::MAX_VISIBLE;
     b.usage.front_worst_cycles = front_worst;
+    if sc.particles {
+        b.usage.particles = loads.iter().map(|l| l.particles()).max().unwrap_or(0);
+        b.usage.particle_limit = particles::PA_MAX;
+        b.usage.emitters = loads.iter().map(|l| l.emitters).max().unwrap_or(0);
+        b.usage.emitter_limit = particles::EM_MAX;
+    }
+    b.usage.scenes = costs;
+    b.usage.cpu_limit = p.cpu_limit;
     Some(b)
+}
+
+/// Every number variable of the game and its scenes, with its place in `vars`.
+fn var_slots(sy: &Symbols) -> Vec<(String, u8)> {
+    let mut v: Vec<(String, u8)> = sy
+        .syms
+        .iter()
+        .filter_map(|(id, s)| match s {
+            Sym::Global(i) => Some((id.clone(), *i)),
+            Sym::SceneVar { slot, .. } => Some((id.clone(), *slot)),
+            _ => None,
+        })
+        .collect();
+    v.sort_by(|a, b| (a.1, &a.0).cmp(&(b.1, &b.0)));
+    v
 }
 
 /// What the scripts and data name: ids to symbols, and how many variables and flags.
@@ -315,6 +364,8 @@ struct Images {
     scene_size: Vec<(usize, usize)>,
     scene_grid: Vec<Vec<u8>>,
     icon: Option<Pens>,
+    /// Each particle effect's frames' pictures (None: a square).
+    particles: Vec<Vec<Option<Pens>>>,
 }
 
 fn images(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Images> {
@@ -446,10 +497,20 @@ fn images(files: &dyn Files, p: &Project, r: &mut Report) -> Option<Images> {
         },
         None => None,
     };
+    let mut particles = vec![];
+    for e in &p.particles {
+        match e.pictures(files) {
+            Ok(v) => particles.push(v),
+            Err(why) => r.error(&e.file, why),
+        }
+    }
+    if let Some(why) = particles::too_many(&p.particles) {
+        r.error("", why);
+    }
     if !r.errors.is_empty() {
         return None;
     }
-    Some(Images { sheets, backgrounds, scene_bg, scene_size, scene_grid, icon })
+    Some(Images { sheets, backgrounds, scene_bg, scene_size, scene_grid, icon, particles })
 }
 
 /// The frame a prop shows, cut from its sprite's sheet, and its origin.
@@ -496,14 +557,15 @@ struct Sprites {
 fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(usize, usize)], names: &Names, r: &mut Report) -> Option<Sprites> {
     let sprite = |id: &str| p.sprites.iter().find(|s| s.id == id);
     let mut t = Tables::default();
-    let mut variant = |r: &mut Report, file: &str, id: &str, idle: &str| -> Option<usize> {
+    // (`at`: the path in the file of what uses the sprite, so a missing one says whose it was.)
+    let mut variant = |r: &mut Report, file: &str, at: &str, id: &str, idle: &str| -> Option<usize> {
         let Some(s) = sprite(id) else {
-            r.error(file, format!("there is no sprite \"{id}\""));
+            r.error(file, format!("{at}: there is no sprite \"{id}\""));
             return None;
         };
         sprite_variant(&mut t, sheets, s, idle, names).map_err(|e| r.error(&s.file, e)).ok()
     };
-    let player_sprite = variant(r, "project.json", &p.player_sprite, "idle");
+    let player_sprite = variant(r, "project.json", "player", &p.player_sprite, "idle");
     // Sprites scripts launch as projectiles, standing (their idle animation).
     let mut launched: BTreeSet<String> = BTreeSet::new();
     for sc in all_scripts(p) {
@@ -524,7 +586,7 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
     let mut launch_sprites: HashMap<String, usize> = HashMap::new();
     for id in &launched {
         if sprite(id).is_some()
-            && let Some(v) = variant(r, "", id, "idle")
+            && let Some(v) = variant(r, "", "", id, "idle")
         {
             launch_sprites.insert(id.clone(), v);
         }
@@ -533,6 +595,8 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
     let mut scene_actors: Vec<Vec<ActorRec>> = vec![];
     for s in &p.scenes {
         let mut recs = vec![];
+        // Who each record is, for messages.
+        let mut who = vec!["the player's start".to_owned()];
         let (hx, hy, ..) = hitbox_of(&p.player_sprite);
         // Scene changes place the player; only the start scene's record is used as is.
         let (x, y) = if s.id == p.start_scene { (p.start.0 + hx, p.start.1 + hy) } else { (0, 0) };
@@ -555,7 +619,9 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
         });
         for a in &s.actors {
             let idle = a.animation.as_deref().unwrap_or("idle");
-            let Some(v) = variant(r, &s.file, &a.sprite, idle) else { continue };
+            // (A collectable is an actor by now: project::expand_collectables.)
+            let kind = if a.hit.as_ref().is_some_and(|h| h.path.starts_with("collectables.")) { "collectable" } else { "actor" };
+            let Some(v) = variant(r, &s.file, &format!("{kind}s.{}.sprite", a.id), &a.sprite, idle) else { continue };
             let (hx, hy, ..) = hitbox_of(&a.sprite);
             let mut flags = "F_ACTIVE".to_owned();
             if a.visible {
@@ -582,16 +648,17 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
             }
             let path = (!round.is_empty()).then(|| (format!("g_path_{}", a.id), round.iter().map(|&(px, py)| (px + hx, py + hy)).collect()));
             recs.push(ActorRec { flags, sprite: v, x: a.x + hx, y: a.y + hy, dir, talk, depth: a.depth, path });
+            who.push(format!("{kind} \"{}\"", a.id));
         }
         for a in &s.areas {
-            let Some(v) = variant(r, &s.file, &a.sprite, &a.animation) else { continue };
+            let Some(v) = variant(r, &s.file, &format!("animatedAreas.{}.sprite", a.id), &a.sprite, &a.animation) else { continue };
             let (hx, hy, ..) = hitbox_of(&a.sprite);
             recs.push(ActorRec { flags: "F_ACTIVE | F_VISIBLE".into(), sprite: v, x: a.x + hx, y: a.y + hy, dir: Dir::Down, talk: None, depth: a.depth, path: None });
+            who.push(format!("animated picture \"{}\"", a.id));
         }
         let (sw, sh) = scene_size[scene_actors.len()];
-        for (i, a) in recs.iter().enumerate() {
+        for (a, what) in recs.iter().zip(&who) {
             if !(0..sw as i32).contains(&a.x) || !(0..sh as i32).contains(&a.y) {
-                let what = if i == 0 { "the player's start".to_owned() } else { format!("actor {i}") };
                 r.error(&s.file, format!("{what} is off the scene ({}, {} for its hitbox; the scene is {sw}x{sh})", a.x, a.y));
             }
         }
@@ -599,7 +666,7 @@ fn sprites(p: &Project, sheets: &HashMap<String, SpriteSheet>, scene_size: &[(us
     }
     let mut objects = vec![];
     for o in &p.objects {
-        let Some(v) = variant(r, "project.json", &o.sprite, "idle") else { continue };
+        let Some(v) = variant(r, "project.json", &format!("objects.{}.sprite", o.id), &o.sprite, "idle") else { continue };
         let (hx, hy, _, hh) = hitbox_of(&o.sprite);
         let flags = if o.solid { "F_ACTIVE | F_VISIBLE | F_SOLID" } else { "F_ACTIVE | F_VISIBLE" };
         // Starting out of the world: no room, until something gives it.
@@ -867,6 +934,75 @@ fn image_banks(files: &dyn Files, p: &Project, t: &mut Tables, backgrounds: Vec<
     Some(ImageBanks { alloc, banks, bg_blocks, placed, sample_banks, sample_at, skipped_banks, icon_image, print_font, panel })
 }
 
+/// A particle frame's picture: its image, and its width and height.
+type ParticlePicture = (usize, u8, u8);
+
+/// The most particles and emitters each scene's scripts and weather can have at once, in the
+/// scenes' order, with a warning where that's more than the engine keeps. What they cost the
+/// CPU is part of the scene's estimate (`cpu::scene`).
+fn particle_loads(p: &Project, r: &mut Report) -> Vec<particles::Load> {
+    let fx = |v: Option<&json::Value>| match v {
+        Some(json::Value::Str(id)) => p.particles.iter().find(|e| e.id == *id),
+        _ => None,
+    };
+    let mut loads = vec![];
+    for s in &p.scenes {
+        // Its own scripts, what objects do when used in it, and the custom scripts they call.
+        let mut from = s.scripts();
+        from.extend(p.objects.iter().flat_map(|o| &o.uses).filter(|u| match &u.on {
+            project::UseOn::Anywhere => true,
+            project::UseOn::Actor(a) => s.actors.iter().any(|x| x.id == *a),
+            project::UseOn::Trigger(t) => s.triggers.iter().any(|x| x.id == *t),
+        }).filter_map(|u| u.script.as_ref()));
+        let mut called: BTreeSet<&str> = BTreeSet::new();
+        let mut at = 0;
+        while at < from.len() {
+            let mut evs = vec![];
+            events_of(&from[at].events, "control.call", &mut evs);
+            for e in evs {
+                if let Some(json::Value::Str(id)) = e.get("script")
+                    && let Some(c) = p.customs.iter().find(|c| c.id == *id)
+                    && called.insert(&c.id)
+                {
+                    from.push(&c.body);
+                }
+            }
+            at += 1;
+        }
+        // One started again where it already is starts over: the same effect, actor and place
+        // is one emitter ("$self": the actor whose script it is).
+        let mut emitters: Vec<&particles::Effect> = fx(s.weather.as_ref().map(|w| json::Value::Str(w.clone())).as_ref()).into_iter().collect();
+        let mut bursts: Vec<&particles::Effect> = fx(s.landing.as_ref().map(|w| json::Value::Str(w.clone())).as_ref()).into_iter().collect();
+        let mut seen = vec![];
+        for sc in &from {
+            let mut evs = vec![];
+            events_of(&sc.events, "particles.burst", &mut evs);
+            bursts.extend(evs.drain(..).filter_map(|e| fx(e.get("effect"))));
+            events_of(&sc.events, "particles.emit", &mut evs);
+            for e in evs {
+                let own = matches!(e.get("actor"), Some(json::Value::Str(a)) if a == "$self").then(|| sc.path.split(".scripts").next());
+                let key = (e.get("effect"), e.get("actor"), e.get("x"), e.get("y"), own);
+                if !seen.contains(&key) {
+                    seen.push(key);
+                    emitters.extend(fx(e.get("effect")));
+                }
+            }
+        }
+        let load = particles::Load::of(&emitters, &bursts);
+        loads.push(load);
+        let max = particles::PA_MAX;
+        if load.emitters > particles::EM_MAX {
+            r.warn(&s.file, format!("its scripts and weather can start {} particle emitters; {} run at once, and one more doesn't start. Stop one first (Stop emitter)", load.emitters, particles::EM_MAX));
+        }
+        if load.emitted > max {
+            r.warn(&s.file, format!("its emitters and weather can keep {} particles alive at once and there is room for {max}: some won't appear, nor will bursts while they fill it. A shorter life, a smaller burst or a longer time between bursts makes room", load.emitted));
+        } else if load.particles() > max {
+            r.warn(&s.file, format!("its emitters and weather can keep {} particles alive at once, and there is room for {max}: a burst of {} may lose some", load.emitted, load.burst));
+        }
+    }
+    loads
+}
+
 /// The compiled scripts: thread entries and handlers, custom scripts, each scene's init.
 struct Scripts {
     bodies: Vec<(String, Body)>,
@@ -879,14 +1015,19 @@ struct Scripts {
     panels: bool,
     /// Some script uses link play: the build has the link bank (engine/link.s).
     link: bool,
+    /// Some script uses particles: the build has the particle bank (engine/particles.s).
+    particles: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
-fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_sprites: HashMap<String, usize>, scene_size: &[(usize, usize)], huds: &Huds, r: &mut Report) -> Option<Scripts> {
+fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_sprites: HashMap<String, usize>, scene_size: &[(usize, usize)], huds: &Huds, own: &asm::Own, r: &mut Report) -> Option<Scripts> {
     let (syms, nglobal) = (&sy.syms, sy.nglobal);
     let (save, pass, pass_bytes) = (&sv.save, &sv.pass, sv.pass_bytes);
     let mut g = Gen::new(syms);
+    g.own = own.clone();
     g.hud_ids = huds.ids.clone();
+    g.effects = p.particles.iter().enumerate().map(|(i, e)| (e.id.clone(), i as u8)).collect();
+    g.falling = p.particles.iter().filter(|e| e.from == crate::particles::From::Top).map(|e| e.id.clone()).collect();
     g.anims = names.anims.clone();
     g.signals = names.signals.clone();
     g.player_sprite = p.player_sprite.clone();
@@ -1085,7 +1226,7 @@ fn scripts(p: &Project, sy: &Symbols, sv: &SaveLayout, names: &Names, launch_spr
     if !r.errors.is_empty() {
         return None;
     }
-    Some(Scripts { bodies, owners, customs, scene_init, panels: g.panels, link: g.link })
+    Some(Scripts { bodies, owners, customs, scene_init, panels: g.panels, link: g.link, particles: g.particles })
 }
 
 /// One scene's scripts: its actors', triggers', touch regions' and its own, and its init
@@ -1206,6 +1347,30 @@ fn scene_scripts(g: &mut Gen, s: &project::Scene, nglobal: usize, hud_when: Opti
         }
     }
     let cx = Ctx { scene: Some(&s.id), actor: None, custom: None };
+    if let Some(w) = &s.weather {
+        // An emitter that isn't at a place: its effect starts along the view's top.
+        match g.effects.get(w) {
+            None => r.error(&s.file, format!("/weather: there is no particle effect \"{w}\"")),
+            Some(_) if !g.falling.contains(w) => {
+                r.error(&s.file, format!("/weather: \"{w}\" doesn't start along the top of the view (its \"start\" is \"top\" for weather)"));
+            }
+            Some(fx) => {
+                g.particles = true;
+                pro.push(format!("OP_PART, 7, {fx}"));
+            }
+        }
+    }
+    if let Some(l) = &s.landing {
+        match g.effects.get(l) {
+            None => r.error(&s.file, format!("/landing: there is no particle effect \"{l}\"")),
+            Some(_) if g.falling.contains(l) => r.error(&s.file, format!("/landing: \"{l}\" is weather: it starts along the top of the view, not at the player's feet")),
+            Some(_) if s.kind != SceneKind::Platformer => r.warn(&s.file, "/landing: only a platformer's player lands".to_owned()),
+            Some(fx) => {
+                g.particles = true;
+                pro.push(format!("OP_PART, 8, {fx}"));
+            }
+        }
+    }
     if let Some(h) = &s.player_hit {
         let label = format!("g_ph_{}", s.id);
         match g.compile(&cx, &label, &[], Some(h), End::Stop) {
@@ -1301,7 +1466,7 @@ fn check_stack_depth(bodies: &[(String, Body)], customs: &HashMap<String, Body>,
             }
         }
         if m > depth_limit {
-            r.error(file, format!("{label} needs {m} stack entries; a script thread has {depth_limit}"));
+            r.error(file, format!("{label} needs {m} stack entries; a script thread has {depth_limit} (scripts calling scripts, and long sums, take them: split it up)"));
         }
     }
 }
@@ -1442,7 +1607,7 @@ struct Chunk {
 /// The source up to `g_end`: the engine and the tables in its banks ($20-$21), with a far
 /// pointer for each chunk, and the chunks for the data banks.
 #[allow(clippy::too_many_arguments)]
-fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<String, usize>, w: &World, sc: &Scripts, t: &Tables, ib: &ImageBanks, huds: &Huds, r: &mut Report) -> (String, Vec<Chunk>) {
+fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<String, usize>, w: &World, sc: &Scripts, t: &Tables, ib: &ImageBanks, huds: &Huds, asm: bool, r: &mut Report) -> (String, Vec<Chunk>) {
     let sprite = |id: &str| p.sprites.iter().find(|s| s.id == id);
     let syms = &sy.syms;
     let scene_grid = &w.scene_grid;
@@ -1462,6 +1627,11 @@ fn engine_tables(p: &Project, sy: &Symbols, names: &Names, g_launch: &HashMap<St
     // Link play (engine/link.s; docs/link.md): only in a game whose scripts use it. The
     // program id goes in its HELLO, with the build's hash (LK_HASH, banks_and_data).
     line(&format!("LINK = {}", sc.link as u8));
+    // Particles (engine/particles.s; docs/engine.md, Particles): only in a game whose scripts
+    // use them.
+    line(&format!("PARTICLES = {}", sc.particles as u8));
+    // The game's own assembly (engine/user.s; asm.rs), in a game with some.
+    line(&format!("ASM = {}", asm as u8));
     line(&format!("LK_PID = ${:04X}", p.program_id));
     line("        .include \"ram.s\"");
     line("        .bank $20");
@@ -1808,12 +1978,14 @@ fn scene_chunk(sc: &project::Scene, si: usize, w: &World, bg_blocks: &HashMap<St
 struct DataBanks {
     count: usize,
     image_banks: usize,
+    /// The game's own assembly's memory bank.
+    user_bank: Option<u8>,
 }
 
 /// The rest of the source: the chunks packed into data banks, the text, motion and save
 /// banks (with the save and password tables), the image and sample banks.
 #[allow(clippy::too_many_arguments)]
-fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayout, objects: &[(usize, &str, usize, i32, i32, i32)], ib: &mut ImageBanks, link: bool, r: &mut Report) -> Option<(String, DataBanks)> {
+fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayout, objects: &[(usize, &str, usize, i32, i32, i32)], ib: &mut ImageBanks, (link, own, slots): (bool, &asm::Own, &[(String, u8)]), particles: Option<&[Vec<Option<ParticlePicture>>]>, r: &mut Report) -> Option<(String, DataBanks)> {
     let mut line = |l: &str| {
         s.push_str(l);
         s.push('\n');
@@ -1842,6 +2014,38 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
     // The link bank (engine/link.s), in a game with link play: the save bank's other half,
     // which is the first data bank's otherwise.
     let link_bank = if link { spare.take() } else { None };
+    // The particle bank (engine/particles.s, with the effects' tables), in a game with
+    // particles: the spare half, or an image bank's first half.
+    let particle_bank = if particles.is_some() {
+        match spare.take() {
+            Some(m) => Some(m),
+            None => {
+                let Some(b) = new_bank() else {
+                    r.error("", "the engine's banks don't fit in a 2 MiB cart".into());
+                    return None;
+                };
+                data_image_banks += 1;
+                spare = Some(2 * b + 1);
+                Some(2 * b)
+            }
+        }
+    } else {
+        None
+    };
+    // The game's own assembly has a bank too: the half still free, or half of another.
+    let mut user_bank = None;
+    if !own.is_empty() {
+        user_bank = spare.take();
+        if user_bank.is_none() {
+            let Some(b) = new_bank() else {
+                r.error("", "the game's own assembly doesn't fit in a 2 MiB cart".into());
+                return None;
+            };
+            data_image_banks += 1;
+            spare = Some(2 * b + 1);
+            user_bank = Some(2 * b);
+        }
+    }
     for c in chunks {
         if c.size > DATA_BANK_SIZE {
             r.error("", format!("{} takes {} bytes; a data bank holds {DATA_BANK_SIZE}", c.what, c.size));
@@ -1926,6 +2130,24 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
         line("        .org $6000");
         line("        .include \"link.s\"");
     }
+    if let Some(pb) = particle_bank {
+        line(&format!("        .bank ${pb:02X}"));
+        line("        .org $6000");
+        line("        .include \"particles.s\"");
+        let at = |&(i, w, h): &ParticlePicture| {
+            let pl = ib.placed[i].as_ref().expect("every image is placed");
+            (pl.bank, pl.x as u8, pl.y as u8, w, h)
+        };
+        let placed: Vec<Vec<_>> = particles.unwrap_or_default().iter().map(|e| e.iter().map(|f| f.as_ref().map(at)).collect()).collect();
+        for l in crate::particles::tables(&p.particles, &placed).lines() {
+            line(l);
+        }
+    }
+    if let Some(ub) = user_bank {
+        for l in asm::source(p, own, ub, slots) {
+            line(&l);
+        }
+    }
     for (mb, _, lines) in &data_banks {
         line(&format!("        .bank ${mb:02X}"));
         line("        .org $8000");
@@ -1939,10 +2161,12 @@ fn banks_and_data(p: &Project, mut s: String, chunks: Vec<Chunk>, sv: &SaveLayou
     // The build's hash, which a HELLO carries, so two builds of a game refuse to pair: of the
     // whole source but the pictures' and samples' bytes (in their own files).
     if link {
-        let hash = crc16(s.as_bytes());
+        let mut all = s.clone();
+        all.extend(own.files.iter().map(|(_, t)| t.as_str()));
+        let hash = crc16(all.as_bytes());
         s.push_str(&format!("LK_HASH = ${hash:04X}\n"));
     }
-    Some((s, DataBanks { count: data_banks.len(), image_banks: data_image_banks }))
+    Some((s, DataBanks { count: data_banks.len(), image_banks: data_image_banks, user_bank }))
 }
 
 /// CRC-16/CCITT-FALSE.
@@ -1960,7 +2184,7 @@ fn crc16(bytes: &[u8]) -> u16 {
 /// Assemble the source with the engine and the banks' pictures and samples, pack the cart,
 /// and say how much it takes.
 #[allow(clippy::too_many_arguments)]
-fn finish(p: &Project, s: String, sy: &Symbols, sv: &SaveLayout, t: &Tables, ib: &ImageBanks, data: DataBanks, r: &mut Report) -> Option<Build> {
+fn finish(files: &dyn Files, p: &Project, s: String, sy: &Symbols, sv: &SaveLayout, t: &Tables, ib: &ImageBanks, data: DataBanks, own: &asm::Own, r: &mut Report) -> Option<Build> {
     let (banks, sample_banks, placed) = (&ib.banks, &ib.sample_banks, &ib.placed);
     let (syms, nglobal, nflag, scene_var_max, save_bits) = (&sy.syms, sy.nglobal, sy.nflag, sy.scene_var_max, sv.save_bits);
     let (icon_image, skipped_banks, data_image_banks) = (ib.icon_image, ib.skipped_banks, data.image_banks);
@@ -1974,11 +2198,20 @@ fn finish(p: &Project, s: String, sy: &Symbols, sv: &SaveLayout, t: &Tables, ib:
     }
     let load = |name: &str| match engine::SOURCES.iter().find(|(n, _)| *n == name) {
         Some((_, text)) => Ok(text.as_bytes().to_vec()),
-        None => bins.get(name).cloned().ok_or_else(|| "not found".to_owned()),
+        None => match (bins.get(name), asm::path_of(files, name)) {
+            (Some(b), _) => Ok(b.clone()),
+            (None, Some(path)) => files.read(&path),
+            (None, None) => Err("not found".to_owned()),
+        },
     };
     let out = match gc_asm::assemble("game.s", &s, &load) {
         Ok(o) => o,
         Err(errors) => {
+            // What's wrong in the game's own assembly comes first: it can upset the rest.
+            if let Some(own) = asm::errors(files, &errors, data.user_bank) {
+                r.errors.extend(own);
+                return None;
+            }
             // Tables that run past the fixed banks' end fail here, before the check below.
             if errors.iter().any(|e| e.0.contains("outside the cart windows")) {
                 r.error("", format!("the engine and the game's tables (sprites, animations, frames, variables) take more than {CODE_LIMIT} bytes"));
@@ -2009,6 +2242,27 @@ fn finish(p: &Project, s: String, sy: &Symbols, sv: &SaveLayout, t: &Tables, ib:
             return None;
         }
     };
+    // The game's own assembly: that it fits its bank and its RAM, what it names of the
+    // engine's, and where its lines went.
+    let mut asm_usage = (0, 0, 0, 0);
+    let mut lines = vec![];
+    if let Some(ub) = data.user_bank {
+        let at = |l: &str| lookup(&out, l).map_or((None, 0), |s| (s.bank, s.value as usize));
+        let (start, end) = (at("ua_own").1, at("ua_code_end"));
+        let size = (end.0.map_or(0, |b| b as usize) * asm::BANK + (end.1 & 0x1FFF)).saturating_sub(ub as usize * asm::BANK + (start & 0x1FFF));
+        let room = asm::BANK - (start & 0x1FFF);
+        let (ram, ram_end, top) = (at("ua_game").1, at("ua_ram_end").1, lookup(&out, "UA_TOP").map_or(0, |s| s.value as usize));
+        if ram_end > top {
+            r.error(asm::DIR, format!("the game's own assembly asks for {} bytes of RAM (.data); it has {}", ram_end - ram, top - ram));
+        }
+        asm_usage = (size, room, ram_end.saturating_sub(ram), top - ram);
+        let names: HashSet<&str> = out.symbols.iter().map(|(n, _)| n.as_str()).filter(|n| !n.contains('.')).collect();
+        r.warnings.extend(asm::private_names(own, &names));
+        lines = out.lines.iter().filter_map(|l| Some(gc_asm::LineAt { file: asm::path_of(files, &l.file)?.into(), ..l.clone() })).collect();
+        if !r.errors.is_empty() {
+            return None;
+        }
+    }
     let sym = cart::symbol_file(&out);
     let consts = out.symbols.iter().filter(|(_, s)| !s.label).map(|(n, s)| (n.clone(), s.value)).collect();
     let map = symbol_map(p, syms, &out, nglobal);
@@ -2036,7 +2290,11 @@ fn finish(p: &Project, s: String, sy: &Symbols, sv: &SaveLayout, t: &Tables, ib:
         flag_limit: engine::ram::MAX_FLAGS,
         save_bits,
         save_bit_limit: SAVE_BITS,
+        asm: asm_usage.0,
+        asm_limit: asm_usage.1,
+        asm_ram: asm_usage.2,
+        asm_ram_limit: asm_usage.3,
         ..Usage::default()
     };
-    Some(Build { rom, sym, map, source: s, consts, warnings: vec![], summary, usage, baked: vec![] })
+    Some(Build { rom, sym, map, source: s, consts, warnings: vec![], summary, usage, baked: vec![], lines })
 }

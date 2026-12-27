@@ -33,15 +33,21 @@ fn usage() -> String {
     format!("{USAGE_TOP}{}", gcs::headless::USAGE)
 }
 
-/// The folder `gcs cartinfo` checks when given no carts: `GC_ROM_DIR`, or in a development
-/// checkout the `Roms` folder beside the emulator's, as gc-core looks for it. The carts there
-/// are the user's own and are never shipped or committed.
-pub fn default_roms_dir() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("GC_ROM_DIR") {
-        return Some(PathBuf::from(dir));
+/// The carts `gcs cartinfo` checks when given none: every .tgc in `GC_ROM_DIR`. They are the
+/// user's own and are never shipped or committed.
+fn default_carts() -> Result<Vec<PathBuf>, String> {
+    let dir = std::env::var_os("GC_ROM_DIR")
+        .filter(|d| !d.is_empty())
+        .map(PathBuf::from)
+        .ok_or("no carts given: name some, or set GC_ROM_DIR to the folder that holds them")?;
+    let entries = std::fs::read_dir(&dir).map_err(|e| format!("GC_ROM_DIR, {}: {e}", dir.display()))?;
+    let mut carts: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    carts.retain(|p| p.extension().is_some_and(|e| e == "tgc"));
+    if carts.is_empty() {
+        return Err(format!("GC_ROM_DIR, {}: no .tgc files there", dir.display()));
     }
-    let dev = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../Game.com Recomp/Roms");
-    dev.is_dir().then_some(dev)
+    carts.sort();
+    Ok(carts)
 }
 
 fn main() -> ExitCode {
@@ -237,7 +243,11 @@ fn asm(args: &[String]) -> ExitCode {
     };
     let result = gcs::build::cart(&output).and_then(|rom| {
         write(&out, &rom)?;
-        write(&out.with_extension("sym"), gcs::build::symbol_file(&output).as_bytes())
+        write(&out.with_extension("sym"), gcs::build::symbol_file(&output).as_bytes())?;
+        for b in output.banks() {
+            println!("bank ${:02X}: {} of 8192 bytes, {} free", b.bank, b.used, b.free);
+        }
+        Ok(())
     });
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -250,13 +260,13 @@ fn asm(args: &[String]) -> ExitCode {
 
 fn cartinfo(paths: &[String]) -> ExitCode {
     let paths: Vec<PathBuf> = if paths.is_empty() {
-        let mut v: Vec<PathBuf> = default_roms_dir()
-            .and_then(|d| std::fs::read_dir(d).ok())
-            .map(|d| d.filter_map(|e| e.ok().map(|e| e.path())).collect())
-            .unwrap_or_default();
-        v.retain(|p| p.extension().is_some_and(|e| e == "tgc"));
-        v.sort();
-        v
+        match default_carts() {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::FAILURE;
+            }
+        }
     } else {
         paths.iter().map(PathBuf::from).collect()
     };

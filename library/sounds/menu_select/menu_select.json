@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_menu_select",
+  "name": "Menu Select",
+  "ticksPerRow": 3,
+  "channel": 1,
+  "instruments": {
+    "ok": {
+      "wave": [7, 7, 7, 7, 7, 7, 7, 7, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8],
+      "volume": [24, 20, 14, 8]
+    }
+  },
+  "rows": ["C5 ok", "G5", "-", "off"]
+}

@@ -1,0 +1,61 @@
+{
+  "format": "gcs-particles",
+  "version": 1,
+  "id": "fx_fire",
+  "name": "Fire",
+  "source": "particles/fire.png",
+  "import": {
+    "colourOrder": [
+      "#ffffff",
+      "#aaaaaa",
+      "#555555",
+      "#000000"
+    ]
+  },
+  "shape": {
+    "frames": [
+      {
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "w": 8,
+          "h": 8
+        }
+      },
+      {
+        "rect": {
+          "x": 8,
+          "y": 0,
+          "w": 8,
+          "h": 8
+        }
+      },
+      {
+        "rect": {
+          "x": 16,
+          "y": 0,
+          "w": 8,
+          "h": 8
+        }
+      }
+    ],
+    "ticks": 7
+  },
+  "burst": 1,
+  "every": 5,
+  "start": {
+    "kind": "box",
+    "w": 6,
+    "h": 2
+  },
+  "direction": 0,
+  "spread": 1,
+  "speed": [
+    0.4,
+    0.8
+  ],
+  "life": [
+    14,
+    22
+  ]
+}

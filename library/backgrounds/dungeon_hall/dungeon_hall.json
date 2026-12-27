@@ -8,7 +8,8 @@
     {
       "id": "ly_floor",
       "name": "Floor",
-      "picture": "backgrounds/dungeon_hall.layers/ly_floor.png"
+      "picture": "backgrounds/dungeon_hall.layers/ly_floor.png",
+      "walls": "open"
     },
     {
       "id": "ly_walls_and_carpet",

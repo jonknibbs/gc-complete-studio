@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "music/title_theme",
+  "name": "Title Theme",
+  "about": "A bold march for a title screen or the start of an adventure.",
+  "kind": "music",
+  "tags": [
+    "title",
+    "heroic",
+    "loop"
+  ],
+  "credit": "Composed for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "title_theme.json": "music/title_theme.json"
+  }
+}

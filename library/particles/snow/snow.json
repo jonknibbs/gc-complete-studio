@@ -1,0 +1,48 @@
+{
+  "format": "gcs-particles",
+  "version": 1,
+  "id": "fx_snow",
+  "name": "Snow",
+  "source": "particles/snow.png",
+  "import": {
+    "colourOrder": [
+      "#ffffff",
+      "#aaaaaa",
+      "#555555",
+      "#000000"
+    ]
+  },
+  "shape": {
+    "frames": [
+      {
+        "rect": {
+          "x": 0,
+          "y": 0,
+          "w": 8,
+          "h": 8
+        }
+      },
+      {
+        "rect": {
+          "x": 8,
+          "y": 0,
+          "w": 8,
+          "h": 8
+        }
+      }
+    ],
+    "ticks": 60
+  },
+  "burst": 1,
+  "every": 32,
+  "start": {
+    "kind": "top"
+  },
+  "direction": 16,
+  "spread": 3,
+  "speed": [
+    0.7,
+    1.1
+  ],
+  "life": 255
+}

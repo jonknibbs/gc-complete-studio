@@ -176,6 +176,38 @@ pub fn buffered(ui: &mut Ui, su: &mut ScriptUi, key: &str, shown: &str, edit: im
     (r, changed)
 }
 
+/// The routines of the game's own assembly the engine calls by itself (phase 15), in the game
+/// or in a scene. Nothing in a game with no assembly.
+pub fn hooks(ui: &mut Ui, h: &mut History, scene: Option<&str>) {
+    use gc_project::code;
+    let p = h.present.clone();
+    let have = code::callable(&p);
+    if have.is_empty() && !code::has_hooks(&p, scene) {
+        return;
+    }
+    crate::theme::section(ui, "Your own assembly", true, |ui| {
+        ui.weak(if scene.is_some() { "Routines the engine calls in this scene, after the game's own." } else { "Routines the engine calls by itself, in every scene." });
+        for (key, label) in [("tick", "Every tick"), ("sceneStart", "Scene starts"), ("sceneEnd", "Scene ends")] {
+            let cur = code::hook(&p, scene, key);
+            crate::theme::row(ui, label, |ui| {
+                ComboBox::from_id_salt(("hook", key))
+                    .selected_text(cur.clone().unwrap_or_else(|| "Nothing".into()))
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(cur.is_none(), "Nothing").clicked() {
+                            h.apply(code::set_hook(&p, scene, key, None), None);
+                        }
+                        for r in &have {
+                            if ui.selectable_label(cur.as_ref() == Some(&r.name), &r.name).clicked() {
+                                h.apply(code::set_hook(&p, scene, key, Some(&r.name)), None);
+                            }
+                        }
+                    })
+                    .response
+            });
+        }
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 /// A name field for a variable, constant or parameter: applied while valid, the problem shown
 /// while not.
@@ -625,6 +657,29 @@ impl Cx<'_> {
             .labelled_by(l);
     }
 
+    /// The particle effect an event names: the game's, or one of the library's, added as it's
+    /// chosen. `any`: every effect may be chosen.
+    fn effect(&mut self, ui: &mut Ui, e: &Value, id: &str, any: bool) {
+        let cur = e["effect"].as_str().unwrap_or("").to_owned();
+        let l = ui.label("Effect").id;
+        let shown = if cur.is_empty() { if any { "every effect".to_owned() } else { "(choose)".to_owned() } } else { crate::particles::name(self.p, &cur) };
+        ComboBox::from_id_salt("effect")
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                if any && ui.selectable_label(cur.is_empty(), "every effect").clicked() {
+                    self.set(id, "effect", |e| {
+                        e.as_object_mut().unwrap().remove("effect");
+                    });
+                }
+                if let Some((q, fx)) = crate::particles_ui::pick(ui, self.p, &cur, false) {
+                    let (file, id) = (self.file.to_owned(), id.to_owned());
+                    self.apply(move |_| events::update(&q, &file, &id, |e| e["effect"] = fx.into()), None);
+                }
+            })
+            .response
+            .labelled_by(l);
+    }
+
     /// The object an event names; with `used`, the one picked in the inventory is offered too.
     fn object(&mut self, ui: &mut Ui, e: &Value, id: &str, used: bool) {
         let all = crate::objects::all(self.p);
@@ -651,6 +706,68 @@ impl Cx<'_> {
                     e.as_object_mut().unwrap().remove("box");
                 }
             });
+        }
+    }
+
+    /// Call routine: which, what it gets, and where what it returns goes.
+    fn routine(&mut self, ui: &mut Ui, e: &Value, id: &str) {
+        let have = gc_project::code::callable(self.p);
+        if have.is_empty() {
+            ui.weak("No routines yet: make a file with one under Code, on the left.");
+        }
+        let o: Vec<(&str, &str)> = have.iter().map(|r| (r.name.as_str(), r.name.as_str())).collect();
+        self.choose(ui, e, id, "routine", "Routine", &o);
+        let n = e["args"].as_array().map_or(0, Vec::len);
+        for i in 0..n {
+            let key = format!("{id}:arg{i}");
+            let shown = expr::print(&e["args"][i], self.scope);
+            let l = ui.label(format!("ARG{i}")).id;
+            ui.horizontal(|ui| {
+                let last = i + 1 == n;
+                let width = ui.available_width() - if last { 80.0 } else { 0.0 };
+                let (r, changed) = buffered(ui, self.su, &key, &shown, |t| TextEdit::singleline(t).desired_width(width));
+                r.labelled_by(l);
+                if let Some(t) = changed
+                    && let Ok(v) = expr::parse(&t, self.scope)
+                {
+                    self.set(id, &format!("arg{i}"), |e| e["args"][i] = v);
+                }
+                if last && ui.small_button("Remove").on_hover_text(format!("Remove ARG{i}")).clicked() {
+                    self.set(id, "args", |e| {
+                        let a = e["args"].as_array_mut().unwrap();
+                        a.pop();
+                        if a.is_empty() {
+                            e.as_object_mut().unwrap().shift_remove("args");
+                        }
+                    });
+                }
+            });
+            if let Some(t) = self.su.edits.get(&key).cloned()
+                && let Err(m) = expr::parse(&t, self.scope)
+            {
+                ui.colored_label(ui.visuals().error_fg_color, m);
+            }
+        }
+        if n < gc_studio::asm::MAX_ARGS && ui.button("Pass it a number").on_hover_text(format!("A number or an expression, in ARG{n} for the routine")).clicked() {
+            self.set(id, "args", |e| {
+                if !e["args"].is_array() {
+                    e["args"] = json!([]);
+                }
+                e["args"].as_array_mut().unwrap().push(json!(0));
+            });
+        }
+        let mut keep = e["var"].is_string();
+        if ui.checkbox(&mut keep, "Keep what it returns").on_hover_text("The number it leaves in rr0").changed() {
+            let first = self.scope.numbers().next().map_or(String::new(), |v| v.id.clone());
+            self.set(id, "keep", |e| match keep {
+                true => e["var"] = first.into(),
+                false => {
+                    e.as_object_mut().unwrap().shift_remove("var");
+                }
+            });
+        }
+        if e["var"].is_string() {
+            self.var(ui, e, id, "var", "In the variable", false);
         }
     }
 
@@ -978,6 +1095,7 @@ impl Cx<'_> {
                     }
                 }
             }
+            "asm.call" => self.routine(ui, e, id),
             "control.stop" => {
                 ui.weak("Ends this script here.");
             }
@@ -1636,6 +1754,59 @@ impl Cx<'_> {
                 } else {
                     "Plays once on its channel, over the music, which goes on underneath."
                 });
+            }
+            "particles.burst" | "particles.emit" => {
+                self.effect(ui, e, id, false);
+                let burst = ty == "particles.burst";
+                let now = if e["at"] == "touch" { 2 } else if e["actor"].is_string() { 0 } else { 1 };
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Where");
+                    for (k, label) in [(0, "on an actor"), (1, "at a place"), (2, "where the stylus touches")] {
+                        if (k < 2 || burst) && ui.radio(now == k, label).clicked() && now != k {
+                            self.set(id, "where", |e| {
+                                let o = e.as_object_mut().unwrap();
+                                for key in ["actor", "x", "y", "at"] {
+                                    o.remove(key);
+                                }
+                                match k {
+                                    0 => e["actor"] = "$player".into(),
+                                    1 => (e["x"], e["y"]) = (100.into(), 80.into()),
+                                    _ => e["at"] = "touch".into(),
+                                }
+                            });
+                        }
+                    }
+                });
+                match now {
+                    0 => self.actor(ui, e, id, "actor", "Actor"),
+                    1 => {
+                        self.expr(ui, e, id, "x", "x", false);
+                        self.expr(ui, e, id, "y", "y", false);
+                    }
+                    _ => {}
+                }
+                ui.weak(match (burst, now) {
+                    (true, _) => "One burst, once. The script goes on at once.",
+                    (false, 0) => "Goes on bursting, and follows the actor, until Stop emitter or the actor is removed.",
+                    _ => "Goes on bursting until Stop emitter, or its bursts are done.",
+                });
+            }
+            "particles.stop" => {
+                self.effect(ui, e, id, true);
+                let mut on = e["actor"].is_string();
+                if ui.checkbox(&mut on, "Only those on an actor").changed() {
+                    self.set(id, "on", |e| {
+                        if on {
+                            e["actor"] = "$self".into();
+                        } else {
+                            e.as_object_mut().unwrap().remove("actor");
+                        }
+                    });
+                }
+                if e["actor"].is_string() {
+                    self.actor(ui, e, id, "actor", "Actor");
+                }
+                ui.weak("No more bursts from them; particles already out finish. The scene's weather stops too, unless an actor is chosen.");
             }
             "sound.stop_music" => {
                 ui.weak("Silence: the music stops. Sound effects still play.");

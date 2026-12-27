@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "music/seaside_stroll",
+  "name": "Seaside Stroll",
+  "about": "A whistled tune over a guitar, for a beach, a boat or a sunny walk.",
+  "kind": "music",
+  "tags": [
+    "beach",
+    "cheerful",
+    "loop"
+  ],
+  "credit": "Composed for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "seaside_stroll.json": "music/seaside_stroll.json"
+  }
+}

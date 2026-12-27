@@ -8,7 +8,8 @@
     {
       "id": "ly_grass",
       "name": "Grass",
-      "picture": "backgrounds/grass_field.layers/ly_grass.png"
+      "picture": "backgrounds/grass_field.layers/ly_grass.png",
+      "walls": "open"
     },
     {
       "id": "ly_path_and_pond",

@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "music/deep_dungeon",
+  "name": "Deep Dungeon",
+  "about": "Slow and uneasy, for caves, crypts and dungeons.",
+  "kind": "music",
+  "tags": [
+    "dungeon",
+    "tense",
+    "loop"
+  ],
+  "credit": "Composed for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "deep_dungeon.json": "music/deep_dungeon.json"
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_menu_move",
+  "name": "Menu Move",
+  "ticksPerRow": 2,
+  "channel": 1,
+  "instruments": {
+    "tick": {
+      "wave": [7, 7, 7, 7, 7, 7, 7, 7, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8],
+      "volume": [20, 12, 0]
+    }
+  },
+  "rows": ["E5 tick", "off"]
+}

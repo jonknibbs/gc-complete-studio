@@ -517,7 +517,7 @@ pub fn save(p: &Project, kind: Kind, id: &str, pens: &Pens) -> Result<Project, S
             })
         })
         .collect();
-    let see_through = kind == Kind::Sprite && !import.reframes() && orig.px.iter().any(|c| c[3] < 128);
+    let see_through = kind != Kind::Background && !import.reframes() && orig.px.iter().any(|c| c[3] < 128);
     let px = pens
         .px
         .iter()

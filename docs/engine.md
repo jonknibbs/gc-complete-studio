@@ -131,7 +131,7 @@ around them (phase 22, 2026-12-17):
   MMU3 as the BIOS left it. Either waits for the button to be let go. Unsigned (nothing to
   keep), or empty, it asks nothing. As Ants vs Marbles' `store_check`.
 - The engine's RAM is `E004-F3FB` (the objects since phase 16, the HUD since phase 27), all of the BIOS's store but `F3FC-F3FF`, and
-  `F400-F7FF` (1 KiB) is left to the game: phase 15's user RAM.
+  `F400-F7FF` (1 KiB) is the game's own assembly's (The game's own assembly, below).
 
 `crates/gc-studio/tests/store.rs` plays every example and checks the store stays whole,
 shows the warning with A and B, and checks an empty store or none asks nothing, under
@@ -155,6 +155,7 @@ battery RAM kept and loads the save; `layout.rs` checks every block is inside `E
 | `F0FE-F1FF` | `cur_room` and the objects' places, 4 bytes each (Objects, below) |
 | `F200-F2AA` | the objects' working bytes, the inventory's menu and its names, and TAP's (Objects, below) |
 | `F2AB-F3FB` | the HUD: its state and the view, 16 elements of 10 bytes, 144 bytes of their text and pictures' bytes, their 16 ids and the hidden flag (HUD, below) |
+| `F400-F57F` | particles, in a game with them: the pool of 16, the emitters and the generator (Particles, below), in phase 15's user RAM |
 | `F600-F7FF` | link play, in a game with it: the link's state, both consoles' inputs and the UART's two rings (Link play, below), in the top half of the RAM left to the game |
 
 Actor layout, offsets in `ram.s`:
@@ -251,7 +252,7 @@ make it safe wherever the engine routine or the table it reads sits.
 that every call out of `motion.s` goes to a wrapper below `$6000` and that it names no label
 of the engine's banks, and holds it to a budget of 4,096 bytes; `scrolling_keeps_up_in_the_emulator`
 still runs a tick per tick. The engine is 8,898 bytes after milestone 0 (12,134 before), held
-to 10,240 by `tests/layout.rs`, so a game has at least 6 KB of the 16 KB for its tables.
+to 10,240 by `tests/layout.rs` (10,496 since phase 34, `docs/cpu-budget.md`), so a game has at least 6 KB of the 16 KB for its tables.
 
 The sound driver (`sound.s`, Sound below) followed it into the motion bank in phase 12's
 milestone 1 (2026-12-07): about 680 bytes that touch only RAM, the sound chip and the data
@@ -1818,6 +1819,265 @@ step; a lost burst of input is asked for again; a desync is caught; player 2 tal
 (`engine.who` 2) and only player 2 closes the text box; walls stop both players, and nothing
 else does; each player's taps, and where they let go, are the same on both; `examples/quest`
 plays for two and `examples/sticks` takes turns.
+
+## Particles (phase 24, `engine/particles.s`)
+
+Milestone 0, the design, below (2026-12-22); milestones 1, bursts, 2, emitters, weather and
+walls, 3, pictures and the budget, and landings (milestone 5) after it, with what changed as
+they were built.
+
+Sparks, smoke, dust and weather, drawn by the engine without spending actors. Decided with
+the user: a pool of **16 particles**, and when it is full a new particle is **dropped** (an
+effect already on the screen never loses one early). The rest follows from the hardware:
+there are no sprites, so each particle is a small picture blitted with transparency onto the
+back page and restored from the background two frames later, as an actor is; that is two
+blits a particle a frame.
+
+All of it is assembled only when `PARTICLES` is 1, which the compiler sets for a game that
+uses an effect (an event, or a scene's weather), as `LINK` is for link play. A game without
+particles is byte for byte what it was.
+
+**(a) The pool.** The particles' RAM is `F400-F57F`, the first 384 bytes of the 512 left to
+phase 15's user RAM, in a game with particles only (the other 128, `F580-F5FF`, stay phase
+15's; a game without particles keeps all 512). It is battery RAM, so boot clears it. It starts
+with 16 records of 20 bytes (320):
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | 1 | `P_LIFE`: ticks left; 0 is a free record |
+| 1 | 1 | `P_FX`: the effect (an index into the particle bank's effect table) |
+| 2 | 3 | `P_X`: world x, high, low, fraction (8.8 on a 16-bit world) |
+| 5 | 3 | `P_Y`: world y, the same |
+| 8 | 2 | `P_VX`: speed across, 8.8 pixels a tick, signed |
+| 10 | 2 | `P_VY`: speed down |
+| 12 | 1 | `P_FRAME`: the effect's frame showing |
+| 13 | 1 | `P_FT`: ticks left on it |
+| 14 | 3 | the rectangle drawn on page 0: x, y, w and h in a byte (4 bits each; w 0: none) |
+| 17 | 3 | the same on page 1 |
+
+After the pool: 4 **emitters** of 10 bytes (the effect, the actor it follows or `$FF`, a world
+x and y, the ticks between particles and the ticks to the next, the particles left (a word, 0:
+for ever)), the particle generator (2), the particles alive (1), and `p_drop` (2), the
+particles dropped with the pool full, for the tests and Play's watch: about 370 bytes.
+
+**(b) The drawing** (`draw_page`). When the page is drawn in full (the camera moved), the
+particles' rectangles on it are forgotten with the actors'. Otherwise, after the actors'
+restores, each particle's rectangle on this page is restored the same way (`bg_blit`, not
+under the text box, `pt_mark` for printed text) and forgotten. Then an effect drawn **behind**
+draws before the actors, and the default, **above**, after them and before the printed text,
+which stays on top. Each particle is cut at the screen's edges and the view's (`clip`, as
+`draw_actor`), its rectangle kept for its page, and drawn with a transparent blit from its
+frame. Particles don't go behind scenery in front (phase 30): behind means behind the actors
+only. Restores aren't merged in milestone 1: 16 particles cost at most 32 blits a frame on
+top of the actors'. What a blit's fixed cost means against its size waits on the calibration
+ROM; until then the emulator's DMA timing (as `tests/hud_cost.rs` uses it) gives the cost,
+and milestone 6 measures a scene at its effects' worst.
+
+**(c) The code's place.** A **particle bank** of its own, run at `$6000` through MMU3, as the
+link bank is: the engine's banks are kept for the engine, and are nearly full (link play alone
+adds 273 bytes to them). It holds the particle code, the effect table and a table of 32
+directions (sine and cosine, signed bytes), so it reads no table of the engine's. It calls
+only engine routines below `$6000` in bank `$20`: `bg_blit`, `dma_go`, `clip`, `under_box`,
+`pt_mark`, `add_signed` and `cell_at` (with the collision grid mapped at MMU4), which
+`layout.rs` will hold there. The engine enters it through farcalls, each in `.if PARTICLES`:
+boot (clear the pool), the scene's start (clear the pool and the emitters, start the
+weather), `update` (move: after the actors and the checks, not while paused, nor while the
+text box is open unless the effect says so), and `draw_page` (forget, restore, draw behind,
+draw above). The particle pictures are in an image bank like the sprites' frames, so a blit
+needs only DMBR and the frame's place.
+
+One opcode, **`PART`** (87), and a byte saying which, as `LINK`:
+
+| Which | Operands | What |
+|---|---|---|
+| 0 | the effect; pops y, x (world) | A burst at a point |
+| 1 | the effect, an actor | A burst at an actor (its hitbox's middle, with the effect's offset) |
+| 2 | the effect | A burst at the last place touched |
+| 3 | the effect; pops y, x (world) | Start an emitter at a point (none free: nothing) |
+| 4 | the effect, an actor | Start an emitter following an actor |
+| 5 | the effect or `$FF` | Stop the emitters of that effect, or all |
+| 6 | the effect or `$FF`, an actor | Stop those following that actor |
+| 7 | the effect | Start a scene's weather: an emitter with no place |
+
+The op table grows to 88 entries in a game with particles, with a placeholder at 86 when it
+has no link play. **`engine.particles`** (`ENGINE` 10) is the particles alive.
+
+**(d) The random generator.** Particles take their own, `p_rng`, the engine's 16-bit Galois
+LFSR (taps `$B400`, as `random`) set to `$ACE1` when a scene starts. The game's `rng` is
+untouched, so adding a sparkle changes no random event of the game, and link play stays in
+step (both consoles start each scene with the same `p_rng`, and particles never feed back into
+logic). The editor's preview runs the same steps in Rust (`gc_studio::particles`): the same
+LFSR from the same seed, the same 8.8 arithmetic in the same order (speed from the direction
+table times the speed, gravity added to the speed down each tick, drag as the speed less
+itself shifted right, then the move), so a burst in the preview and on the console are the
+same frame for frame.
+
+Each tick, for each particle alive: drag, gravity, move; with walls set to stop or bounce, a
+move into a solid cell of the collision grid ends the particle (stop) or turns that speed
+round (bounce); one that leaves the scene ends. Its frame steps every `P_FT` ticks through the
+effect's frames, the last kept to its end. Then each emitter whose timer runs out makes a
+particle (or the effect's burst count of them), following its actor (stopping if the actor
+is gone) or the camera's top edge for weather.
+
+### Milestone 1: bursts (2026-12-22)
+
+`engine/particles.s` is the particle bank: `pa_boot`, `pa_scene`, `pa_tick`, `pa_forget`,
+`pa_restore`, `pa_draw` and `pa_op`, each reached by a farcall in `.if PARTICLES` (boot,
+`scene_start`, `update` after `.held`, `draw_page` twice and its two layers, and `op_part`).
+`op_part` is in the engine, below `$6000`: for a burst at an actor it finds the hitbox's middle
+(`actor_box`, which reads the sprites' table) and passes the place in `rr0`, `rr2`. `PART 0`
+pops its place, so a script's x and y are expressions. Every entry point keeps the registers
+its caller goes on with (`scene_start`'s `rr2`, the main loop's `r6`, the VM's `rr12`).
+
+Its RAM, after the pool: `pa_rng`, `pa_alive` (counted again each tick, and on each particle
+made), `pa_drop` (a word, since power-on) and the burst's and the drawing's scratch, to
+`pa_end`; 338 bytes in all (the emitters come with milestone 2). `pa_tick` holds a particle
+whose effect doesn't have `PF_RUN` while `menu_open` is 2 (paused) or the text box is open.
+
+The effects' table (`pa_fx`, after the code) has 18 bytes an effect: the burst count, `dx`
+and `dy`, the direction and spread, the slowest speed and the span to the fastest (8.8
+words), gravity (an 8.8 word), drag (a shift), the shortest life and the span to the longest,
+the flags (`PF_WALLS`, `PF_BEHIND`, `PF_RUN`), the frames, the ticks a frame and the first
+frame's index in `pa_frames`. A frame is 8 bytes: its image bank, its place in the sheet, its
+size, and its offset from the particle (half its size back, so it is centred). A frame whose
+bank is 0 is a **square**: drawn with an opaque blit from any picture (the scene's background
+bank, at 0, 0) with every pen mapped to its shade, so a square needs no picture in the cart;
+its "sheet x" is that pen map. The squares are milestone 1's shapes; particle pictures come
+with the files in milestone 3.
+
+A particle's three random bytes are drawn in order: its life (`life + rnd * (span + 1) >> 8`),
+its direction (`direction + rnd * (2 * spread + 1) >> 8 - spread`, of 32) and its speed
+(`speed + rnd * span >> 8`); its speed across and down is the speed times the direction
+table's entry (in 1/127ths) >> 7. A tick takes a tick of life (at 0 it ends there), then drag
+(`v -= v >> drag`, arithmetic), gravity, and the move, in 24 bits; leaving the scene (left or
+above it too, unsigned) ends it. `gc_studio::particles::Pool` does the same in Rust, and
+`crates/gc-studio/tests/particles.rs` compares it with the pool in RAM tick by tick. (Milestone 2
+puts two more bytes first for an effect with a box, and walls and the view into the move.)
+
+The bank's code is 1,355 bytes (`particles_end`, budgeted 2,048 in `tests/layout.rs`, which
+also holds it to the routines below `$6000` it may call); particles add 184 bytes to the
+engine's banks in a game with them, and none in one without.
+
+### Milestone 2: emitters, weather and walls (2026-12-24)
+
+**Emitters.** 4 records of 10 bytes at `pa_em` (`EM_*`, ram.s): the effect + 1 (0 is a free
+one), the actor followed (its record's address, 0 for none), a place, the ticks to the next
+burst and the bursts left (0: for ever). `pa_tick` runs them after the particles, so a new
+particle moves from the next tick: every `PE_EVERY` ticks a burst (`pa_burst`), the first at
+the tick after it starts. One started again with the same effect, actor and place starts over
+in its own record, so a script that runs twice doesn't make two; a fifth doesn't start. An
+emitter holds, as its particles do, while the game is paused or the text box is open.
+
+One following an actor keeps its place **from the actor's**: the hitbox's middle is found once,
+in the engine (`op_part`, as a burst's), since the particle bank can't read the sprites' table.
+A sprite with another hitbox set later doesn't move it. It waits while its actor is hidden,
+and stops when the actor isn't there any more: `remove_actor` calls `pa_gone`, so an actor put
+in the same slot in the same tick doesn't take it over, and `pa_emitter` checks `F_ACTIVE` for
+one that went another way (an object dropped or taken).
+
+**Where they start.** An effect's entry (now 25 bytes) holds the top-left of a **box**, from the
+point, the actor's middle or the view, and its size; a particle's place in it takes two random
+bytes, across then down, drawn before the other three. A point is a box of 0 by 0 and draws
+none. **`top`** (`PF_TOP`) is a box 200 wide and 0 high at the view's top-left, wherever the
+burst or emitter is. Its particles stay in the view across: one that leaves a side as the camera
+moves comes round to the other (`x` plus or less 200), so weather doesn't thin out in a scene
+that scrolls. One that goes below the view ends, which frees it for the top. The view is
+the camera's at the last frame drawn; in link play both consoles have the same one.
+
+**Weather** is `PART 7`, put before a scene's own start script by the compiler.
+
+**Walls.** The particle's cell of the collision grid (at MMU4 for the whole of `update`), and
+only solid cells: not one-way ones or ladders. `stop` looks after the move and ends it there.
+`bounce` looks after the move across and after the move down, each time undoing the move and
+turning that speed round, so a corner turns both. It loses no speed: that's drag's work. Only
+where a tick ends is looked at, so one faster than 8 pixels a tick can pass a thin wall; and one
+that starts in a wall stays there (bounce) or ends (stop).
+
+The bank's code is 2,246 bytes (budgeted 2,560), its RAM 379 of 384, and particles now add 225
+bytes to the engine's banks. 16 particles measure about 60,400 cycles a frame, 65% of one (63%
+in milestone 1), and ask for more, since they don't draw every vblank (phase 34 has since made the engine quicker: about 3,500
+each, and 16 alone draw every vblank); so weather and bursts share both the pool and the frame: an effect with a long
+life and a short `every` fills the pool by itself, and bursts are then dropped.
+
+### Milestone 3: pictures and the budget (2026-12-24)
+
+The engine drew picture frames already; the compiler now makes them. A picture frame's
+pixels go in an image bank with the sprites' (once, however many frames have the same), and
+its `pa_frames` entry has the bank, its place there, its size and half its size back, as a
+square's. It isn't trimmed to its ink, so frames cut the same size stay in line. It is drawn
+transparent, pen 0 letting the background through, 1:1 (`PALETTE`), and costs what a square
+does.
+
+The effects' table shares the particle bank with the code: `particles::CODE_BYTES` (2,560)
+are kept for the code, which leaves 5,632 for 25 bytes an effect and 8 a frame, at most 256
+frames in a game (`PE_FR` is a byte) and 254 effects. More than that is a build error.
+
+**What a scene can have at once** (`particles::Load`, `compile::particle_loads`) is an
+estimate from its scripts, those of objects used in it and the custom scripts they call:
+
+- An emitter keeps alive a burst for each `every` ticks in its longest life, or its `count` of
+  bursts if that's fewer. For weather the life is the slowest fall through the view, if
+  that's shorter. Each emitter counts as if none were stopped; one started twice with the
+  same effect, actor and place is one. The 4 that make the most count.
+- Bursts count one at a time, the biggest: they are over quickly, and adding up every burst
+  in a scene's scripts would have every game with a few enemies over the pool.
+
+The build warns when there are more than 4 emitters, when the emitters fill the pool, and when
+the biggest burst doesn't fit beside them. What they take of a frame (about 3,500 cycles each)
+is part of the scene's CPU estimate, with its actors and scripts (`docs/cpu-budget.md`).
+
+### Milestone 5: landings (2026-12-24)
+
+A platformer scene's `landing` effect bursts at the player's feet each time they land. The
+engine does it rather than a script, which would have had to watch the player every tick.
+`PART 8`, put before the scene's own start script as the weather is, sets `pa_land` (the effect
++ 1; `pa_scene` clears it). At the end of `pa_tick`, `pa_lands` counts the ticks the player has
+been in the air in `pa_air`, off ladders; one that ends on the ground after `LAND_AIR` (8) or
+more bursts the effect at the middle of the hitbox's bottom edge, so walking off a kerb or
+down a step makes no dust. The budget counts it as one of the scene's bursts.
+
+## The game's own assembly (phase 15, `engine/user.s`)
+
+A studio project's `asm/*.s` files are assembled into one 8 KiB bank of their own, the user
+bank, mapped at `6000` through MMU3 in place of bank `$21` while a routine runs; `$20` stays at
+`4000`. A game without any is built without any of this (`ASM = 0`): not a byte of code or
+RAM differs.
+
+**Calls.** `OP_ASM` (88: the routine's address, how many arguments) takes the arguments off
+the script's stack into `ARG0`-`ARG7` and pushes the `rr0` it returns. Opcodes 86 and 87 are
+kept free for link play and particles, so the numbers don't depend on what is built in. `ua_hook`
+calls the routines named by `assembly` in project.json, then the scene's: `tick` after the tick's
+movement, hits, triggers and buttons, before the scripts run; `sceneStart` once the new scene's player is placed,
+before the picture fades in; `sceneEnd` after the old one has faded out. A pause menu holds `tick`
+with the rest.
+
+**The ABI.** A routine may change every register and MMU4, which `ua_go` puts back; not MMU2,
+MMU3, PS0's register bank or the interrupt flag. MMU4 is saved because the engine reads its
+tables there. Code never goes at MMU4: an interrupt's handler may change it.
+
+**What it costs.** An empty `tick` routine takes 283 cycles in all, 0.3% of a frame (`tests/assembly.rs`,
+`what_a_call_costs`), most of it the seven words saved and put back.
+
+**RAM.**
+
+| Where | What |
+|---|---|
+| `F400-F401` | `ua_fn`, the routine to call |
+| `F402-F403` | how many arguments it has |
+| `F404-F413` | `ua_args`, `ARG0`-`ARG7` |
+| `F414-F7FF` | the game's `.data` (to `F5FF` with link play, whose state is above it) |
+
+In a game with particles, whose pool is at `F400-F57F`, all of this starts at `F580` instead.
+That leaves the game's `.data` 1,004 bytes, 620 with particles, 492 with link play and 108
+with both.
+
+Cleared at boot, before the first scene. It isn't in a save.
+
+**Names.** `gc_studio::asm::PUBLIC` lists the engine's names a game may use; a test checks
+that each is in the engine, and that `api_*` has none missing. `api_*` are in the
+fixed bank and call what they need in the others. A game that names any other is
+warned. The compiler adds `VAR_`, `FLAG_`, `SCENE_`, `ACTOR_`, `SOUND_` and `MUSIC_` with
+the project's ids.
 
 ## Milestone 1 (2026-11-30)
 

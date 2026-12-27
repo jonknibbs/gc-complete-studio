@@ -354,6 +354,15 @@ pub fn icon_toggle(ui: &mut Ui, on: bool, glyph: &str, name: &str, tip: &str) ->
     hint(r, tip).on_hover_text(tip)
 }
 
+/// A toolbar button with an icon and its name that stays lit while `on`: `tip` in a tooltip
+/// and the status bar.
+pub fn icon_text_toggle(ui: &mut Ui, on: bool, glyph: &str, name: &str, tip: &str) -> Response {
+    let r = ui.add(egui::Button::selectable(on, (icon(glyph), name)));
+    let enabled = ui.is_enabled();
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, name));
+    hint(r, tip).on_hover_text(tip)
+}
+
 // ---------------------------------------------------------------------------------------
 // The status bar's hint, progress, and dialogs' buttons.
 

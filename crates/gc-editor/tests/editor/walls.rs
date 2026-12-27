@@ -333,6 +333,8 @@ fn bg_cell(h: &Harness<App>, cx: i64, cy: i64) -> Pos2 {
 fn walls_are_drawn_over_the_background_with_its_grids() {
     let mut h = harness();
     // The Room's background (listed after the scene of the same name).
+    h.get_all_by_label("Room").last().unwrap().scroll_to_me();
+    h.run();
     h.get_all_by_label("Room").last().unwrap().click();
     h.run();
     let paint = |h: &Harness<App>| h.state().background_ui().unwrap().paint.walls_settings();

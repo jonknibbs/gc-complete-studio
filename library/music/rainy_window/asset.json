@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "music/rainy_window",
+  "name": "Rainy Window",
+  "about": "A slow piano piece for a sad scene, a menu or the credits.",
+  "kind": "music",
+  "tags": [
+    "sad",
+    "calm",
+    "loop"
+  ],
+  "credit": "Composed for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "rainy_window.json": "music/rainy_window.json"
+  }
+}

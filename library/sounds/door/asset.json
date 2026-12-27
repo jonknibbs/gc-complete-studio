@@ -1,0 +1,17 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sounds/door",
+  "name": "Door",
+  "about": "A low creak upward.",
+  "kind": "sound",
+  "tags": [
+    "door"
+  ],
+  "credit": "Made for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "door.json": "sounds/door.json"
+  }
+}

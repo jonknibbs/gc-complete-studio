@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_coin",
+  "name": "Coin",
+  "ticksPerRow": 3,
+  "channel": 1,
+  "instruments": {
+    "ping": {
+      "wave": [7, 7, 7, 7, 7, 7, 7, 7, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8],
+      "volume": [28, 26, 22, 18, 14, 10, 6, 3, 0]
+    }
+  },
+  "rows": ["A5 ping", "E6", "-", "-", "off"]
+}

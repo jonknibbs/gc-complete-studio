@@ -1,0 +1,17 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "sounds/menu_select",
+  "name": "Menu Select",
+  "about": "Two notes up: yes.",
+  "kind": "sound",
+  "tags": [
+    "menu"
+  ],
+  "credit": "Made for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "menu_select.json": "sounds/menu_select.json"
+  }
+}

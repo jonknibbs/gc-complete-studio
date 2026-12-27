@@ -158,6 +158,7 @@ pub mod paint {
 
 /// The keys that belong to one view, for the sheet: the view, then the keys and what they do.
 pub const VIEW_KEYS: &[(&str, &[(&str, &str)])] = &[
+    ("Code (your own assembly)", &[("F12", "Go to the definition of the name at the cursor"), ("Shift+F12", "Find where it's used"), ("F9", "Play stops at this line, or no longer does")]),
     (
         "Drawing (sprites and backgrounds)",
         &[
@@ -230,6 +231,7 @@ pub const VIEW_KEYS: &[(&str, &[(&str, &str)])] = &[
             ("Esc", "Stop writing"),
         ],
     ),
+    ("Music and sounds", &[("Space", "Preview, or stop"), ("Shift+Space", "Preview from the cursor's bar")]),
     ("The piano (music)", &[("A row of letter keys", "Play notes, when the keyboard is the piano"), ("Z / X", "Octave down / up")]),
     (
         "While a game plays",

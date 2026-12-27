@@ -60,6 +60,18 @@ pub enum Front {
     Always,
 }
 
+/// What a layer says about walls when they're guessed from the picture (phase 31, `guess`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Walls {
+    /// Its pixels are looked at like any picture's.
+    #[default]
+    Guess,
+    /// What's drawn on it is solid (houses, rock).
+    Solid,
+    /// What's drawn on it is walked over (grass, paths, sky).
+    Open,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layer {
     pub id: String,
@@ -70,6 +82,8 @@ pub struct Layer {
     pub front: Front,
     /// A picture layer's parts' own foot lines: each part's top-left and its foot line.
     pub pieces: Vec<(i64, i64, i64)>,
+    /// Whether what's on it is walls, for guessing a scene's walls.
+    pub walls: Walls,
 }
 
 impl Placed {
@@ -123,6 +137,7 @@ pub fn list(bg: &Value) -> Vec<Layer> {
             content: Content::Picture { path: bg["source"].as_str().unwrap_or("").to_owned(), import: bg["import"].clone() },
             front: Front::No,
             pieces: vec![],
+            walls: Walls::Guess,
         }],
     }
 }
@@ -159,6 +174,11 @@ fn parse(v: &Value) -> Option<Layer> {
             _ => Front::No,
         },
         pieces: v["pieces"].as_array().into_iter().flatten().filter_map(|pc| Some((pc["x"].as_i64()?, pc["y"].as_i64()?, pc["footLine"].as_i64()?))).collect(),
+        walls: match v["walls"].as_str() {
+            Some("solid") => Walls::Solid,
+            Some("open") => Walls::Open,
+            _ => Walls::Guess,
+        },
     })
 }
 
@@ -184,6 +204,15 @@ fn to_value(l: &Layer) -> Value {
     if !l.pieces.is_empty() && l.front != Front::No {
         let ps: Vec<Value> = l.pieces.iter().map(|&(x, y, f)| serde_json::json!({ "x": x, "y": y, "footLine": f })).collect();
         o.insert("pieces".into(), ps.into());
+    }
+    match l.walls {
+        Walls::Guess => {}
+        Walls::Solid => {
+            o.insert("walls".into(), "solid".into());
+        }
+        Walls::Open => {
+            o.insert("walls".into(), "open".into());
+        }
     }
     match &l.content {
         Content::Picture { path, import } => {
@@ -455,7 +484,7 @@ pub fn add(p: &Project, bg: &str, over: Option<&str>, stamps: bool) -> Result<(P
         Content::Picture { path, import: Value::Null }
     };
     let at = over.and_then(|o| layers.iter().position(|l| l.id == o)).map_or(layers.len(), |k| k + 1);
-    layers.insert(at, Layer { id: id.clone(), name, hidden: false, locked: false, content, front: Front::No, pieces: vec![] });
+    layers.insert(at, Layer { id: id.clone(), name, hidden: false, locked: false, content, front: Front::No, pieces: vec![], walls: Walls::Guess });
     Ok((put(p, &q, &a, &layers), id))
 }
 
@@ -474,7 +503,7 @@ pub fn add_imported(p: &Project, bg: &str, over: Option<&str>, file: &str, data:
     picture_pens(&q, &path, settings)?;
     let name = fresh_name(&layers, &assets::name_from_file(file));
     let at = over.and_then(|o| layers.iter().position(|l| l.id == o)).map_or(layers.len(), |k| k + 1);
-    layers.insert(at, Layer { id: id.clone(), name, hidden: false, locked: false, content: Content::Picture { path, import: settings.clone() }, front: Front::No, pieces: vec![] });
+    layers.insert(at, Layer { id: id.clone(), name, hidden: false, locked: false, content: Content::Picture { path, import: settings.clone() }, front: Front::No, pieces: vec![], walls: Walls::Guess });
     Ok((put(p, &q, &a, &layers), id))
 }
 
@@ -894,7 +923,7 @@ pub fn keep_source(p: &Project, bg: &str) -> Result<(Project, String), String> {
     let path = layer_path(&a, &id);
     let q = p.with_file(&path, Some(encode(&pens)));
     let name = fresh_name(&layers, "Changed elsewhere");
-    layers.push(Layer { id: id.clone(), name, hidden: false, locked: false, content: Content::Picture { path, import: Value::Null }, front: Front::No, pieces: vec![] });
+    layers.push(Layer { id: id.clone(), name, hidden: false, locked: false, content: Content::Picture { path, import: Value::Null }, front: Front::No, pieces: vec![], walls: Walls::Guess });
     Ok((put(p, &q, &a, &layers), id))
 }
 

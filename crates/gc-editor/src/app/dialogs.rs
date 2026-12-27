@@ -164,6 +164,47 @@ impl App {
                         _ => {}
                     }
                 }
+                Dialog::NewEffect(name) => {
+                    ui.heading("New particle effect");
+                    let l = ui.label("Its name:").id;
+                    let r = ui.text_edit_singleline(name).labelled_by(l);
+                    crate::theme::first_focus(&r);
+                    ui.weak("A small burst of dots, to change as you like.");
+                    let taken = names(crate::particles::all(present), |a| a.name());
+                    let ready = crate::theme::check_name(name, crate::particles_ui::WHAT, taken.iter().map(String::as_str));
+                    match crate::theme::dialog_buttons(ui, "Create", ready, &[], Some("Cancel")) {
+                        Pressed::Primary => {
+                            let name = name.trim().to_owned();
+                            action = Some(Box::new(move |app: &mut App| {
+                                let (p, id) = crate::particles::add_effect(app.project(), &name);
+                                app.history.apply(p, None);
+                                app.go(View::Particles(id));
+                            }));
+                        }
+                        Pressed::Cancel => close = true,
+                        _ => {}
+                    }
+                }
+                Dialog::NewCode(name) => {
+                    ui.heading("New code file");
+                    ui.weak("Assembly of your own, for what events can't do or do too slowly. Any script calls its routines with the event Call routine.");
+                    let l = ui.label("Its name:").id;
+                    let r = ui.text_edit_singleline(name).labelled_by(l);
+                    crate::theme::first_focus(&r);
+                    let ready = gc_project::code::bad_name(present, name, None).map_or(Ok(()), Err);
+                    match crate::theme::dialog_buttons(ui, "Create", ready, &[], Some("Cancel")) {
+                        Pressed::Primary => {
+                            let name = name.clone();
+                            action = Some(Box::new(move |app: &mut App| {
+                                let (p, path) = gc_project::code::new_file(app.project(), &name);
+                                app.history.apply(p, None);
+                                app.go(View::Code(path));
+                            }));
+                        }
+                        Pressed::Cancel => close = true,
+                        _ => {}
+                    }
+                }
                 Dialog::NewSound(is_music, name, preset) => {
                     ui.heading(if *is_music { "New music" } else { "New sound effect" });
                     let l = ui.label("Its name:").id;
@@ -725,6 +766,7 @@ impl App {
                 Dialog::NewSound(true, ..) => Some("music"),
                 Dialog::NewSound(false, ..) => Some("sounds"),
                 Dialog::NewSprite(_) => Some("sprites"),
+                Dialog::NewEffect(_) => Some("particles"),
                 Dialog::NewBackground(..) => Some("backgrounds"),
                 _ => None,
             };

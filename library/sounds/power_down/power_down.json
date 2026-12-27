@@ -1,0 +1,16 @@
+{
+  "$schema": "../../../schemas/music.schema.json",
+  "format": "gcs-sound",
+  "version": 1,
+  "id": "sf_power_down",
+  "name": "Power Down",
+  "ticksPerRow": 3,
+  "channel": 1,
+  "instruments": {
+    "down": {
+      "wave": [7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8, -8],
+      "volume": [26, 22, 18, 14]
+    }
+  },
+  "rows": ["G5 down", "E5", "C5", "G4", "E4", "C4", "-", "off"]
+}

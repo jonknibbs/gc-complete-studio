@@ -1,0 +1,19 @@
+{
+  "format": "gcs-asset",
+  "version": 1,
+  "id": "music/market_day",
+  "name": "Market Day",
+  "about": "A bouncy tune for a busy town, a shop or a minigame.",
+  "kind": "music",
+  "tags": [
+    "town",
+    "bouncy",
+    "loop"
+  ],
+  "credit": "Composed for GC COMplete Studio",
+  "licence": "CC0-1.0",
+  "revision": 1,
+  "files": {
+    "market_day.json": "music/market_day.json"
+  }
+}
