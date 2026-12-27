@@ -6,10 +6,10 @@
 
 use gc_core::{Bios, Cart, System};
 
-/// The BIOS the emulator tests boot: the console's, from the dumps ($GC_ROM_DIR, or a
-/// Roms folder beside the emulator's checkout) when they're found, otherwise the studio's open BIOS, so the
-/// tests run on every machine. `GCS_BIOS=open` picks the open BIOS even when the dumps are
-/// there; `GCS_REQUIRE_ROMS=1` makes missing dumps a failure rather than a fallback.
+/// The BIOS the emulator tests boot: the console's, from the dumps in $GC_ROM_DIR when
+/// they're found, otherwise the studio's open BIOS, so the tests run on every machine.
+/// `GCS_BIOS=open` picks the open BIOS even when the dumps are there; `GCS_REQUIRE_ROMS=1`
+/// makes missing dumps a failure rather than a fallback.
 pub fn bios() -> (Bios, bool) {
     if std::env::var_os("GCS_BIOS").is_some_and(|v| v == "open") {
         return (open_bios(), false);
