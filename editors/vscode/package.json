@@ -1,0 +1,50 @@
+{
+  "name": "gc-complete-studio",
+  "displayName": "GC COMplete Studio: SM8521 assembly",
+  "description": "Game.com SM8521 assembly for gc-asm (gcs asm) and Tiger's ASM8521 syntax.",
+  "version": "0.1.0",
+  "publisher": "jonknibbs",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "sm8521",
+        "aliases": ["SM8521 Assembly (gc-asm)", "sm8521"],
+        "extensions": [".s"],
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "sm8521-tiger",
+        "aliases": ["SM8521 Assembly (Tiger syntax)", "sm8521-tiger"],
+        "extensions": [".asm", ".inc"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "sm8521",
+        "scopeName": "source.sm8521",
+        "path": "./syntaxes/sm8521.tmLanguage.json"
+      },
+      {
+        "language": "sm8521-tiger",
+        "scopeName": "source.sm8521.tiger",
+        "path": "./syntaxes/sm8521-tiger.tmLanguage.json"
+      }
+    ]
+  },
+  "scripts": {
+    "test": "node test/grammar.mjs"
+  },
+  "devDependencies": {
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.2.0"
+  }
+}

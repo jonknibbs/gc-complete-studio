@@ -1,0 +1,168 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "SM8521 Assembly (gc-asm)",
+  "scopeName": "source.sm8521",
+  "fileTypes": ["s"],
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#label" },
+    { "include": "#constant" },
+    { "include": "#statement" }
+  ],
+  "repository": {
+    "comment": {
+      "match": ";.*$",
+      "name": "comment.line.semicolon.sm8521"
+    },
+    "label": {
+      "begin": "^\\s*((\\.)?[A-Za-z_\\\\][\\w.\\\\@]*)(:)",
+      "beginCaptures": {
+        "1": { "name": "entity.name.function.label.sm8521" },
+        "3": { "name": "punctuation.separator.label.sm8521" }
+      },
+      "end": "$",
+      "patterns": [
+        { "include": "#comment" },
+        { "include": "#statement" }
+      ]
+    },
+    "constant": {
+      "begin": "^\\s*([A-Za-z_][\\w.]*)\\s*(=)(?!=)",
+      "beginCaptures": {
+        "1": { "name": "entity.name.constant.sm8521" },
+        "2": { "name": "keyword.operator.assignment.sm8521" }
+      },
+      "end": "(?=;)|$",
+      "patterns": [{ "include": "#operands" }]
+    },
+    "statement": {
+      "patterns": [
+        { "include": "#macro-definition" },
+        { "include": "#directive" },
+        { "include": "#branch" },
+        { "include": "#instruction" },
+        { "include": "#macro-call" }
+      ]
+    },
+    "macro-definition": {
+      "begin": "(?<![\\w.])(\\.(?i:macro))\\s+([A-Za-z_][\\w.]*)",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.directive.sm8521" },
+        "2": { "name": "entity.name.function.macro.sm8521" }
+      },
+      "end": "(?=;)|$",
+      "patterns": [
+        { "match": "[A-Za-z_]\\w*", "name": "variable.parameter.sm8521" },
+        { "match": ",", "name": "punctuation.separator.sm8521" }
+      ]
+    },
+    "directive": {
+      "begin": "(?<![\\w.])(?:(\\.(?i:if|else|endif|macro|endm|end|include|incbin|error))|(\\.(?i:org|bank|kernel|db|dw|ds|align|title|program_id|chip|entry|icon|data|program))|(\\.[A-Za-z_]\\w*))(?=\\s|;|$)",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.directive.sm8521" },
+        "2": { "name": "keyword.other.directive.sm8521" },
+        "3": { "name": "invalid.illegal.directive.sm8521" }
+      },
+      "end": "(?=;)|$",
+      "patterns": [{ "include": "#operands" }]
+    },
+    "branch": {
+      "begin": "(?<![\\w.\\\\])((?i:br|jmp))(?=\\s|;|$)",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.flow.sm8521" }
+      },
+      "end": "(?=;)|$",
+      "patterns": [
+        {
+          "match": "\\G\\s+((?i:f|lt|le|ule|ov|mi|z|c|ge|gt|ugt|nov|pl|nz|nc|eq|ne|ult|uge))\\s*(?=,)",
+          "captures": { "1": { "name": "support.constant.condition.sm8521" } }
+        },
+        { "include": "#operands" }
+      ]
+    },
+    "instruction": {
+      "begin": "(?<![\\w.\\\\])(?:((?i:call|cals|ret|iret|dbnz|bbc|bbs|farcall))|((?i:adc|adcw|add|addw|and|andw|band|bclr|bcmp|bmov|bor|bset|btst|bxor|clr|clrc|cmp|cmpw|com|comc|da|dec|decw|di|div|ei|exts|farmap|halt|inc|incw|mov|movm|movw|mult|neg|nop|or|orw|pop|popw|push|pushw|rl|rlc|rr|rrc|sbc|sbcw|setc|sll|sra|srl|stop|sub|subw|swap|xor|xorw)))(?=\\s|;|$)",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.flow.sm8521" },
+        "2": { "name": "keyword.other.mnemonic.sm8521" }
+      },
+      "end": "(?=;)|$",
+      "patterns": [{ "include": "#operands" }]
+    },
+    "macro-call": {
+      "begin": "(?<![\\w.\\\\])([A-Za-z_][\\w.]*)(?=\\s|;|$)",
+      "beginCaptures": {
+        "1": { "name": "variable.function.macro.sm8521" }
+      },
+      "end": "(?=;)|$",
+      "patterns": [{ "include": "#operands" }]
+    },
+    "operands": {
+      "patterns": [
+        { "include": "#string" },
+        { "include": "#character" },
+        { "include": "#macro-argument" },
+        { "include": "#number" },
+        { "include": "#register" },
+        { "include": "#io-register" },
+        { "include": "#function" },
+        { "include": "#operator" },
+        { "include": "#symbol" }
+      ]
+    },
+    "string": {
+      "begin": "\"",
+      "beginCaptures": { "0": { "name": "punctuation.definition.string.begin.sm8521" } },
+      "end": "\"|$",
+      "endCaptures": { "0": { "name": "punctuation.definition.string.end.sm8521" } },
+      "name": "string.quoted.double.sm8521",
+      "patterns": [
+        { "match": "\\\\[n0\"\\\\]", "name": "constant.character.escape.sm8521" },
+        { "match": "\\\\.", "name": "invalid.illegal.escape.sm8521" }
+      ]
+    },
+    "character": {
+      "match": "'(?:\\\\.|[^'\\\\])'",
+      "name": "string.quoted.single.sm8521"
+    },
+    "macro-argument": {
+      "match": "\\\\(?:@|[A-Za-z_]\\w*)",
+      "name": "variable.parameter.sm8521"
+    },
+    "number": {
+      "patterns": [
+        { "match": "\\$[0-9A-Fa-f]+\\b", "name": "constant.numeric.hex.sm8521" },
+        { "match": "(?<![\\w)\\]])%[01]+\\b", "name": "constant.numeric.binary.sm8521" },
+        { "match": "\\b[0-9]+[KkMm]?\\b", "name": "constant.numeric.decimal.sm8521" },
+        { "match": "\\$(?![0-9A-Fa-f])", "name": "variable.language.location-counter.sm8521" }
+      ]
+    },
+    "register": {
+      "patterns": [
+        { "match": "\\b(?i:rr(?:0|2|4|6|8|10|12|14)|r(?:1[0-5]|[0-9]))\\b", "name": "variable.language.register.sm8521" },
+        { "match": "\\b(?i:rr(?:1|3|5|7|9|11|13|15))\\b", "name": "invalid.illegal.register.sm8521" },
+        { "match": "\\b(?i:bf)\\b", "name": "variable.language.register.flag.sm8521" }
+      ]
+    },
+    "io-register": {
+      "match": "\\b(?i:IE0|IE1|IR0|IR1|P0|P1|P2|P3|SYS|CKC|SP|SPH|SPL|PS0|PS1|P0C|P1C|P2C|P3C|MMU0|MMU1|MMU2|MMU3|MMU4|URTT|URTR|URTS|URTC|LCDC|LCH|LCV|DMC|DMX1|DMY1|DMDX|DMDY|DMX2|DMY2|DMPL|DMBR|DMVP|SGC|SG0L|SG1L|SG0TH|SG0TL|SG1TH|SG1TL|SG2L|SG2TH|SG2TL|SGDA|TM0C|TM0D|TM1C|TM1D|CLKT|WDT|WDTC|SG0W0|SG0W1|SG0W2|SG0W3|SG0W4|SG0W5|SG0W6|SG0W7|SG0W8|SG0W9|SG0W10|SG0W11|SG0W12|SG0W13|SG0W14|SG0W15|SG1W0|SG1W1|SG1W2|SG1W3|SG1W4|SG1W5|SG1W6|SG1W7|SG1W8|SG1W9|SG1W10|SG1W11|SG1W12|SG1W13|SG1W14|SG1W15)\\b(?!\\.)",
+      "name": "support.variable.register.sm8521"
+    },
+    "function": {
+      "match": "\\b((?i:lo|hi|bank))\\s*(?=\\()",
+      "captures": { "1": { "name": "support.function.sm8521" } }
+    },
+    "operator": {
+      "patterns": [
+        { "match": "#", "name": "keyword.operator.immediate.sm8521" },
+        { "match": "@", "name": "keyword.operator.indirect.sm8521" },
+        { "match": "==|!=|<=|>=|<<|>>|[-+*/%&|^~<>]", "name": "keyword.operator.sm8521" },
+        { "match": ",", "name": "punctuation.separator.sm8521" }
+      ]
+    },
+    "symbol": {
+      "match": "\\.?[A-Za-z_][\\w.]*",
+      "name": "variable.other.symbol.sm8521"
+    }
+  }
+}
