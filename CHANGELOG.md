@@ -51,6 +51,10 @@ version is a `## VERSION (date)` heading; keep the newest first.
   the time show as it plays, and clicking a channel's name chooses it.
 - Record takes the piano's keys held with the mouse, and the computer's keys.
 
+### Testing a real console
+- `gcs hwlab` makes HW LAB, a cart of tests to run on a real Game.com from a flash cart. Its
+  results show where the emulator differs from the console (`docs/hwlab.md`).
+
 ### Problems
 - The problems list calls everything by its name: `actor "Old man" is off the scene`, not
   "actor 3". That goes for sprites, props, triggers, variables, scripts and settings, and for
