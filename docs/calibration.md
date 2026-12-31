@@ -1,5 +1,9 @@
 # Calibration ROM (phase 2)
 
+**On a console, run HW LAB instead (`gcs hwlab`, `docs/hwlab.md`).** It measures all of this and
+more. `calib` writes over `E000-F0FF`, where the BIOS keeps every game's saves, and the BIOS then
+clears them all at the next power-on.
+
 `gcs calib` writes `out/calib.tgc`. Its source is `crates/gcs/src/calib.s`, and
 `crates/gcs/src/calib.rs` draws its labels. It runs about 25 seconds after launch,
 then shows one screen of raw counts in hex, for a phone photo. The same ROM runs in the

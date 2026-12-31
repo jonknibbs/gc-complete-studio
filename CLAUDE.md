@@ -15,7 +15,7 @@ things are on this machine.
   re-exports its modules, `gcs` will use it (phase 32, `docs/headless.md`).
 - `crates/gc-studio`: the compiler, project files to a cart (phase 4, `docs/studio.md`). Also
   holds the embedded engine, the studio font and cart packing that `gcs` uses.
-- `crates/gcs`: the CLI (`cartinfo`, `asm`, `img`, `hello`, `calib`, `demo`, `bios`, `studio build`;
+- `crates/gcs`: the CLI (`cartinfo`, `asm`, `img`, `hello`, `calib`, `hwlab`, `demo`, `bios`, `studio build`;
   the headless mode's `project`, `library` and `check`, `src/headless.rs` over `gc_project::ops`).
 - `crates/xtask`: the project's own jobs. `cargo run -p xtask -- dist` makes the portable
   zip (`docs/release.md`); `CHANGELOG.md` feeds the editor's What's new.

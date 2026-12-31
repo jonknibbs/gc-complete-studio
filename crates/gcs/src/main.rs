@@ -20,6 +20,9 @@ const USAGE_TOP: &str = "usage:
   gcs calib [OUT]           write the phase 2 calibration ROM (default: out/calib.tgc)
   gcs fetchcal [OUT]        write the fetch-timing ROM: does reading cart ROM cost the CPU
                             extra cycles? (default: out/fetchcal.tgc)
+  gcs hwlab [OUT]           write HW LAB, the hardware tests for a flash cart
+                            (default: out/hwlab.tgc), and beside it a .bin that fills a
+                            2 MiB flash chip (docs/hwlab.md)
   gcs demo [OUT]            write the engine demo (default: out/demo.tgc)
   gcs bios [DIR]            write the open BIOS, open-internal.bin and open-kernel.bin
                             (default: out/bios/), for emulators to load in place of dumps
@@ -64,6 +67,7 @@ fn main() -> ExitCode {
         Some("bios") => bios(Path::new(args.get(1).map_or("out/bios", String::as_str))),
         Some("calib") => rom(args.get(1).map_or("out/calib.tgc", String::as_str), gcs::calib::rom),
         Some("fetchcal") => rom(args.get(1).map_or("out/fetchcal.tgc", String::as_str), gcs::fetchcal::rom),
+        Some("hwlab") => hwlab(Path::new(args.get(1).map_or("out/hwlab.tgc", String::as_str))),
         _ => {
             eprintln!("{}", usage());
             ExitCode::from(2)
@@ -78,6 +82,19 @@ fn write(path: &Path, data: &[u8]) -> Result<(), String> {
     std::fs::write(path, data).map_err(|e| format!("{}: {e}", path.display()))?;
     println!("wrote {}", path.display());
     Ok(())
+}
+
+/// Write HW LAB as a cart file and as a flash chip's whole contents.
+fn hwlab(out: &Path) -> ExitCode {
+    let written = write(out, &gcs::hwlab::rom())
+        .and_then(|()| write(&out.with_extension("bin"), &gcs::hwlab::flash_image()));
+    match written {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Write one of the built-in ROMs.

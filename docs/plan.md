@@ -48,7 +48,7 @@ where the console's dumps are found, is done (2026-12-24).
 |---|---|---|
 | 0 | Header tools, hello ROM | Done: `gc-pack` checks pass on all 24 cart files; `gcs hello` boots from the BIOS menu. Left: a hardware run |
 | 1 | `gc-asm` | Done: `gcs asm`; round trip over the whole encoding space, the reachable code and the 62,667 instructions the carts execute. Macros, `farcall` and `farmap`. Left: a hardware run |
-| 2 | Calibration ROM | Built: `gcs calib` and `gcs fetchcal` (cart-ROM fetch timing; `docs/calibration.md`). Left: the hardware photos; `calib`'s sets the DMA budget |
+| 2 | Calibration ROM | Built: `gcs calib` and `gcs fetchcal` (cart-ROM fetch timing; `docs/calibration.md`). `gcs hwlab` (`docs/hwlab.md`) covers both and the emulator's other unknowns, and is the one to run on a console. Left: the hardware photos; its DMA rows set the DMA budget |
 | 3 | Engine v0 | Done in the emulator: `gcs demo` walks, talks (text box, choices) and changes room (`docs/engine.md`) |
 | 4 | `gc-studio` compiler | Done: `gcs studio build` (`docs/studio.md`); `examples/demo` compiles into a cart that plays like the phase 3 demo. PNG and Aseprite import, the cart icon. The WAV converter moved to phase 6 with the sound driver |
 | 5 | Editor MVP | Built (`docs/editor.md`): the native editor `gcstudio` (egui), milestones 1-6: Play, Play from here, live watch, Export, the world view, the scene editor, events and variables, assets, the budget bar. Left: someone new making a two-room game without docs |
